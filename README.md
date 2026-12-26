@@ -45,10 +45,12 @@ APIs and external dependency integration remain separate work; see the
 - [x] Validate expressions, assignments and function calls.
 - [x] Evaluate compile-time constants and validate supported annotations.
 - [x] Validate control flow and return types.
+- [ ] Build and publish the shared `ShapeTable` at the end of type resolution for ownership validation and memory planning. [Approved for this loop](docs/stages/30-type-analysis.md#shared-type-shapes).
 
 ### 4. Memory and concurrency safety
 
 - [x] Validate ownership, definitive/temporary transfers and initialization.
+- [ ] Produce and apply ownership mutations as each flow instruction is visited. Remove the separate mutation collection. [Approved for this loop](docs/stages/90-normal-mutation-cutover.md#ownership-mutations-during-traversal).
 - [x] Validate restitution contracts, read-only access and partial transfers.
 - [x] Plan storage lifetimes, finite layouts, safe reclamation and placement fallbacks.
 - [x] Validate stack regions, bounded addresses and object lifetime guarantees.

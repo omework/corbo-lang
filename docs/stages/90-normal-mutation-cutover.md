@@ -7,7 +7,20 @@ The normal driver calls OwnershipAnalyzer::resolve in
 equation-producer orchestration is named resolve_equations and is test-only.
 The normal producer does not run it first or fall back to it.
 
-## Execution and publication
+## Ownership mutations during traversal
+
+**Approved for this loop. Implementation pending.** When ownership validation
+visits an execution-flow instruction, produce its ownership mutations from
+the instruction, saved type facts and [shared shapes](30-type-analysis.md#shared-type-shapes).
+Check and apply each mutation immediately to the current scope state in
+execution order. Follow the same rule on loop revisits.
+
+Remove the separate collection of prepared mutations and the lookup by body,
+block and instruction. For example, when visiting `x = y`, use the resolved
+type of `y` to select scalar copy or definitive transfer. Keep the execution
+flow and the evidence of successful state changes available to later stages.
+
+## Current execution and publication
 
 Saved concrete typing prepares the existing flow, shapes and RHS mutation
 batches once. Main-first frontiers check local bodies through declared callee

@@ -51,3 +51,21 @@ still only inspects the grammar; this pass is a library API.
 End-to-end tests exercise mixed calls/closures/members, instantiated arithmetic,
 nominal rejection, dependent callback inference, completion diagnostics,
 transactionality, source preservation, prerequisites, reruns and invalidation.
+
+## Shared type shapes
+
+**Approved for this loop. Implementation pending.** Ownership preparation
+currently builds the [shape table](35-ownership-analysis.md#semantic-shapes-and-scope-identities).
+Move construction to the end of type resolution and publish the table in
+`Program` together with the resolved types. Ownership validation and memory
+planning will read the same saved table by `TypeId`.
+
+Keep `ValueShape` as the description of a type's components. Preserve concrete
+generic substitutions, selected field paths, sequence element types, captures
+and finite recursion boundaries. Account for concrete types first introduced
+by ownership lowering before switching consumers. Verify that every required
+shape is available when type resolution succeeds and that neither consumer
+needs to reconstruct it.
+
+Live ownership, masking and restitution remain in ownership validation.
+Physical sizes, alignment and placement remain in memory planning.

@@ -56,6 +56,10 @@ to the failed analysis; use its source origin for diagnostics/navigation.
 
 ## Semantic shapes and scope identities
 
+Ownership preparation currently builds the table described below. The
+[approved change](30-type-analysis.md#shared-type-shapes) moves that work to
+type resolution and keeps ownership as a consumer of the saved shapes.
+
 `ShapeBuilder` reads existing field symbols/types, specialized members, enum
 variant signatures, tuple types, partial field selections and resolved captures.
 Substitution is a pure operation on saved semantic types. It may append canonical
