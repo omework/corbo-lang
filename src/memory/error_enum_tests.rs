@@ -49,9 +49,9 @@ fn declared_error_cases_use_the_largest_inline_variant() {
         let payload = layouts.build(child.ty).unwrap().layout;
         let field = &enumeration.fields[&component];
         assert_eq!(field.inline_layout, Some(payload));
-        assert_eq!(field.link_offset, 8); // Existing Corbo component-cell ABI.
-        maximum = maximum.max(field.inline_offset.unwrap() + payload.charge());
-        alignment = alignment.max(payload.align).max(8);
+        assert_eq!(field.offset, Layout::align_up(4, payload.align).unwrap());
+        maximum = maximum.max(field.offset + payload.charge());
+        alignment = alignment.max(payload.align);
     }
     assert_eq!(
         enumeration.layout,

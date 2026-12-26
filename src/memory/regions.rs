@@ -165,19 +165,6 @@ pub(crate) fn sequence_cell_layout(
         .map(|saved| saved.cell)
         .ok_or(MemoryErrorKind::MissingLayout(element))
 }
-pub(super) fn cell_layout(layout: Layout, abi: Abi) -> Result<Layout, MemoryErrorKind> {
-    let inline = Layout::align_up(abi.pointer_size, layout.align)?;
-    let align = abi.pointer_align.max(layout.align);
-    Ok(Layout {
-        size: Layout::align_up(
-            inline
-                .checked_add(layout.charge())
-                .ok_or(MemoryErrorKind::Overflow)?,
-            align,
-        )?,
-        align,
-    })
-}
 
 /// Numeric bounds contract for the runtime sequence descriptor. Construction
 /// and element finalization happen outside these bookkeeping commits.

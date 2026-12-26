@@ -3963,3 +3963,18 @@ runtime witness. The installed methods match each enum where it enters
 the API and pass scalar options onward. This resolves the std migration
 issue. The more general compiler limitation remains deferred. The public
 file tests exercise valid and invalid options and positioned I/O.
+
+## MEM-031 — Extra address words changed SIZE and sequence capacity
+
+**Fixed in ABI 4.** A field, capture, frame local or non-byte sequence element
+used to reserve an address word alongside its inline space. A 1 KiB region
+therefore held only 64 i64 values. The shared [layout](stages/42-memory-layouts.md)
+now charges the aligned payload once and that region holds 128 values.
+Acquiring an existing value changes its owner while its address stays fixed.
+
+**Regression checks.** A nested first field can share a byte offset with its
+parent and an explicit descriptor. The runtime distinguishes these positions
+without overwriting payload, removing growth authority or allocating a binding
+for a definitive inline value. The backend tests exercise small adjacent fields,
+capacity, overflow before publication, retained storage, cleanup and suspension.
+Rebuild generated C++ and the matching runtime together.

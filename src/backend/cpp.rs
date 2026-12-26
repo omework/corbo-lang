@@ -341,7 +341,7 @@ pub(super) fn emit(info: &BackendInfo) -> String {
                 )
                 .unwrap();
             }
-            writeln!(out,"create_deferred{i}(stack,result,{},attached,ownership,allocation_context,{});return result;}}",if function.return_kind==ValueKind::Unit{"Ref{}".into()}else{format!("component(stack,result,Cell{{8,UINT64_MAX,{}ULL,{}ULL}})",function.return_layout.size,function.return_layout.align)},deferred.is_send).unwrap();
+            writeln!(out,"create_deferred{i}(stack,result,{},attached,ownership,allocation_context,{});return result;}}",if function.return_kind==ValueKind::Unit{"Ref{}".into()}else{format!("component(stack,result,Cell{{0,8,{}ULL,{}ULL}})",function.return_layout.size,function.return_layout.align)},deferred.is_send).unwrap();
             continue;
         }
         writeln!(out,"[[maybe_unused]] static Ref invoke{i}(CorboStack* stack,Ref result,Ref descriptor,Ref* args,const Ref* attached,const bool* ownership,uint64_t allocation_context) noexcept {{ (void)descriptor;(void)args;(void)attached;(void)ownership;return f{i}(stack,result").unwrap();
@@ -487,12 +487,13 @@ fn allocation(f: &Function, site: SiteId) -> String {
 }
 fn cell_layout(field: &ComponentLayout) -> String {
     format!(
-        "Cell{{{}ULL,{},{}ULL,{}ULL}}",
-        field.link_offset,
-        field
-            .inline_offset
-            .map(|v| format!("{v}ULL"))
-            .unwrap_or("UINT64_MAX".into()),
+        "Cell{{{}ULL,{}ULL,{}ULL,{}ULL}}",
+        if field.inline {
+            field.ty.index() + 1
+        } else {
+            0
+        },
+        field.offset,
         field.layout.size,
         field.layout.align
     )
@@ -526,9 +527,9 @@ fn binding_location(p: &Place) -> String {
     let mut parent = p.clone();
     if let Some(field) = parent.fields.pop() {
         format!(
-            "reinterpret_cast<uintptr_t>(view(stack,{},{},8,8).data)",
+            "reinterpret_cast<uintptr_t>(view(stack,{},{},0,1).data)",
             component_parent(&place(&parent), &field),
-            field.link_offset
+            field.offset
         )
     } else {
         format!("reinterpret_cast<uintptr_t>(&v[{}])", p.slot.0)
@@ -732,7 +733,7 @@ fn emit_finalizers(out: &mut String, info: &BackendInfo) {
             .unwrap();
         }
         if let Some(sequence) = &finalizer.sequence {
-            writeln!(out,"  auto count=load(stack,view(stack,value,8,8,8),K{{64,0}});if(count){{if(count>UINT64_MAX/{}ULL)fail(\"sequence extent overflow\");auto word=load(stack,view(stack,value,0,8,8),K{{64,0}});auto data=backing(stack,value,count*{}ULL,{}ULL);(void)word;for(auto i=count;i>0;--i){{",sequence.stride,sequence.stride,sequence.alignment).unwrap();
+            writeln!(out,"  auto count=load(stack,view(stack,value,8,8,8),K{{64,0}});if(count){{if(count>UINT64_MAX/{}ULL)fail(\"sequence extent overflow\");auto data=backing(stack,value,count*{}ULL,{}ULL);for(auto i=count;i>0;--i){{",sequence.stride,sequence.stride,sequence.alignment).unwrap();
             if let Some(cell) = &sequence.cell {
                 writeln!(out,"  auto item=component(stack,view(stack,data,(i-1)*{}ULL,{}ULL,{}ULL),{});finalize_{}(stack,item,region_capacity);",sequence.stride,sequence.stride,sequence.alignment,cell_layout(cell),sequence.element.index()).unwrap();
             } else {
@@ -784,7 +785,6 @@ fn emit_instruction(
             stride,
             alignment,
             cell,
-            layout: _,
         } => {
             let raw = cell.is_none();
             let selected = format!(
@@ -810,7 +810,6 @@ fn emit_instruction(
             stride,
             alignment,
             cell,
-            layout,
             copy,
         } => {
             writeln!(
@@ -822,18 +821,7 @@ fn emit_instruction(
             .unwrap();
             writeln!(out, "  auto* home=descriptor.home?descriptor.home:stack;auto prepared=corbo_position_prepare(home,descriptor.address,0,{stride}ULL,{alignment}ULL);Ref cell_ref=binding_ref(prepared);").unwrap();
             if let Some(k) = copy {
-                let destination = cell
-                    .as_ref()
-                    .map(|c| {
-                        format!(
-                            "view(stack,cell_ref,{}ULL,{}ULL,{}ULL)",
-                            c.inline_offset.unwrap(),
-                            layout.size,
-                            layout.align
-                        )
-                    })
-                    .unwrap_or("cell_ref".into());
-                writeln!(out, "  Ref initialized={destination};store(stack,initialized,{},load(stack,input,{}));initialized.definitive=true;", kind(*k), kind(*k)).unwrap();
+                writeln!(out, "  Ref initialized=cell_ref;store(stack,initialized,{},load(stack,input,{}));initialized.definitive=true;", kind(*k), kind(*k)).unwrap();
             } else {
                 out.push_str(
                     "  Ref initialized=input;
@@ -843,7 +831,7 @@ fn emit_instruction(
             if let Some(c) = cell {
                 writeln!(
                     out,
-                    "  clear_cell(stack,cell_ref,0);bind_cell(stack,cell_ref,{},initialized);",
+                    "  bind_cell(stack,cell_ref,{},initialized);",
                     cell_layout(c)
                 )
                 .unwrap();
@@ -857,7 +845,7 @@ fn emit_instruction(
         } => {
             writeln!(
                 out,
-                "  v[{}]=component(stack,{},Cell{{0,UINT64_MAX,{}ULL,{}ULL}});",
+                "  v[{}]=component(stack,{},Cell{{0,0,{}ULL,{}ULL}});",
                 output.0,
                 place(binding),
                 layout.size,
@@ -870,7 +858,7 @@ fn emit_instruction(
             target,
             site,
         } => {
-            writeln!(out, "  {{Ref address_source={};if(!address_source.valid || address_source.immediate)fail(\"address requires existing storage\");auto* home=address_source.home?address_source.home:stack;(void)corbo_address_pointer(home,address_source.address,0,corbo_address_info(home,address_source.address).size,1);v[{}]={};address_source.definitive=false;bind_cell(stack,v[{}],Cell{{0,UINT64_MAX,0,1}},address_source);}}", place(source), target.0, allocation(f, *site), target.0).unwrap();
+            writeln!(out, "  {{Ref address_source={};if(!address_source.valid || address_source.immediate)fail(\"address requires existing storage\");auto* home=address_source.home?address_source.home:stack;(void)corbo_address_pointer(home,address_source.address,0,corbo_address_info(home,address_source.address).size,1);v[{}]={};address_source.definitive=false;bind_cell(stack,v[{}],Cell{{0,0,0,1}},address_source);}}", place(source), target.0, allocation(f, *site), target.0).unwrap();
         }
         Instruction::NativeCpp {
             parts, operands, ..
@@ -1023,9 +1011,9 @@ fn emit_instruction(
                     }
                     writeln!(
                         out,
-                        "  set_evidence(stack,{},{}ULL,evidence[{index}]);",
+                        "  set_evidence(stack,{},{},evidence[{index}]);",
                         component_parent(&place(&parent), &field),
-                        field.link_offset
+                        cell_layout(&field)
                     )
                     .unwrap();
                 }
@@ -1196,9 +1184,9 @@ fn emit_instruction(
             for field in fields {
                 writeln!(
                     out,
-                    "  clear_cell(stack,{},{}ULL);",
+                    "  clear_cell(stack,{},{});",
                     place(target),
-                    field.link_offset
+                    cell_layout(field)
                 )
                 .unwrap();
             }
@@ -1506,7 +1494,7 @@ fn emit_save_snapshots(out: &mut String, f: &Function, lookup: &EmissionIndex) {
         return;
     };
     for (flag, ((node, index), field)) in deferred.snapshots.iter().enumerate() {
-        writeln!(out,"  if(state->snapshot_live[{flag}])store(stack,view(stack,frame,{}ULL,{}ULL,{}ULL),{},r{}[{index}]);",field.inline_offset.unwrap(),field.layout.size,field.layout.align,kind(lookup.kinds[&(*node,*index)]),node.index()).unwrap();
+        writeln!(out,"  if(state->snapshot_live[{flag}])store(stack,view(stack,frame,{}ULL,{}ULL,{}ULL),{},r{}[{index}]);",field.offset,field.layout.size,field.layout.align,kind(lookup.kinds[&(*node,*index)]),node.index()).unwrap();
     }
 }
 fn emit_restore_snapshots(out: &mut String, f: &Function, lookup: &EmissionIndex) {
@@ -1514,7 +1502,7 @@ fn emit_restore_snapshots(out: &mut String, f: &Function, lookup: &EmissionIndex
         return;
     };
     for (flag, ((node, index), field)) in deferred.snapshots.iter().enumerate() {
-        writeln!(out,"  if(state->snapshot_live[{flag}])r{}[{index}]=load(stack,view(stack,frame,{}ULL,{}ULL,{}ULL),{});",node.index(),field.inline_offset.unwrap(),field.layout.size,field.layout.align,kind(lookup.kinds[&(*node,*index)])).unwrap();
+        writeln!(out,"  if(state->snapshot_live[{flag}])r{}[{index}]=load(stack,view(stack,frame,{}ULL,{}ULL,{}ULL),{});",node.index(),field.offset,field.layout.size,field.layout.align,kind(lookup.kinds[&(*node,*index)])).unwrap();
     }
 }
 fn emit_deferred_declarations(out: &mut String, info: &BackendInfo) {
@@ -1586,17 +1574,17 @@ fn emit_deferred_callbacks(out: &mut String, info: &BackendInfo, indices: &[Emis
             }
             out.push_str("break;}\n");
         }
-        out.push_str("default:fail(\"missing deferred cancellation boundary\");}}}\n clear_cell(stack,frame,0);clear_cell(stack,frame,8);delete state;\n}\n");
+        out.push_str("default:fail(\"missing deferred cancellation boundary\");}}}\n clear_descriptor(stack,frame,0);clear_descriptor(stack,frame,8);delete state;\n}\n");
         writeln!(out,"static void create_deferred{i}(CorboStack* stack,Ref frame,Ref output,const Ref* supplied,const bool* input_ownership,uint64_t allocation_context,bool is_send) noexcept {{\n if(!deferred_runtime)fail(\"deferred runtime not initialized\");auto* state=new(std::nothrow)DeferredState{i};if(!state)fail(\"deferred control allocation failed\");state->frame=frame;state->output=output;state->allocation_context=allocation_context;(void)supplied;(void)input_ownership;\n store(stack,view(stack,frame,0,8,8),K{{64,0}},reinterpret_cast<uintptr_t>(state));").unwrap();
         if f.return_kind != ValueKind::Unit {
             writeln!(
                 out,
-                " bind_cell(stack,frame,Cell{{8,UINT64_MAX,{}ULL,{}ULL}},output);",
+                " bind_cell(stack,frame,Cell{{0,8,{}ULL,{}ULL}},output);",
                 f.return_layout.size, f.return_layout.align
             )
             .unwrap();
         } else {
-            out.push_str("clear_cell(stack,frame,8);\n");
+            out.push_str("clear_descriptor(stack,frame,8);\n");
         }
         for (index, field) in deferred.captures.iter().enumerate() {
             writeln!(

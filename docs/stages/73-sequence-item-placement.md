@@ -23,9 +23,9 @@ General repeated insertion and the full std migration remain incomplete.
 
 A retained composite item is the existing ownership subtree recorded by AppendSequence.
 Its AddressId and contained restitution targets remain authoritative. Its new
-logical containment does not prove that its payload occupies a cell's inline
-buffer. The existing sequence cell has a link and optional inline storage; a link
-can select the item's original reservation without moving its payload.
+logical containment does not imply that its bytes were constructed in the
+sequence. A bounded binding outside the sequence payload selects the original
+reservation when needed. Inline items require no extra address word.
 
 Previously the linked fallback expected a static descriptor field layout for
 every common structural parent. Index/Element children of a sequence have no such
@@ -72,7 +72,7 @@ transition. Each record contains:
 | sequence, source, item | Sequence, acquired input and initialized child identities; source equals item for retained composites and differs for scalar copies. |
 | copy | Saved Copy action creates the scalar child's independent identity. |
 | component | Saved exact Index or runtime Element selector. |
-| cell, field | Compiler ABI stride/alignment and optional link/inline field layout; raw byte cells have no field wrapper. |
+| cell, field | Compiler ABI stride/alignment and optional field layout. Scalar cells have no wrapper. |
 
 The builder reads the precise before/after positions of the saved primitive.
 It checks identity correspondence and requires existing non-vacant physical
@@ -120,8 +120,7 @@ semantics, and structs/enums/tuples are not implicitly cloned.
 The planner saves the fresh child's destination as the existing bounded component
 projection. SitePlacement::Component identifies the original initialization CFG
 point, not one static allocation instance. The eventual executor supplies the
-checked prepared payload view at that point: offset zero for `[u8]`, or the saved
-inline offset for other scalar cell layouts. The target has its own bounds and
+checked prepared payload view at offset zero for every scalar. The target has its own bounds and
 requires runtime binding; missing bindings remain explicit errors. No capacity
 is recovered by widening an initialized source view, and no separate scalar
 reservation is emitted for the stored copy. This preserves the raw-byte ABI.

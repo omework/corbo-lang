@@ -45,14 +45,16 @@ replacement still carried by the returned object needs caller-provided storage.
 | --- | --- |
 | ReservationKind::Value | Existing source value storage, including a selected linked fallback |
 | Reservation.owner | An ordinary reservation on which this storage depends |
-| Reservation.holder | Resolved location of the component link, separate from allocation identity |
+| Reservation.holder | Resolved field position, separate from allocation identity |
 | StorageBase::Attached(ReservationId) | Body-local identity of a caller-supplied reservation requirement |
 | ReservationKind::Linked | An instantiated value requirement, retaining its original SiteKey |
 | Reservation.calls | Saved lexical invocation path for the allocation origin |
 | PlacementReason::LinkedComponent | Audit record of the selected structural relationship |
 | SitePlacement::Attached | External requirement associated with that static allocation site |
 
-Two replacements can have the same holder link and different Attached IDs.
+In [ABI 4](42-memory-layouts.md), a holder identifies the field at its own
+aligned offset. It takes no extra space in the payload. Two replacements can
+have the same holder and different Attached IDs.
 Using the mutable holder location as the allocation identity would incorrectly
 alias their construction buffers. Alternative witnesses of one invocation remain
 correlated; separate invocations and source paths retain distinct identities.
@@ -61,7 +63,7 @@ Static sites and lexical call paths are still not runtime allocation instances.
 The selector walks saved parent/component relationships and physical views. It:
 
 1. Retains an already safe independent lifetime where possible.
-2. Finds an unambiguous typed component link and resolves its containing storage.
+2. Finds an unambiguous typed component binding and resolves its containing storage.
 3. For local storage, proves that the containing reservation is available before
    construction and remains required wherever the component remains live.
 4. Attaches the ordinary reservation to that owner, or publishes an external

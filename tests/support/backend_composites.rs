@@ -1,4 +1,22 @@
 use super::*;
+
+#[test]
+fn nested_first_fields_and_small_siblings_use_only_their_payload_bytes() {
+    returns(
+        concat!(
+            "struct Tiny{n:u8;new(){self.n=5;}}",
+            "struct Pair{a:Tiny;b:u8;new(){self.a=Tiny::new();self.b=9;}}",
+            "enum Flag{Small(u8),Empty}",
+            "fn main()i64{let pair=Pair::new();",
+            "if Tiny::SIZE!=1{return 1;}if Pair::SIZE!=2{return 2;}",
+            "if Pair::ALIGN!=1{return 3;}if (u8,u8)::SIZE!=2{return 4;}",
+            "if Flag::SIZE!=8{return 5;}pair.a.n+=2;",
+            "if pair.b!=9{return 6;}if pair.a.n!=7{return 7;}return 42;}",
+        ),
+        42,
+    );
+}
+
 #[test]
 fn constructs_and_reads_fixed_structs_and_tuples() {
     returns_parts(

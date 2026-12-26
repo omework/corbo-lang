@@ -895,14 +895,7 @@ impl<'a> Pass<'a> {
             .ok_or(MemoryErrorKind::Overflow)?;
         let mut align = self.layouts.abi.pointer_align;
         for p in &self.body.effects.parameters {
-            let l = self.layout(p.ty)?;
-            cursor = Layout::align_up(cursor, self.layouts.abi.pointer_align)?
-                .checked_add(self.layouts.abi.pointer_size)
-                .ok_or(MemoryErrorKind::Overflow)?;
-            cursor = Layout::align_up(cursor, l.align)?
-                .checked_add(l.charge())
-                .ok_or(MemoryErrorKind::Overflow)?;
-            align = align.max(l.align);
+            self.layout(p.ty)?.place(&mut cursor, &mut align)?;
         }
         let mut locals = BTreeMap::new();
         for suspension in &self.body.state.storage.suspensions {
@@ -935,23 +928,12 @@ impl<'a> Pass<'a> {
         }
         for (node, ty) in locals {
             let l = self.layout(ty)?;
-            cursor = Layout::align_up(cursor, self.layouts.abi.pointer_align)?;
-            let link_offset = cursor;
-            cursor = cursor
-                .checked_add(self.layouts.abi.pointer_size)
-                .ok_or(MemoryErrorKind::Overflow)?;
-            cursor = Layout::align_up(cursor, l.align)?;
-            let inline_offset = cursor;
-            cursor = cursor
-                .checked_add(l.charge())
-                .ok_or(MemoryErrorKind::Overflow)?;
-            align = align.max(l.align);
+            let offset = l.place(&mut cursor, &mut align)?;
             fields.insert(
                 node,
                 FieldLayout {
                     ty,
-                    link_offset,
-                    inline_offset: Some(inline_offset),
+                    offset,
                     inline_layout: Some(l),
                 },
             );
@@ -1292,11 +1274,11 @@ impl<'a> Pass<'a> {
                 let ty = self.births[&a].key.ty;
                 let origins = self.suspended_origins(a);
                 if let Some((_, field)) = frame.fields.iter().find(|(node, field)| {
-                    origins.contains(node) && field.ty == ty && field.inline_offset.is_some()
+                    origins.contains(node) && field.ty == ty && field.inline_layout.is_some()
                 }) {
                     let place = StoragePlace {
                         base: StorageBase::StateFrame,
-                        offset: field.inline_offset.unwrap(),
+                        offset: field.offset,
                     };
                     let conflict = addresses
                         .iter()
@@ -1449,9 +1431,10 @@ impl<'a> Pass<'a> {
                     else {
                         continue;
                     };
-                    let Some(offset) = field.inline_offset else {
+                    if field.inline_layout.is_none() {
                         continue;
-                    };
+                    }
+                    let offset = field.offset;
                     if field.ty != self.births[&a].key.ty
                         || field.inline_layout != Some(self.layout(field.ty)?)
                     {

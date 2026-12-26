@@ -18,8 +18,8 @@ pub(super) fn build(
         Ok(ComponentLayout {
             sequence: None,
             ty: field.ty,
-            link_offset: field.link_offset,
-            inline_offset: field.inline_offset,
+            offset: field.offset,
+            inline: field.inline_layout.is_some(),
             layout: memory
                 .layouts
                 .get(field.ty)

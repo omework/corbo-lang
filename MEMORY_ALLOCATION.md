@@ -122,8 +122,8 @@ identity system or allocator. The sequence descriptor contains its backing
 address and initialized length; its limit is authoritative in the address bounds.
 See [Stage 47](docs/stages/47-bounded-addresses.md).
 
-Native runtime ABI 3 carries the same distinction using CorboPositionBinding:
-an initialized current binding and optional original growth-limit binding.
+The runtime keeps the initialized current binding and optional original
+growth limit together in `CorboPositionBinding`.
 Only validated original initialization installs growth authority; deriving a
 range does not carry it. Prepare validates a next span within the explicit usable
 limit without commitment, and commit publishes initialized bounds only after
@@ -133,6 +133,10 @@ The native record is compiler metadata, not language descriptor payload.
 See [Stage 72](docs/stages/72-native-growing-bounds.md).
 
 ## 3. Baseline allocation invariant
+
+A value's address is fixed from construction until destruction. A transfer
+changes which identifier owns the value. Temporary acquisition and restitution
+change the active owner while the value stays at that same address.
 
 Every concrete stored value must have a finite size and alignment computable at
 compile time. A recursive field cycle with no finite representation is rejected;
@@ -383,8 +387,8 @@ struct Vector {
 
 The sequence is a logical field of its struct. Its descriptor belongs to
 the struct's fixed-size representation; its elements reside in a separate,
-exclusive backing region. The descriptor retains the link and necessary
-metadata. The initialized length may grow within the established capacity;
+exclusive backing region. The descriptor carries the backing address and
+initialized length. The initialized length may grow within the established capacity;
 this does not grow, replace or relocate the region itself.
 
 The compiler derives this storage requirement from the `[T]` type form,
@@ -413,19 +417,20 @@ sequence implementation and its shared runtime contract. Finite tracked append
 and element access now execute through saved placement witnesses; arbitrary
 repeated contents and incoming-prefix finalization remain unfinished.
 
-Finite retained composite insertions using link cells preserve the item's original storage
-through the shared reservation-retention and caller-requirement proof. The cell
-binds that storage; it does not relocate or copy a live payload. Direct requests
-resolve inserted items independently from initialized backing. Scalar
-cell initialization uses the existing Copy primitive and creates a fresh stored
-identity. Its bounded destination is supplied at the append initialization point,
-inside the prepared cell (directly for raw `[u8]`, inside the existing inline
-buffer for other scalar cells). No independent scratch reservation or relocation
-is needed for that copy. The input retain contract remains unchanged.
-LayoutTable publishes SequenceCellLayout for each concrete sequence element
-after building finite value layouts. The saved stride/alignment and optional
-link/inline field layout are shared by binding lookup, placement, finalization and
-backend lowering; later consumers do not recalculate the ABI.
+An element occupies its aligned value layout. No field, tuple member, enum
+payload, capture, suspended local or sequence element receives an additional
+address word. Only a type whose representation requires a descriptor carries
+one. The descriptor for `[T]` contains the backing address and initialized
+count once for the sequence. Its elements have stride `T::SIZE` including
+padding, with a minimum charge of one byte for a distinct empty position.
+
+Scalar initialization uses the existing Copy primitive at offset zero in the
+prepared destination. For a retained composite already in stable storage,
+the existing bounded binding selects its actual reservation. That reservation
+stays live through the common retention and caller requirement rules.
+This binding is outside the payload. Inline definitive values have no binding
+entry. Placement, binding lookup, finalization and lowering share the concrete
+`SequenceCellLayout` published after finite value layouts are known.
 See [Stage 73](docs/stages/73-sequence-item-placement.md) and
 [Stage 75](docs/stages/75-sequence-execution.md).
 
@@ -541,8 +546,8 @@ makes the backing region survive a cursor reset.
 #### Compile-time type layout properties
 
 Every concrete type provides compiler-computed `T::SIZE` and `T::ALIGN`, both
-`usize` constants in bytes. SIZE is its fixed representation including links,
-inline cells and padding; separately reserved sequence backing, configured
+`usize` constants in bytes. SIZE includes the fields, type-required descriptors,
+tags and alignment padding. Separately reserved sequence backing, configured
 capacity and forbidden tails are excluded. ALIGN is a nonzero power of two.
 Unit/empty types may have SIZE zero; minimum address reservation charges remain
 separate. Generic queries resolve per concrete instantiation.
@@ -938,7 +943,7 @@ linked storage, reserved before construction and retained for the required
 lifetime. This is the same ordinary reservation/address model used by backing
 regions; no relocation of an initialized value or hidden allocator is introduced.
 
-Use saved structural parent/component relationships, typed link offsets,
+Use saved structural parent/component relationships, typed field offsets,
 allocation origins and live storage at each flow location. A local dependency requires an already
 available containing reservation whose physical lifetime covers the component
 on every saved path. Reserve the dependency with its owner; release it after
@@ -948,13 +953,13 @@ retain or destroy that value again.
 
 For externally provided result, input or persistent-frame storage, publish a
 bounded reservation requirement for the caller. The requirement has its own
-body-local identity. Its holder is a separate link location; successive values
-using one mutable field link do not thereby share storage. Caller bindings must
+body-local identity. Its holder identifies a field position. Successive values
+using that field retain separate storage identities. Caller bindings must
 provide correctly sized/aligned, nonoverlapping views and preserve guard tails.
 Nested requirements use the same dependency mechanism.
 
 Keep the saved construction, restitution and cleanup action order. Install the
-component link at its existing validated transition. Reserve bytes without
+component binding at its existing validated transition. Reserve bytes without
 committing pages or exposing uninitialized values. Preserve each sequence's
 creation-time capacity; duplicated call-history observations cannot replace it
 with the policy of a later scope.

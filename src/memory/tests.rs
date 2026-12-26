@@ -81,7 +81,7 @@ fn finalization_callbacks_save_the_nearest_active_capacity_for_later_emission() 
     assert!(found);
 }
 #[test]
-fn layouts_use_saved_field_types_alignment_padding_tags_and_links() {
+fn layouts_use_saved_field_types_alignment_padding_and_tags() {
     let p = typed(
         "struct Item{a:u8;b:u64;new(){self.a=1;self.b=2;}}enum Choice{Small(u8),Large(u64)}fn run(){let value=Item::new();}",
     );
@@ -93,12 +93,10 @@ fn layouts_use_saved_field_types_alignment_padding_tags_and_links() {
         .unwrap()
         .0;
     let item = layouts.get(ty).unwrap();
-    assert_eq!(item.layout, Layout { size: 32, align: 8 });
+    assert_eq!(item.layout, Layout { size: 16, align: 8 });
     let fields: Vec<_> = item.fields.values().collect();
-    assert_eq!(fields[0].link_offset, 0);
-    assert_eq!(fields[0].inline_offset, Some(8));
-    assert_eq!(fields[1].link_offset, 16);
-    assert_eq!(fields[1].inline_offset, Some(24));
+    assert_eq!(fields[0].offset, 0);
+    assert_eq!(fields[1].offset, 8);
     let e = p
         .types()
         .iter()
@@ -106,12 +104,13 @@ fn layouts_use_saved_field_types_alignment_padding_tags_and_links() {
         .unwrap()
         .0;
     let e = layouts.get(e).unwrap();
-    assert_eq!(e.layout, Layout { size: 24, align: 8 });
-    assert!(
-        e.fields
-            .values()
-            .all(|f| f.link_offset == 8 && f.inline_offset == Some(16))
-    );
+    assert_eq!(e.layout, Layout { size: 16, align: 8 });
+    for field in e.fields.values() {
+        assert_eq!(
+            field.offset,
+            Layout::align_up(4, field.inline_layout.unwrap().align).unwrap()
+        );
+    }
 }
 #[test]
 fn recursive_inline_layouts_are_rejected_in_any_build_order() {
@@ -197,7 +196,7 @@ fn explicitly_sized_recursive_storage_keeps_its_declared_representation() {
         .find(|(_, t)| matches!(t, Type::Struct { .. }))
         .unwrap()
         .0;
-    assert_eq!(memory.layouts.size_of(node), Some(24));
+    assert_eq!(memory.layouts.size_of(node), Some(16));
     assert!(
         memory
             .layouts
@@ -205,7 +204,7 @@ fn explicitly_sized_recursive_storage_keeps_its_declared_representation() {
             .unwrap()
             .fields
             .values()
-            .all(|f| f.inline_offset.is_some())
+            .all(|f| f.inline_layout.is_some())
     );
     assert!(memory.bodies().any(|b| !b.regions.is_empty()));
     // Generic arguments are not stored fields. No spelling receives a special
@@ -221,7 +220,7 @@ fn explicitly_sized_recursive_storage_keeps_its_declared_representation() {
             .iter()
             .filter(|(_, l)| l.kind == LayoutKind::Aggregate)
             .flat_map(|(_, l)| l.fields.values())
-            .all(|f| f.inline_offset.is_some())
+            .all(|f| f.inline_layout.is_some())
     );
 }
 
@@ -496,7 +495,13 @@ fn memory_publication_is_transactional_reusable_and_invalidated_by_upstream_chan
 fn closure_capture_descriptors_are_planned() {
     let p = planned("fn run(value:i64){let action=|n:i64|{let copy=value;};action(1);}");
     let plan = p.memory().unwrap();
-    assert!(plan.bodies().flat_map(|b|&b.sites).any(|s|matches!(p.types().get(s.key.ty),Some(Type::Callable(c)) if p.node(c.declaration).unwrap().as_any().is::<ast::ClosureExpression>())));
+    let capture = plan.bodies().flat_map(|b| &b.sites).find(|s| {
+        matches!(p.types().get(s.key.ty), Some(Type::Callable(c))
+            if p.node(c.declaration).unwrap().as_any().is::<ast::ClosureExpression>())
+    }).unwrap();
+    let layout = plan.layouts.get(capture.key.ty).unwrap();
+    assert_eq!(layout.fields.values().next().unwrap().offset, 8);
+    assert_eq!(layout.layout, Layout { size: 16, align: 8 });
 }
 
 #[test]
@@ -512,13 +517,16 @@ fn pure_temporary_ownership_changes_do_not_create_datastack_reservations() {
 #[test]
 fn unstarted_futures_have_layouts_without_running_their_bodies() {
     let p = planned("async fn work(v:i64){yield;}fn run(v:i64){let task=work(v);}");
-    assert!(
-        p.memory()
-            .unwrap()
-            .layouts
-            .iter()
-            .any(|(_, l)| l.kind == LayoutKind::Future)
-    );
+    let layouts = &p.memory().unwrap().layouts;
+    let (_, frame) = layouts.iter().find(|(_, l)| l.kind == LayoutKind::Future).unwrap();
+    assert_eq!(frame.fields.values().next().unwrap().offset, 16);
+    let mut end = 24; // Control, output address, captured i64.
+    for field in frame.state_fields.values() {
+        let layout = field.inline_layout.unwrap();
+        assert_eq!(field.offset, Layout::align_up(end, layout.align).unwrap());
+        end = field.offset + layout.charge();
+    }
+    assert_eq!(frame.layout.size, Layout::align_up(end, 8).unwrap());
 }
 
 #[test]

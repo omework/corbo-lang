@@ -75,12 +75,12 @@ int main() noexcept {{
  using namespace corbo_generated;
  auto* stack=corbo_stack_open(1024*1024);
  Ref root,elements,original_bytes;reserve(stack,root,{list_size},8,0);reserve(stack,elements,{stride},8,0);reserve(stack,original_bytes,4096,1,1);
- Cell element{{0,{inline},{item_size},8}},counter{{{counter_link},{counter_inline},8,8}},blob{{{blob_link},{blob_inline},{blob_size},8}},bytes{{{bytes_link},{bytes_inline},16,8}},items{{{items_link},{items_inline},16,8}};
- clear_cell(stack,elements,0);auto value=component(stack,elements,element);
- clear_cell(stack,value,counter.link);auto count=component(stack,value,counter);store(stack,count,K{{64,0}},0);
- clear_cell(stack,value,blob.link);auto data=component(stack,value,blob);clear_cell(stack,data,bytes.link);
+ Cell element{{{item_key},0,{item_size},8}},counter{{{counter_key},{counter_offset},8,8}},blob{{{blob_key},{blob_offset},{blob_size},8}},bytes{{{bytes_key},{bytes_offset},16,8}},items{{{items_key},{items_offset},16,8}};
+ clear_cell(stack,elements,element);auto value=component(stack,elements,element);
+ clear_cell(stack,value,counter);auto count=component(stack,value,counter);store(stack,count,K{{64,0}},0);
+ clear_cell(stack,value,blob);auto data=component(stack,value,blob);clear_cell(stack,data,bytes);
  bind_backing(stack,component(stack,data,bytes),view(stack,original_bytes,0,0,1),0);
- clear_cell(stack,root,items.link);bind_backing(stack,component(stack,root,items),elements,1);
+ clear_cell(stack,root,items);bind_backing(stack,component(stack,root,items),elements,1);
  auto live=corbo_stack_info(stack).live_slots;
  const bool ownership[]={{ {ownership} }};
  (void)f{function}(stack,Ref{{}},root,argument_payload(root),ownership,8192);
@@ -92,17 +92,17 @@ int main() noexcept {{
         cpp = p.backend().unwrap().emit_cpp(),
         list_size = list_layout.layout.size,
         stride = stored.size,
-        inline = memory::Layout::align_up(8, item_layout.layout.align).unwrap(),
+        item_key = item_layout.ty.index() + 1,
         item_size = item_layout.layout.size,
-        counter_link = counter.link_offset,
-        counter_inline = counter.inline_offset.unwrap(),
-        blob_link = member.link_offset,
-        blob_inline = member.inline_offset.unwrap(),
+        counter_key = counter.ty.index() + 1,
+        counter_offset = counter.offset,
+        blob_key = member.ty.index() + 1,
+        blob_offset = member.offset,
         blob_size = blob_layout.layout.size,
-        bytes_link = bytes.link_offset,
-        bytes_inline = bytes.inline_offset.unwrap(),
-        items_link = items.link_offset,
-        items_inline = items.inline_offset.unwrap(),
+        bytes_key = bytes.ty.index() + 1,
+        bytes_offset = bytes.offset,
+        items_key = items.ty.index() + 1,
+        items_offset = items.offset,
     );
     for output in native_runs(&source, &["normal"]) {
         assert!(output.status.success(), "{output:?}");
@@ -206,12 +206,12 @@ int main() noexcept {{
  auto* stack=corbo_stack_open(1024*1024);auto* other=corbo_stack_open(1024*1024);
  Ref root,data,counters,remote_item;reserve(stack,root,{root_size},8,0);reserve(stack,data,{data_size},8,{stride});reserve(other,counters,16,8,0);reserve(other,remote_item,{item_size},8,0);
  auto first=view(other,counters,0,8,8),second=view(other,counters,8,8,8);store(other,first,K{{64,0}},0);store(other,second,K{{64,0}},0);
- Cell element{{0,{inline},{item_size},8}},counter{{{counter_link},{counter_inline},8,8}},items{{{items_link},{items_inline},16,8}};
- auto one=view(stack,data,0,{stride},8),two=view(stack,data,{stride},{stride},8);clear_cell(stack,one,0);clear_cell(stack,two,0);
- auto owned=component(stack,one,element);clear_cell(stack,owned,counter.link);clear_cell(other,remote_item,counter.link);
+ Cell element{{{item_key},0,{item_size},8}},counter{{{counter_key},{counter_offset},8,8}},items{{{items_key},{items_offset},16,8}};
+ auto one=view(stack,data,0,{stride},8),two=view(stack,data,{stride},{stride},8);clear_cell(stack,one,element);clear_cell(stack,two,element);
+ auto owned=component(stack,one,element);clear_cell(stack,owned,counter);clear_cell(other,remote_item,counter);
  assert(first.definitive && second.definitive);bind_cell(stack,owned,counter,first);bind_cell(other,remote_item,counter,second);
  bind_cell(stack,two,element,remote_item);
- clear_cell(stack,root,items.link);auto descriptor=component(stack,root,items);bind_backing(stack,descriptor,data,2);
+ clear_cell(stack,root,items);auto descriptor=component(stack,root,items);bind_backing(stack,descriptor,data,2);
  // Both elements belong to the sequence. Only the temporary acquisition
  // from its second cell has to relinquish the value without cleaning it.
  {{
@@ -233,11 +233,11 @@ int main() noexcept {{
         data_size = cell.size * 2,
         stride = cell.size,
         item_size = item_layout.layout.size,
-        inline = memory::Layout::align_up(8, item_layout.layout.align).unwrap(),
-        counter_link = counter.link_offset,
-        counter_inline = counter.inline_offset.unwrap(),
-        items_link = items.link_offset,
-        items_inline = items.inline_offset.unwrap(),
+        item_key = item_layout.ty.index() + 1,
+        counter_key = counter.ty.index() + 1,
+        counter_offset = counter.offset,
+        items_key = items.ty.index() + 1,
+        items_offset = items.offset,
         item_id = item.index()
     );
     for output in native_runs(&source, &["normal"]) {
@@ -292,14 +292,14 @@ int main() noexcept {{
  using namespace corbo_generated;
  auto* stack=corbo_stack_open(1024*1024);auto* other=corbo_stack_open(1024*1024);
  Ref root,first_level,second_level,counters;reserve(stack,root,{size},8,0);reserve(stack,first_level,2*{stride},8,0);reserve(stack,second_level,{stride},8,0);reserve(other,counters,32,8,0);
- Cell node{{0,{inline},{size},8}},counter{{{counter_link},{counter_inline},8,8}},children{{{children_link},{children_inline},16,8}};
+ Cell node{{{item_key},0,{size},8}},counter{{{counter_key},{counter_offset},8,8}},children{{{children_key},{children_offset},16,8}};
  auto a=view(stack,first_level,0,{stride},8),b=view(stack,first_level,{stride},{stride},8),c=view(stack,second_level,0,{stride},8);
- clear_cell(stack,a,0);clear_cell(stack,b,0);clear_cell(stack,c,0);
+ clear_cell(stack,a,node);clear_cell(stack,b,node);clear_cell(stack,c,node);
  Ref nodes[]={{root,component(stack,a,node),component(stack,b,node),component(stack,c,node)}};
  for(unsigned i=0;i<4;++i){{
    auto count=view(other,counters,i*8,8,8);store(other,count,K{{64,0}},0);assert(count.definitive);
-   clear_cell(stack,nodes[i],counter.link);bind_cell(stack,nodes[i],counter,count);
-   clear_cell(stack,nodes[i],children.link);auto descriptor=component(stack,nodes[i],children);
+   clear_cell(stack,nodes[i],counter);bind_cell(stack,nodes[i],counter,count);
+   clear_cell(stack,nodes[i],children);auto descriptor=component(stack,nodes[i],children);
    store(stack,view(stack,descriptor,0,8,8),K{{64,0}},0);store(stack,view(stack,descriptor,8,8,8),K{{64,0}},0);
  }}
  bind_backing(stack,component(stack,nodes[0],children),first_level,2);
@@ -313,11 +313,11 @@ int main() noexcept {{
 "#,
         size = layout.layout.size,
         stride = cell.size,
-        inline = memory::Layout::align_up(8, layout.layout.align).unwrap(),
-        counter_link = counter.link_offset,
-        counter_inline = counter.inline_offset.unwrap(),
-        children_link = children.link_offset,
-        children_inline = children.inline_offset.unwrap()
+        item_key = layout.ty.index() + 1,
+        counter_key = counter.ty.index() + 1,
+        counter_offset = counter.offset,
+        children_key = children.ty.index() + 1,
+        children_offset = children.offset
     );
     for output in native_runs(&source, &["normal"]) {
         assert!(output.status.success(), "{output:?}");
@@ -396,17 +396,18 @@ fn sequence_growth_and_dynamic_index_bounds_fail_fatally() {
 #[test]
 fn sequence_queries_preserve_original_capacity_and_limit_derived_views() {
     returns(
-        "#(datastack:region_size=1K)struct Values{data:[i64];new(){}}fn main()i64{let values=Values::new();if values.data.len()!=0{return 1;}if values.data.capacity()!=64{return 2;}values.data.push(7);if values.data.len()!=1{return 3;}if values.data.capacity()!=64{return 4;}return 42;}",
+        "#(datastack:region_size=1K)struct Values{data:[i64];new(){}}fn main()i64{let values=Values::new();if values.data.len()!=0{return 1;}if values.data.capacity()!=128{return 2;}values.data.push(7);if values.data.len()!=1{return 3;}if values.data.capacity()!=128{return 4;}return 42;}",
         42,
     );
 }
 
 #[test]
 fn one_item_larger_than_the_region_fails_before_publication() {
-    let fields = (0..65).map(|i| format!("v{i}:u64;")).collect::<String>();
-    let initialization = (0..65).map(|i| format!("self.v{i}=0;")).collect::<String>();
+    // The tag plus the largest variant exceeds 1 KiB even when the small
+    // variant is active. No need to initialize 129 different fields.
+    let fields = (0..128).map(|i| format!("v{i}:u64;")).collect::<String>();
     let source = format!(
-        "#(datastack:region_size=1K)struct Large{{{fields}new(){{{initialization}}}}}struct Store{{items:[Large];new(){{}}}}fn main(){{let store=Store::new();store.items.push(Large::new());}}"
+        "#(datastack:region_size=1K)struct Payload{{{fields}}}enum Large{{Small,Big(Payload)}}struct Store{{items:[Large];new(){{}}}}fn main(){{let store=Store::new();store.items.push(Large::Small);}}"
     );
     let output = run(&source);
     assert!(!output.status.success(), "{output:?}");

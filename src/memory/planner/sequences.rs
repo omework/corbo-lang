@@ -65,8 +65,8 @@ impl Pass<'_> {
                     .ok_or(MemoryErrorKind::MissingLayout(*element))?;
                 let cell = saved.cell;
                 let field = saved.field.clone();
-                if field.is_none() && !copy {
-                    return Err(gap("raw byte initialization has no saved scalar copy"));
+                if field.is_none() != copy {
+                    return Err(gap("element layout disagrees with scalar copy evidence"));
                 }
                 result.push(SequenceInsertion {
                     condition: saved_insertion.condition.clone(),

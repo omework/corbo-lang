@@ -237,7 +237,9 @@ fn fallback_result_bindings_are_transactional_and_cannot_reuse_one_buffer_for_tw
     let small = cursor.reserve(Layout { size: 8, align: 8 }).unwrap();
     bindings.bind(
         linked[1].place.base.clone(),
-        cursor.bounded_address(small).unwrap(),
+        cursor
+            .derive_address(cursor.bounded_address(small).unwrap(), 0, 7, 8)
+            .unwrap(),
     );
     let mut target = AddressBindings::default();
     let before = target.clone();

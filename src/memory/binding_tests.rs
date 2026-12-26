@@ -227,6 +227,12 @@ fn interval_and_element_queries_use_relative_coordinates_and_padded_stride() {
         (
             "fn inspect(data:[i64]){let first:=data[1];let other=data[3];}",
             "data",
+            bytes(0, 8),
+            bytes(8, 16),
+        ),
+        (
+            "struct Row{number:u64;flag:bool;}fn inspect(data:[Row]){let first:=data[1];let other:=data[3];}",
+            "data",
             bytes(0, 16),
             bytes(16, 32),
         ),

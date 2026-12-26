@@ -33,7 +33,7 @@ also receive a concrete future or callable type through `T`.
 Unit has no additional source type spelling introduced here, but its saved
 semantic type has the same constant API as every other concrete TypeId.
 
-`SIZE` includes the complete fixed representation, links, inline cells and
+`SIZE` includes the fixed fields, required descriptors, discriminants and
 padding from the [compiler ABI](42-memory-layouts.md). It excludes separately
 reserved growing sequence elements, allocation capacity, forbidden tails and
 virtual/page reservation overhead. `ALIGN` is a nonzero power of two, and SIZE

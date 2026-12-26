@@ -16,11 +16,14 @@ Original bindings report their growth grant; a derived range reports only its
 narrowed extent, including zero for an empty range.
 
 Memory planning publishes SequenceCellLayout in LayoutTable, keyed by concrete
-element TypeId. The record contains stride/alignment and optional link/inline
+element TypeId. The record contains stride/alignment and optional component
 FieldLayout. It is built after finite value layouts, so a sequence descriptor
 does not turn a finite recursive container into an infinite stored-field layout.
 Placement, coverage, finalization and executable lowering read this saved ABI;
-none recomputes it. Raw u8 cells contain bytes, without a link/disposition word.
+none recomputes it. All scalar items are contiguous with no per-item metadata.
+The stride is the element SIZE including alignment padding, with one byte
+charged for empty elements. A 1 KiB region holds 128 i64 values or 1,024 bools.
+The single two-word sequence descriptor remains outside the region.
 
 ## Saved receivers and selected cells
 
@@ -55,11 +58,10 @@ The emitted operation:
 1. Reads the current descriptor and obtains a checked prepared cell through the
    existing native position growth contract. Capacity/overflow/alignment failure
    precedes cell or payload writes.
-2. For a scalar, initializes the fresh stored identity by the saved scalar copy:
-   raw bytes at offset zero, other scalars at the saved inline offset. For a
-   composite, binds its original stable reservation without moving its payload.
-3. Publishes the cell link when applicable, then the new initialized count and
-   bounds through the existing prepare/commit protocol.
+2. For a scalar, initializes the stored identity by copying directly into the
+   prepared position. For a retained composite, preserves its original bounded
+   storage in the existing runtime bindings when it lives elsewhere.
+3. Publishes the new initialized count and bounds through prepare/commit.
 4. Saves the actual stored binding for subsequent uses and common finalization.
 
 The retained input's ending and the stored child's later finalization remain

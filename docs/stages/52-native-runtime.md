@@ -27,7 +27,9 @@ native metadata or embed a CorboAddress record into a language descriptor.
 Capabilities travel through the compiler/runtime's hidden storage bindings.
 The language sequence descriptor remains backing-address plus initialized length.
 
-ABI 3 also preserves original growth authority alongside initialized current
+[ABI 4](56-composite-backend.md) removes per-component link words and the
+separate disposition table. Rebuild generated code with the matching runtime.
+It preserves original growth authority alongside initialized current
 bounds in shared native position metadata. Range derivation does not inherit
 that authority. See [Stage 72](72-native-growing-bounds.md) for prepare/commit,
 source-backed integration and verification; source append emission is separate.

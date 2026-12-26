@@ -62,7 +62,7 @@ the actual initialized size and freezes the reservation identity and start
 address. Rebinding after numerical address reuse fails. Access repeats the
 instance and alignment checks before commitment. No list of remaining spans
 is materialized. An inserted payload uses its own typed path and storage
-identity even when the sequence cells hold links.
+identity even when a sequence position selects a separate reservation.
 
 ## Verification
 

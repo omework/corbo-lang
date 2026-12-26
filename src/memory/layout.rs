@@ -42,6 +42,15 @@ impl Layout {
             .map(|v| v & !(align - 1))
             .ok_or(MemoryErrorKind::Overflow)
     }
+    /// Lay out one component and advance by its actual storage charge.
+    /// The caller supplies the cursor for the aggregate, variant or frame.
+    pub(super) fn place(self, cursor: &mut u64, alignment: &mut u64) -> Result<u64, MemoryErrorKind> {
+        let start = Self::align_up(*cursor, self.align)?;
+        *cursor = start.checked_add(self.charge()).ok_or(MemoryErrorKind::Overflow)?;
+        *alignment = (*alignment).max(self.align);
+        Ok(start)
+    }
+
     pub fn charge(self) -> u64 {
         self.size.max(1)
     }
@@ -49,8 +58,9 @@ impl Layout {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldLayout {
     pub ty: TypeId,
-    pub link_offset: u64,
-    pub inline_offset: Option<u64>,
+    /// Byte offset of the value itself, or of an explicit address descriptor.
+    pub offset: u64,
+    /// Address and partial descriptors have no inline target.
     pub inline_layout: Option<Layout>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,29 +142,20 @@ impl<'a> Builder<'a> {
                 break;
             }
             for element in pending {
-                let layout = self.build(element)?.layout;
-                let raw = matches!(
-                    self.program.types().get(element),
-                    Some(Type::Builtin(B::U8))
-                );
-                let cell = if raw {
-                    layout
-                } else {
-                    super::regions::cell_layout(layout, self.table.abi)?
+                let item = self.build(element)?;
+                let layout = item.layout;
+                // Empty values still need distinct positions. The layout already
+                // includes trailing alignment padding for every nonempty value.
+                let cell = Layout {
+                    size: layout.charge(),
+                    align: layout.align,
                 };
-                let field = if raw {
-                    None
-                } else {
-                    Some(FieldLayout {
-                        ty: element,
-                        link_offset: 0,
-                        inline_offset: Some(Layout::align_up(
-                            self.table.abi.pointer_size,
-                            layout.align,
-                        )?),
-                        inline_layout: Some(layout),
-                    })
-                };
+                let raw = matches!(self.program.types().get(element), Some(Type::Builtin(b)) if *b != B::Str);
+                let field = (!raw).then_some(FieldLayout {
+                    ty: element,
+                    offset: 0,
+                    inline_layout: Some(layout),
+                });
                 self.table.sequence_cells.insert(
                     element,
                     SequenceCellLayout {
@@ -318,8 +319,7 @@ impl<'a> Builder<'a> {
                 Component::Target,
                 FieldLayout {
                     ty: *target,
-                    link_offset: 0,
-                    inline_offset: None,
+                    offset: 0,
                     inline_layout: None,
                 },
             );
@@ -388,34 +388,21 @@ impl<'a> Builder<'a> {
                 } else {
                     cursor
                 };
-                offset = Layout::align_up(offset, self.table.abi.pointer_align)?;
-                let link_offset = offset;
-                offset = offset
-                    .checked_add(self.table.abi.pointer_size)
-                    .ok_or(MemoryErrorKind::Overflow)?;
-                alignment = alignment.max(self.table.abi.pointer_align);
                 let inline = if kind == LayoutKind::Partial {
                     None
                 } else {
                     Some(self.build(child.ty)?.layout)
                 };
-                let inline_offset = if let Some(layout) = inline {
-                    alignment = alignment.max(layout.align);
-                    offset = Layout::align_up(offset, layout.align)?;
-                    let start = offset;
-                    offset = offset
-                        .checked_add(layout.charge())
-                        .ok_or(MemoryErrorKind::Overflow)?;
-                    Some(start)
-                } else {
-                    None
-                };
+                let storage = inline.unwrap_or(Layout {
+                    size: self.table.abi.pointer_size,
+                    align: self.table.abi.pointer_align,
+                });
+                let start = storage.place(&mut offset, &mut alignment)?;
                 result.fields.insert(
                     component,
                     FieldLayout {
                         ty: child.ty,
-                        link_offset,
-                        inline_offset,
+                        offset: start,
                         inline_layout: inline,
                     },
                 );
@@ -434,25 +421,13 @@ impl<'a> Builder<'a> {
                     if result.state_fields.contains_key(&node) {
                         continue;
                     }
-                    cursor = Layout::align_up(cursor, self.table.abi.pointer_align)?;
-                    let link_offset = cursor;
-                    cursor = cursor
-                        .checked_add(self.table.abi.pointer_size)
-                        .ok_or(MemoryErrorKind::Overflow)?;
-                    alignment = alignment.max(self.table.abi.pointer_align);
                     let layout = self.build(field_ty)?.layout;
-                    alignment = alignment.max(layout.align);
-                    cursor = Layout::align_up(cursor, layout.align)?;
-                    let inline_offset = cursor;
-                    cursor = cursor
-                        .checked_add(layout.charge())
-                        .ok_or(MemoryErrorKind::Overflow)?;
+                    let offset = layout.place(&mut cursor, &mut alignment)?;
                     result.state_fields.insert(
                         node,
                         FieldLayout {
                             ty: field_ty,
-                            link_offset,
-                            inline_offset: Some(inline_offset),
+                            offset,
                             inline_layout: Some(layout),
                         },
                     );

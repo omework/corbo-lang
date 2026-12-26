@@ -33,7 +33,7 @@ or introduce an explicit ABI revision; it cannot substitute `sizeof(CppType)`.
 
 Standalone zero-size reservations charge one byte, preserving distinct storage
 instances. Inline zero-size buffers also occupy one byte so their storage does
-not coincide with the following field's link. Alignment padding and every size
+not coincide with the following field. Alignment padding and every size
 addition use checked arithmetic. Invalid alignment and overflow are diagnostics.
 Literal backing bytes are static data; the str layout does not invent an owned
 growing String or a backing-container contract.
@@ -51,18 +51,28 @@ of existing storage. Each `FieldLayout` therefore records:
 ```rust
 pub struct FieldLayout {
     pub ty: TypeId,
-    pub link_offset: u64,
-    pub inline_offset: Option<u64>,
+    pub offset: u64,
     pub inline_layout: Option<Layout>,
 }
 ```
 
-A cell contains an address-sized link and, when representable, an aligned inline
-buffer. The runtime convention is a zero link for inline storage and an external
-address otherwise. Choosing a link never copies or relocates an acquired value.
-This preserves the distinction between structural ownership and physical storage.
-An input's field uses `StorageBase::Projection(parent, component)`; the planner
-must not assume that an externally supplied field occupies the inline buffer.
+ABI 4 uses one offset. For inline storage it designates the first byte of
+the child and `inline_layout` supplies its extent and alignment. For an explicit
+address target or partial projection the offset selects an address word and
+`inline_layout` is absent. The compiler reserves no extra link word alongside
+an inline child. A parent and its first field may begin at the same address.
+
+An input field still uses `StorageBase::Projection(parent, component)`.
+An existing acquisition can require a saved bounded binding to a different
+reservation. The runtime keeps that binding outside the object and preserves
+the value's fixed address. See [Stage 56](56-composite-backend.md).
+
+| Example on the 64-bit ABI | SIZE | ALIGN |
+| --- | ---: | ---: |
+| `struct Tiny { n:u8; }` | 1 | 1 |
+| `(u8,u64)` | 16 | 8 |
+| `enum Flag { Empty, Small(u8) }` | 8 | 4 |
+| `struct Data { items:[u8]; }` | 16 | 8 |
 
 Structs and tuples lay out cells in the saved component order. Enums use a
 32-bit discriminant followed by a union of variant cells, with sufficient
@@ -92,7 +102,10 @@ a compatible inline cell fails rather than falling back to movable local bytes.
 
 An async body without an instantiated Future TypeId still receives a memory-stage
 FrameLayout from its saved parameter types, suspension owners and invocation
-outputs. No new semantic type is manufactured by memory planning.
+outputs. `Layout::place` performs the same checked alignment and cursor advance
+for this frame, instantiated futures, captures and aggregate fields. The two
+future header words occur once. No new semantic type is manufactured by memory
+planning.
 
 ## Unsized sequence fields
 

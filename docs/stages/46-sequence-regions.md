@@ -107,10 +107,10 @@ multiple growing fields.
 [Stage 47](47-bounded-addresses.md) revises the ABI to two address-sized words:
 backing address and initialized length (16 bytes, alignment 8). Region limits
 belong to the compiler's bounded-address resource, without a descriptor capacity
-word. An element uses the existing link/inline cell
-convention, preserving external acquisitions without relocation. The cell's
-aligned stride determines element capacity from the configured byte budget;
-configuration bytes are not an element-count type parameter. This ABI is distinct
+word. Each element has the stride of its own aligned layout, with a minimum
+one-byte identity charge. Its stride determines capacity from the byte budget.
+A binding can select existing storage outside the element bytes. The compiler
+interprets the configured capacity in bytes, independent of the element type. This ABI is distinct
 from a native C++ array layout.
 
 BackingRegion is relationship metadata linking its descriptor position and

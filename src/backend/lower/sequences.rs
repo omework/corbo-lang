@@ -141,8 +141,8 @@ impl Lowerer<'_> {
         let mut field = field.unwrap_or(ComponentLayout {
             sequence: None,
             ty: element,
-            link_offset: 0,
-            inline_offset: None,
+            offset: 0,
+            inline: true,
             layout,
         });
         field.sequence = Some(SequenceComponent {
@@ -161,7 +161,7 @@ impl Lowerer<'_> {
         node: NodeId,
         types: &BTreeMap<SlotId, TypeId>,
     ) -> Result<Instruction, Error> {
-        let (_, layout, cell, field) = self.sequence_layout(self.place_type(source, types)?)?;
+        let (_, _, cell, field) = self.sequence_layout(self.place_type(source, types)?)?;
         let (captured, target) = self.sequence_slots.borrow()[&node];
         Ok(Instruction::SequenceElement {
             source: Place::whole(captured),
@@ -171,7 +171,6 @@ impl Lowerer<'_> {
             stride: cell.size,
             alignment: cell.align,
             cell: field,
-            layout,
         })
     }
 
@@ -183,7 +182,7 @@ impl Lowerer<'_> {
         point: (BlockId, Option<usize>),
         types: &BTreeMap<SlotId, TypeId>,
     ) -> Result<Instruction, Error> {
-        let (_, layout, cell, field) = self.sequence_layout(self.place_type(sequence, types)?)?;
+        let (_, _, cell, field) = self.sequence_layout(self.place_type(sequence, types)?)?;
         let rows: Vec<_> = self
             .plan
             .sequence_insertions
@@ -213,7 +212,6 @@ impl Lowerer<'_> {
             stride: cell.size,
             alignment: cell.align,
             cell: field,
-            layout,
             copy: first
                 .copy
                 .then(|| self.value_kind(self.place_type(item, types)?))

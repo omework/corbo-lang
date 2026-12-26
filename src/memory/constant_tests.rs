@@ -57,7 +57,7 @@ fn nominal_compound_and_const_initializers_use_the_compiler_layout() {
         .find(|(_, t)| matches!(t, Type::Struct { .. }))
         .unwrap()
         .0;
-    assert_eq!(p.memory().unwrap().layouts.size_of(item), Some(32));
+    assert_eq!(p.memory().unwrap().layouts.size_of(item), Some(16));
     assert_eq!(p.memory().unwrap().layouts.align_of(item), Some(8));
     assert!(p.node_ids().any(|n| p
         .node(n)
@@ -170,7 +170,7 @@ fn sizes_exclude_sequence_capacity_and_forbidden_tail_reservations() {
             .map(|(_, v)| v.value)
             .collect::<Vec<_>>();
         values.sort();
-        assert_eq!(values, vec![16, 24]); // descriptor; link plus inline descriptor
+        assert_eq!(values, vec![16, 16]); // The sole field is the sequence descriptor.
     }
 }
 
@@ -423,7 +423,7 @@ fn qualified_public_types_and_nested_generic_future_queries_resolve() {
     MemoryPlanner::new().plan(&mut p).unwrap();
     assert_eq!(
         p.layout_constants().unwrap().iter().next().unwrap().1.value,
-        16
+        8
     );
 
     let mut source = parsed("#(type:T)async fn work(v:T){let copy=v;yield;}")

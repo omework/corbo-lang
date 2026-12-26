@@ -497,7 +497,7 @@ replacement is a startup operation; runtime owns registered worker lifetimes.
 Read docs/stages/52-native-runtime.md and stdlib/native/runtime/README.md before changing it.
 Do not claim source bindings/emission or untested platform execution exists.
 
-Native runtime ABI 3 preserves initialized bounds and optional original growth
+Native runtime ABI 4 preserves initialized bounds and optional original growth
 authority in shared position-binding metadata. Range-derived bindings have no
 growth authority; never recover it from a containing reservation or raw address.
 Keep the language sequence descriptor unchanged. Read
@@ -527,8 +527,13 @@ Generated code is exception-free; runtime handlers remain enabled behind
 non-throwing C ABI boundaries. See docs/stages/55-backend-optimizations.md.
 Composite execution uses saved component-cell layouts, bounded places and original
 source CFGs; never copy native C++ structs to implement Corbo aggregates. Keep
-address-sized links separate from native capability metadata. Normalize proof
-witnesses to dense static resource slots while allocating fresh runtime instances.
+only the descriptor words required by the type. Ordinary fields, tuple elements,
+variant payloads, captures, suspended locals and sequence elements have no extra
+address word. Use the saved aligned offset and the existing bounded binding
+table when an acquisition must keep separate storage. A definitive inline
+component requires no binding entry. See docs/stages/42-memory-layouts.md.
+Normalize proof witnesses to dense static resource slots while allocating fresh
+runtime instances.
 Retain cleanup invocation provenance through traversal and replay; execute each
 saved clean body once, preserving child finalization and storage release order.
 See docs/stages/56-composite-backend.md.

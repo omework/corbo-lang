@@ -104,8 +104,8 @@ pub struct SequenceComponent {
 pub struct ComponentLayout {
     pub sequence: Option<SequenceComponent>,
     pub ty: crate::types::TypeId,
-    pub link_offset: u64,
-    pub inline_offset: Option<u64>,
+    pub offset: u64,
+    pub inline: bool,
     pub layout: Layout,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -248,7 +248,6 @@ pub enum Instruction {
         stride: u64,
         alignment: u64,
         cell: Option<ComponentLayout>,
-        layout: Layout,
     },
     AppendSequence {
         sequence: Place,
@@ -257,7 +256,6 @@ pub enum Instruction {
         stride: u64,
         alignment: u64,
         cell: Option<ComponentLayout>,
-        layout: Layout,
         copy: Option<ValueKind>,
     },
     ValueOf {

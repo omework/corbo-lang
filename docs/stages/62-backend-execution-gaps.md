@@ -61,8 +61,8 @@ predecessor.
 
 `AssignSelected` snapshots the already evaluated getter result. At execution it
 compares that result's stable storage identity with the guarded candidates and
-chooses the original binding cell. Root binding positions and structural link
-cells have distinct native identities. Repeated witnesses for one cell are
+chooses the original binding cell. Root binding positions and structural field
+positions have distinct native identities. Repeated witnesses for one cell are
 harmless; different matching cells or a missing candidate are internal consistency
 failures. Selection neither evaluates the getter again nor copies aggregate
 payload. The selected case uses the ordinary Alias/Write instruction and saved

@@ -106,38 +106,58 @@ inline void store(CorboStack* s,Ref destination,K k,uint64_t bits) noexcept {
   if(!destination.valid || destination.immediate) fail("write to missing or constant storage");
   if(k.bits) store_payload(payload(s,destination,k,true),k,bits);
 }
-struct Cell {uint64_t link,offset,size,align;};
-inline void clear_cell(CorboStack* s,Ref parent,uint64_t link) noexcept {store(s,view(s,parent,link,8,8),K{64,0},0);corbo_component_clear(parent.home?parent.home:s,parent.address,link);}
+using Cell = CorboCell;
+inline Ref binding_ref(CorboBinding binding) noexcept;
+inline void clear_descriptor(CorboStack* s,Ref parent,uint64_t offset) noexcept {
+  store(s,view(s,parent,offset,8,8),K{64,0},0);
+  corbo_component_clear(parent.home?parent.home:s,parent.address,offset);
+}
+inline void clear_cell(CorboStack* s,Ref parent,Cell c) noexcept {
+  if(!c.key)return clear_descriptor(s,parent,c.offset);
+  corbo_cell_set(parent.home?parent.home:s,parent.address,c,{nullptr,{},0,0,1});
+}
 inline Ref component(CorboStack* s,Ref parent,Cell c) noexcept {
   auto* home=parent.home?parent.home:s;
-  auto operand=corbo_component_operand(home,parent.address,c.link,c.size,c.align);
+  auto operand=corbo_cell_get(home,parent.address,c);
   if(operand.is_constant)return constant(operand.constant);
-  auto word=load(s,view(s,parent,c.link,8,8),K{64,0});Ref value;
-  if(!word) {
-    if(c.offset==UINT64_MAX)fail("unbound component");
+  Ref value;
+  if(operand.stack) {
+    value=binding_ref({operand.stack,operand.address});
+  } else if(c.key) {
     value=view(s,parent,c.offset,c.size,c.align);
   } else {
-    auto binding=corbo_component_binding(home,parent.address,c.link,c.size,c.align);
-    if(!binding.stack)binding=CorboBinding{home,corbo_address_import(home,word,c.size,c.align)};
-    value=Ref{binding.address,0,false,true,reinterpret_cast<unsigned char*>(uintptr_t(word))};value.home=binding.stack;
+    auto word=load(s,view(s,parent,c.offset,8,8),K{64,0});
+    if(!word)fail("unbound component");
+    value=binding_ref({home,corbo_address_import(home,word,c.size,c.align)});
   }
-  value.definitive=corbo_component_disposition(home,parent.address,c.link)!=0;return value;
+  value.definitive=operand.definitive;
+  return value;
 }
 inline void bind_cell(CorboStack* s,Ref parent,Cell c,Ref value) noexcept {
   if(!value.valid)fail("component requires saved operand");
-  auto* home=parent.home?parent.home:s;auto* source=value.home?value.home:s;
+  auto* home=parent.home?parent.home:s;
+  auto* source=value.home?value.home:s;
+  CorboOperand operand{};
   if(value.immediate) {
-    store(s,view(s,parent,c.link,8,8),K{64,0},0);
-    corbo_component_operand_set(home,parent.address,c.link,CorboOperand{nullptr,{},value.bits,1,0});
-    corbo_component_disposition_set(home,parent.address,c.link,0);return;
+    operand.is_constant=1;
+    operand.constant=value.bits;
+  } else {
+    operand.definitive=value.definitive;
+    operand.stack=source;
+    operand.address=value.address;
   }
-  auto word=c.offset!=UINT64_MAX && value.data==parent.data+c.offset ? 0 : corbo_address_export(source,value.address);
-  store(s,view(s,parent,c.link,8,8),K{64,0},word);
-  corbo_component_binding_set(home,parent.address,c.link,CorboBinding{source,value.address});
-  corbo_component_disposition_set(home,parent.address,c.link,value.definitive);
+  if(!c.key) {
+    auto word=value.immediate ? 0 : corbo_address_export(source,value.address);
+    store(s,view(s,parent,c.offset,8,8),K{64,0},word);
+  }
+  corbo_cell_set(home,parent.address,c,operand);
 }
-inline void set_evidence(CorboStack* s,Ref parent,uint64_t link,bool definitive) noexcept {
-  corbo_component_disposition_set(parent.home?parent.home:s,parent.address,link,definitive);
+inline void set_evidence(CorboStack* s,Ref parent,Cell c,bool definitive) noexcept {
+  auto* home=parent.home?parent.home:s;
+  auto operand=corbo_cell_get(home,parent.address,c);
+  if(operand.definitive==definitive || operand.is_constant)return;
+  operand.definitive=definitive;
+  corbo_cell_set(home,parent.address,c,operand);
 }
 // Native control metadata for a generated deferred activation. Language payload
 // remains in saved bounded storage; this header owns no payload allocation.

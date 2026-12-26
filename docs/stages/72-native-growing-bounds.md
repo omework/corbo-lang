@@ -95,8 +95,8 @@ unused capacity or reclaim anything. Only actual checked payload access commits
 the sparse pages touched. Publishing a large prefix does not commit untouched
 pages. Usable growth limits exclude forbidden tails, including subpage tails.
 
-The native ABI version is 3 in Rust and C headers. Existing task-result and source
-value layouts are unchanged. New generated initialization requires the matching
+ABI 3 introduced these operations. [ABI 4](56-composite-backend.md) keeps the
+position and task-result contracts while removing ordinary component links. New generated initialization requires the matching
 runtime; an old runtime configuration version is rejected explicitly. The runtime
 remains non-throwing across its C ABI.
 

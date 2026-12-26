@@ -57,7 +57,7 @@ fn returned_insertions_retain_existing_storage_without_field_debts() {
         .find(|i| i.location.calls.is_empty())
         .unwrap();
     assert_eq!(inserted.component, Component::Index(0));
-    assert_eq!(inserted.field.as_ref().unwrap().link_offset, 0);
+    assert_eq!(inserted.field.as_ref().unwrap().offset, 0);
     assert_eq!(inserted.cell.align, 8);
     let StorageBase::Attached(id) = plan.place(inserted.item).unwrap().base else {
         panic!("the returned sequence must retain the original independent item slot")
@@ -296,7 +296,7 @@ fn finite_calls_preserve_distinct_items_and_dynamic_cell_witnesses() {
         callee.place(insertion.item).unwrap().base,
         StorageBase::Projection(insertion.sequence, insertion.component)
     );
-    assert_eq!(insertion.cell, Layout { size: 16, align: 8 });
+    assert_eq!(insertion.cell, Layout { size: 8, align: 8 });
     let element = p
         .ownership()
         .unwrap()
@@ -307,9 +307,7 @@ fn finite_calls_preserve_distinct_items_and_dynamic_cell_witnesses() {
     let saved = p.memory().unwrap().layouts.sequence_cell(element).unwrap();
     assert_eq!(saved.cell, insertion.cell);
     assert_eq!(saved.field, insertion.field);
-    let field = saved.field.as_ref().unwrap();
-    assert_eq!(field.inline_offset, Some(8));
-    assert_eq!(field.inline_layout.unwrap().size, 8);
+    assert!(saved.field.is_none());
 }
 
 #[test]
@@ -406,8 +404,8 @@ fn inserted_payload_lookup_keeps_actual_storage_and_typed_paths() {
             crate::ownership::ByteRange { start: 0, end },
         )
     };
-    assert!(bytes(32).is_ok());
-    assert_eq!(bytes(33), Err(AddressError::OutOfBounds));
+    assert!(bytes(16).is_ok());
+    assert_eq!(bytes(17), Err(AddressError::OutOfBounds));
 }
 
 #[test]
@@ -497,7 +495,21 @@ fn sequence_scalar_initialization_reuses_copy_for_all_builtin_scalar_kinds() {
         let insertion = &plan.sequence_insertions[0];
         assert!(insertion.copy, "{ty}");
         assert_ne!(insertion.item, insertion.source);
-        assert_eq!(insertion.field.is_none(), *ty == "u8");
+        assert!(insertion.field.is_none());
+        let width = match *ty {
+            "bool" | "u8" | "i8" => 1,
+            "u16" | "i16" => 2,
+            "u32" | "i32" | "char" | "f32" => 4,
+            _ => 8,
+        };
+        assert_eq!(
+            insertion.cell,
+            Layout {
+                size: width,
+                align: width
+            },
+            "{ty}"
+        );
         assert!(matches!(
             plan.place(insertion.item).unwrap().base,
             StorageBase::Projection(..)

@@ -205,7 +205,7 @@ impl Pass<'_> {
         let mut holder = parent_place;
         holder.offset = holder
             .offset
-            .checked_add(field.link_offset)
+            .checked_add(field.offset)
             .ok_or(MemoryErrorKind::Overflow)?;
         let anchor = reservation_base(&holder, addresses, &mut BTreeSet::new());
         let (place, scope, point) = if let Some(owner) = anchor {

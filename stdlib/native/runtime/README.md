@@ -11,7 +11,7 @@ ctest --test-dir build/runtime --output-on-failure
 ```
 
 Include `corbo/runtime.h` and link `corbo_runtime` plus the platform thread/C++
-libraries. CMake propagates the required linkage. ABI version is currently **3**;
+libraries. CMake propagates the required linkage. ABI version is currently **4**;
 this is independent of the sibling project's runtime ABI. Public runtime records
 are opaque capabilities and callback metadata, not language object layouts.
 
@@ -38,10 +38,12 @@ pointer independently of backing; it never commits pages. Only actual checked
 access requests backing for its span. See
 [backend contracts](../../../docs/stages/55-backend-optimizations.md).
 
-[Stage 56](../../../docs/stages/56-composite-backend.md) adds component-link export/import:
-address-sized words remain in value cells while exact bounded capabilities stay
-in native metadata. Link resolution preserves bounds/liveness and commits no
-payload. Generated code still performs actual checked accesses.
+[ABI 4](../../../docs/stages/56-composite-backend.md) removes the extra address
+word from ordinary components. Rebuild generated C++ and the runtime together.
+`corbo_cell_get` and `corbo_cell_set` use the existing bounded operand table for
+exceptions to direct inline storage. The table also carries temporary disposition.
+Only actual address descriptors export words. Binding and clearing an inline
+position leave its payload bytes and page commitment untouched.
 
 The backend completion work also registers immutable program-lifetime spans via
 `corbo_address_static`. Their bounded views use the same liveness, alignment and

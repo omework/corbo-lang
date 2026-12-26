@@ -13,7 +13,7 @@ extern "C" {
 #else
 #define CORBO_RETURNS_NONNULL
 #endif
-#define CORBO_RUNTIME_ABI_VERSION 3u
+#define CORBO_RUNTIME_ABI_VERSION 4u
 
 typedef struct CorboStack CorboStack;
 typedef struct CorboRuntime CorboRuntime;
@@ -92,6 +92,12 @@ typedef struct {
    result is {NULL,{0,0,0}}. The generated plan retains/reclaims its reservations;
    this record confers no ownership, cleanup or release policy of its own. */
 typedef CorboOperand CorboTaskResult;
+/* Static layout supplied by generated code. Zero identifies an explicit
+ * address word. Inline components use the concrete target type key so a
+ * first field and its containing value can share an offset. */
+typedef struct { uint64_t key, offset, size, align; } CorboCell;
+void corbo_cell_set(CorboStack *,CorboAddress,CorboCell,CorboOperand) CORBO_NOEXCEPT;
+CorboOperand corbo_cell_get(CorboStack *,CorboAddress,CorboCell) CORBO_NOEXCEPT;
 void corbo_component_operand_set(CorboStack *,CorboAddress,uint64_t link,CorboOperand) CORBO_NOEXCEPT;
 CorboOperand corbo_component_operand(CorboStack *,CorboAddress,uint64_t link,uint64_t size,uint64_t alignment) CORBO_NOEXCEPT;
 /* Resolve the actual storage context, including program-lifetime static spans.
@@ -102,8 +108,6 @@ CorboBinding corbo_component_binding(CorboStack *,CorboAddress,uint64_t link,uin
 void corbo_component_clear(CorboStack *,CorboAddress,uint64_t link) CORBO_NOEXCEPT;
 /* Transport compiler-proved component finalization disposition, without
  * performing ownership validation or touching payload pages. */
-void corbo_component_disposition_set(CorboStack *,CorboAddress,uint64_t link,uint32_t definitive) CORBO_NOEXCEPT;
-uint32_t corbo_component_disposition(CorboStack *,CorboAddress,uint64_t link) CORBO_NOEXCEPT;
 CorboAddressInfo corbo_address_info(CorboStack *, CorboAddress) CORBO_NOEXCEPT;
 void corbo_address_check(CorboStack *, CorboAddress, uint64_t offset,
                          uint64_t size, uint64_t alignment) CORBO_NOEXCEPT;

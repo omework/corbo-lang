@@ -98,8 +98,8 @@ impl Lowerer<'_> {
         Ok(ComponentLayout {
             sequence: None,
             ty: f.ty,
-            link_offset: f.link_offset,
-            inline_offset: f.inline_offset,
+            offset: f.offset,
+            inline: f.inline_layout.is_some(),
             layout,
         })
     }

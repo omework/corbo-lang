@@ -17,13 +17,13 @@ originating Program changes; emission never requests earlier-stage work.
 The IR now distinguishes scalar encodings, unit, direct callable placeholders
 and aggregates through `ValueKind`. Aggregate values are storage handles, never
 scalar bit patterns or byte copies of native C++ structs. A `Place` contains a
-slot and saved `ComponentLayout` steps, including link/inline offsets and the
+slot and saved `ComponentLayout` steps, including one offset, the storage kind and the
 actual child's size/alignment. `Location` describes physical reservation,
 input, result, attached or projected storage without depending on an AST lookup.
 All instructions retain source NodeIds/spans as before.
 
-`BindStorage` binds reserved self, `Initialize` initializes component selector
-words, and `Compose` installs tuple components. Ordinary aliases, scalar copies,
+`BindStorage` binds reserved self, `Initialize` clears any stale component
+bindings, and `Compose` installs tuple components. Ordinary aliases, scalar copies,
 component writes, argument/result transfers and destructuring use the same
 place representation. Initialization changes were validated already:
 BeginInitialization permits descriptor initialization in reserved self;
@@ -32,11 +32,12 @@ instances retain their ordinary transitive restrictions.
 
 ## Component cell ABI
 
-The compiler ABI remains the [saved cell layout](42-memory-layouts.md): an
-8-byte link word plus an optional aligned inline buffer. Link zero selects the
-inline buffer; a nonzero link is the virtual address of existing independent
-storage. Selecting a link does not relocate an initialized value. Link-only
-cells use their child's saved layout even though they have no inline buffer.
+[ABI 4](42-memory-layouts.md) stores aligned child values directly. A generated
+`CorboCell` describes an access with a target key, offset, size and alignment.
+These are arguments to the access helpers and cost no bytes in the aggregate.
+Key zero selects an actual address descriptor. The other keys use the concrete
+target type ID plus one, distinguishing nested first fields at the same offset.
+Recursive inline layouts are excluded during planning.
 
 The native ABI adds `corbo_address_export/import`. Export registers the exact
 bounded capability outside language value bytes and produces its address word.
@@ -46,12 +47,23 @@ These operations do not commit payload pages. Address words are not generation
 IDs: reuse/lifetime safety still comes from the ownership proof and ordinary
 bounded reservation identities. This is not an unchecked pointer facility.
 
-Generated `component` first reads the bounded link cell, then derives an inline
-view or resolves the exported bounded target. `bind_cell` writes zero when the
-saved value already occupies that inline buffer, otherwise installs its exported
-address. It copies no component payload. Descriptor initialization writes only
-selector words, leaving uninitialized payload bytes untouched. Scalar operations
-continue to use checked bounded load/store helpers.
+For inline fields, `component` derives a bounded view from the parent unless
+the existing binding table has a saved operand at that reservation, byte
+position and target key. `bind_cell` clears the entry for a definitive inline
+value. It saves only an existing external binding, a constant operand or a
+temporary disposition. A single operand carries the disposition. The old
+separate disposition table is gone. Clearing an inline binding leaves the
+payload and any nested descriptor at the same offset untouched. Releasing
+the holder drops all its entries. Every access still checks bounds and liveness.
+An existing address qualifies for direct inline access only when its stack,
+live reservation, start and extent match the planned field. Numerical pointer
+equality alone cannot establish this.
+
+The [native access test](../../tests/support/access_runtime.cpp) disables
+allocation during ordinary inline binding. The [C ABI test](../../stdlib/native/runtime/tests/c_abi.c)
+checks a one-byte field and preservation of descriptor growth authority at
+the same position. [Source tests](../../tests/support/backend_composites.rs)
+check nested field updates, adjacent bytes, enum layout and tuple size.
 
 Restricted/non-null roots apply systematically to supported aggregate as well
 as scalar parameters. A child view preserves its parent pointer derivation;
@@ -126,7 +138,7 @@ wrappers and at distinct calls. Tests check parent-before-child clean, borrowed
 mutation at clean, and cleanup that constructs a replacement. Backend unit tests
 check immutable predecessor resources, snapshot invalidation, saved layout paths,
 dense resource identities and cleanup provenance. Native primitive tests cover
-inline/link selection, no commitment during export/import, type/bounds mismatch
+inline and existing-address selection, no commitment during export/import, type/bounds mismatch
 and stale capabilities. Existing optimizer memory-operation checks still apply.
 
 This supports fixed-size structs and tuples recursively containing supported
