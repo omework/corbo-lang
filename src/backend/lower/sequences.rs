@@ -18,11 +18,7 @@ impl Lowerer<'_> {
                         shape,
                         ..
                     } => (*selection, source, shape.ty),
-                    F::AppendSequence {
-                        selection,
-                        sequence,
-                        ..
-                    } => {
+                    F::AppendSequence { sequence, .. } | F::PublishStorage { sequence, .. } => {
                         let Type::Sequence(element) = self
                             .program
                             .types()
@@ -31,7 +27,7 @@ impl Lowerer<'_> {
                         else {
                             return Err(self.gap("missing saved append sequence type"));
                         };
-                        (*selection, sequence, *element)
+                        (loc.node, sequence, *element)
                     }
                     _ => continue,
                 };
@@ -181,6 +177,7 @@ impl Lowerer<'_> {
         node: NodeId,
         point: (BlockId, Option<usize>),
         types: &BTreeMap<SlotId, TypeId>,
+        prepared: bool,
     ) -> Result<Instruction, Error> {
         let (_, _, cell, field) = self.sequence_layout(self.place_type(sequence, types)?)?;
         let rows: Vec<_> = self
@@ -204,6 +201,16 @@ impl Lowerer<'_> {
                 .any(|r| r.cell != first.cell || r.field != first.field || r.copy != first.copy)
         {
             return Err(self.gap("inconsistent sequence insertion layout or copy witness"));
+        }
+        // Tracked items also use the provider's already prepared vacancy.
+        // Their ownership witness differs, their physical publication does not.
+        if prepared {
+            return Ok(Instruction::PublishStorage {
+                sequence: self.place(sequence, types)?,
+                item: self.place(item, types)?,
+                stride: cell.size,
+                prepared: self.sequence_slots.borrow()[&node].1,
+            });
         }
         Ok(Instruction::AppendSequence {
             sequence: self.place(sequence, types)?,

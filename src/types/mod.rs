@@ -13,6 +13,7 @@ pub use callables::{
 };
 pub(crate) mod compatibility;
 mod members;
+pub(crate) mod storage;
 pub use members::{DeferredMember, MemberKind, MemberTable, PendingMember, ResolvedMember};
 mod info;
 pub use info::TypeInfo;
@@ -180,6 +181,8 @@ impl std::error::Error for TypeTableError {}
 /// share an ID. Symbol validity is checked by Program, which owns the declarations.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TypeTable {
+    /// Backing descriptors whose initialized extent is tracked at runtime.
+    pub(crate) provider_fields: std::collections::BTreeSet<SymbolId>,
     types: Vec<Type>,
     index: HashMap<Type, TypeId>,
     scoped_declarations: std::collections::BTreeMap<SymbolId, crate::ast::NodeId>,

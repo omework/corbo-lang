@@ -74,6 +74,7 @@ pub(crate) fn analyze_context(
     // Primitive interfaces own inference slots in this session. Rebuild them
     // from saved member identities rather than reusing another graph's slots.
     members.byte_ranges.retain(|&n, _| !s.includes(n));
+    members.construction.retain(|&n, _| !s.includes(n));
     members.sequence_pushes.retain(|&n, _| !s.includes(n));
     members.sequence_queries.retain(|&n, _| !s.includes(n));
     if s.context_root.is_some() {
@@ -763,6 +764,9 @@ pub(crate) fn analyze_context(
             if let Some(primitive) = members.byte_range(id(&*call.callee)) {
                 output.byte_ranges.insert(node, primitive.clone());
             }
+            if let Some(provider) = members.construction.get(&id(&*call.callee)) {
+                output.construction.insert(node, provider.clone());
+            }
             if let Some(primitive) = members.sequence_push(id(&*call.callee)) {
                 output.sequence_pushes.insert(node, primitive.clone());
             }
@@ -859,6 +863,7 @@ pub(crate) fn analyze_context(
         members.dereferences.retain(|&n, _| s.includes(n));
         members.resolved.retain(|&n, _| s.includes(n));
         members.byte_ranges.retain(|&n, _| s.includes(n));
+        members.construction.retain(|&n, _| s.includes(n));
         members.sequence_pushes.retain(|&n, _| s.includes(n));
         members.sequence_queries.retain(|&n, _| s.includes(n));
         members.deferred.retain(|&n, _| s.includes(n));

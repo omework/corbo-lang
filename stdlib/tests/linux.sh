@@ -22,6 +22,7 @@ for arch do
             g++ --version | head -1
             cargo build --locked --offline --target-dir /tmp/probe
             python3 stdlib/tests/run.py --compiler /tmp/probe/debug/corboc-rs \
-                clock random files public_file public_file_errors sockets reactor
+                clock random files public_file public_file_errors sockets reactor \
+                tcp udp socket_errors platform_error buffered_tcp
         '
 done

@@ -24,7 +24,8 @@ pub(crate) fn select(
         if !seen.insert(current) {
             return Err(MemberErrorKind::TypeData("cyclic dereference".into()));
         }
-        if super::byte_ops::select(session, output, field, current)?
+        if super::storage::select(session, output, field, current)?
+            || super::byte_ops::select(session, output, field, current)?
             || super::sequence_ops::select(session, output, field, current)?
         {
             if !chain.is_empty() {
@@ -165,6 +166,11 @@ pub(crate) fn select_named(
             owner: symbol,
             name: name.to_owned(),
         })?;
+    if program.signatures().system_methods.contains(&member) {
+        return Err(MemberErrorKind::TypeData(
+            "system method cannot be called explicitly".into(),
+        ));
+    }
     let data = program.symbols().symbol(member).unwrap();
     if data.visibility != ast::Visibility::Public && Some(data.module) != program.module_of(node) {
         return Err(MemberErrorKind::PrivateMember(member));

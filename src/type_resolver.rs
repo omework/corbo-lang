@@ -14,6 +14,7 @@ use std::fmt;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TypeResolutionErrorKind {
     NameResolutionRequired,
+    InvalidStorage(String),
     MissingNameBinding,
     InvalidReturnRelationship,
     ReturnField(crate::types::selection::PartialFieldErrorKind),
@@ -37,6 +38,9 @@ impl fmt::Display for TypeResolutionError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(out, "{}:{}: ", self.span.line, self.span.column)?;
         match &self.kind {
+            TypeResolutionErrorKind::InvalidStorage(reason) => {
+                write!(out, "invalid storage provider: {reason}")
+            }
             TypeResolutionErrorKind::NameResolutionRequired => {
                 write!(out, "declaration types require completed name resolution")
             }
@@ -665,6 +669,19 @@ impl<'a> Pass<'a> {
                 self.variant(variant);
             }
         }
+        for n in program
+            .node_ids()
+            .filter(|n| program.is_active(*n) == Some(true))
+        {
+            if let Some(structure) = program
+                .node(n)
+                .unwrap()
+                .as_any()
+                .downcast_ref::<ast::StructDefinition>()
+            {
+                self.provider(structure);
+            }
+        }
         // Selection is based on the saved interface, regardless of whether
         // the method precedes the field in declaration order.
         let mut targets = HashMap::new();
@@ -706,6 +723,116 @@ impl<'a> Pass<'a> {
         }
         self.signatures.dereference_fields = targets;
     }
+    fn provider(&mut self, structure: &ast::StructDefinition) {
+        use TypeResolutionErrorKind::InvalidStorage;
+        let mut methods = structure.members.iter().filter_map(|m| match m {
+            ast::StructMember::Method(method) if method.is_system => Some(method),
+            _ => None,
+        });
+        let Some(marker) = &structure.storage_type else {
+            if let Some(method) = methods.next() {
+                self.error(
+                    method,
+                    InvalidStorage("system methods require storage<T>(field)".into()),
+                );
+            }
+            if let Some(alias) = structure.storage_aliases.first() {
+                self.error(
+                    alias,
+                    InvalidStorage("aliases require storage<T>(field)".into()),
+                );
+            }
+            return;
+        };
+        let Some(owner) = self.declared_symbol(structure, SymbolKind::Struct) else {
+            return;
+        };
+        let Some(element) = self.lower(marker.as_component()) else {
+            return;
+        };
+        let name = structure.storage_field.as_ref().unwrap();
+        let namespace = self
+            .program
+            .symbols()
+            .symbol(owner)
+            .unwrap()
+            .member_scope
+            .unwrap();
+        let Some(field) = self.program.symbol_of(id(name)).filter(|&field| {
+            let symbol = self.program.symbols().symbol(field).unwrap();
+            symbol.scope_id == namespace && symbol.kind == SymbolKind::Field &&
+            matches!(self.symbols.get(&field).and_then(|ty| self.types.get(*ty)), Some(Type::Sequence(item)) if *item == element)
+        }) else {
+            self.error(name, InvalidStorage("backing field must be a sequence of the provided type".into()));
+            return;
+        };
+        let mut aliases = HashSet::new();
+        for alias in &structure.storage_aliases {
+            if self
+                .program
+                .symbols()
+                .lookup_local(namespace, &alias.text)
+                .is_some()
+                || !aliases.insert(alias.text.clone())
+            {
+                self.error(
+                    alias,
+                    InvalidStorage(format!("duplicate member {}", alias.text)),
+                );
+                return;
+            }
+        }
+        let Some(method) = methods.next() else {
+            self.error(
+                structure,
+                InvalidStorage("missing system fn offset(self) usize".into()),
+            );
+            return;
+        };
+        let Some(sig) = self.signatures.function_at(id(method)) else {
+            return;
+        };
+        if methods.next().is_some()
+            || method.header.name.text != "offset"
+            || method.header.visibility != ast::Visibility::Private
+            || sig.receiver.as_ref().is_none_or(|r| {
+                r.contract
+                    != (ParameterContract {
+                        retain: false,
+                        read: false,
+                        send: false,
+                    })
+                    || !matches!(r.ty, SignatureType::Resolved(_))
+            })
+            || sig.is_async
+            || !sig.parameters.is_empty()
+            || !sig.generic_parameters.is_empty()
+            || sig.return_annotation.is_some()
+            || !matches!(
+                sig.return_type.and_then(|ty| self.types.get(ty)),
+                Some(Type::Builtin(ast::BuiltinTypeKind::Usize))
+            )
+        {
+            self.error(
+                method,
+                InvalidStorage("expected system fn offset(self) usize".into()),
+            );
+            return;
+        }
+        let offset = sig.symbol;
+        self.types.provider_fields.insert(field);
+        self.signatures.system_methods.insert(offset);
+        self.signatures.providers.insert(
+            owner,
+            crate::types::storage::Provider {
+                field,
+                element,
+                offset,
+                aliases,
+            },
+        );
+    }
+
     fn variable(&mut self, variable: &ast::VariableDeclaration) {
         let Some(ty) = variable
             .ty

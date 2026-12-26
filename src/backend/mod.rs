@@ -149,6 +149,7 @@ impl Place {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LocationBase {
+    Prepared(SlotId),
     Resource(usize),
     Input(SlotId),
     Result,
@@ -232,7 +233,25 @@ pub enum NativePart {
     Operand(usize),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StorageInitializer {
+    Scalar(Place, ValueKind),
+    Constructor(SlotId),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Instruction {
+    PublishStorage {
+        sequence: Place,
+        item: Place,
+        stride: u64,
+        prepared: SlotId,
+    },
+    StorageDestination {
+        sequence: Place,
+        offset: Place,
+        stride: u64,
+        alignment: u64,
+        initializer: StorageInitializer,
+    },
     SequenceQuery {
         source: Place,
         kind: crate::types::SequenceQueryKind,

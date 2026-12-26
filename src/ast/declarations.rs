@@ -224,6 +224,8 @@ pub struct ConstructorDefinition {
 /// keeps the original interface/body boundary intact.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MethodDefinition {
+    /// System entry points are invoked only by the generated provider protocol.
+    pub is_system: bool,
     /// Declared method signature, including an optional explicit self contract.
     pub header: MethodHeaderDefinition,
     /// Implementation checked and lowered in the method callable scope.
@@ -420,6 +422,13 @@ pub struct ScopedQualifier {
 /// later computes the finite compiler-ABI layout from saved semantic types.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StructDefinition {
+    /// Type constructed by the provider. The named region is resolved separately
+    /// so the provider can contain more than one growing field.
+    pub storage_type: Option<Type>,
+    /// Bound to a field declaration in this structure, independent of declaration order.
+    pub storage_field: Option<Identifier>,
+    /// Alternative instance construction spellings. No wrapper bodies are created.
+    pub storage_aliases: Vec<Identifier>,
     /// Nominal type name registered in the declaration scope.
     pub name: Identifier,
     /// Source export intent for the type itself.

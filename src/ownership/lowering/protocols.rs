@@ -52,6 +52,102 @@ impl Lowerer<'_> {
         })
     }
 
+    pub(super) fn storage_construction(
+        &mut self,
+        call: &ast::CallExpression,
+        c: &types::storage::Construction,
+    ) -> Result<Value, ValidationError> {
+        let node = id(call);
+        let ast::Expression::FieldAccess(field) = &*call.callee else {
+            return Err(gap("missing provider receiver"));
+        };
+        let mut cleanup = vec![];
+        let source = self.method_receiver(field)?;
+        if source.owned {
+            cleanup.push(source.place.slot);
+        }
+        let receiver = self.acquire(node, source, TEMP);
+        cleanup.push(receiver.place.slot);
+        let sequence = receiver.place.component(Component::Field(c.field));
+        let element = self.substitute(c.element)?;
+        let mut args = vec![];
+        let mut finish = vec![];
+        let fields = if let Some(ctor) = &c.constructor {
+            self.lower_call_arguments(call, ctor, &ctor.contracts, element, &mut args, &mut finish)?
+        } else {
+            let arg = &call.arguments[0];
+            let value = self.expr(&arg.value)?;
+            if value.owned {
+                finish.push(value.place.slot);
+            }
+            let input = self.call_argument(
+                id(arg),
+                value,
+                element,
+                ParameterContract { read: true, ..TEMP },
+            )?;
+            finish.push(input.place.slot);
+            args.push(input.place);
+            vec![]
+        };
+        let input = self.acquire(id(field), receiver, TEMP);
+        let offset = self.invoke_typed(
+            id(field),
+            &c.offset,
+            vec![input.place.clone()],
+            vec![input.place.slot],
+            None,
+            c.offset.return_type,
+        )?;
+        cleanup.push(offset.place.slot);
+        self.emit(
+            node,
+            FlowInstruction::StorageDestination {
+                sequence: sequence.clone(),
+                offset: offset.place,
+                scalar: if c.constructor.is_none() {
+                    Some(args[0].clone())
+                } else {
+                    None
+                },
+            },
+        );
+        if let Some(ctor) = &c.constructor {
+            let value = self.invoke_typed(node, ctor, args, finish, None, element)?;
+            self.limit_result_fields(node, &value, fields);
+            cleanup.push(value.place.slot);
+            // A separately reserved child or a scoped receipt must keep its
+            // own lifetime witness. Only self-contained contents can collapse
+            // into the descriptor's finalized prefix.
+            let shape = self.shape(element)?;
+            let publish = if shape.requires_item_identity(self.types) {
+                FlowInstruction::AppendSequence {
+                    sequence,
+                    item: value.place,
+                    selection: node,
+                }
+            } else {
+                FlowInstruction::PublishStorage {
+                    sequence,
+                    item: value.place,
+                }
+            };
+            self.emit(node, publish);
+        } else {
+            cleanup.extend(finish);
+        }
+        let ty = self.ty(node)?;
+        let result = self.fresh(node, ty)?;
+        self.emit(
+            node,
+            FlowInstruction::Finish {
+                slots: cleanup,
+                survivors: vec![result.place.clone()],
+            },
+        );
+        Ok(result)
+    }
+
     pub(super) fn sequence_push(
         &mut self,
         call: &ast::CallExpression,

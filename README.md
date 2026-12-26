@@ -178,9 +178,10 @@ scope and unresolved native interface decisions.
 - [x] Import X.509 public keys from SEC1, DER, PEM and a parsed certificate.
 - [x] Run issuer, chain and TLS rejection tests, including malformed signatures and mismatched DER. See [Stage 111](docs/stages/111-stdlib-records-and-verification.md).
 - [x] Test target-enabled AES, GHASH and SHA-256 on macOS arm64 alongside the portable implementations.
-- [x] Test TLS record I/O with fragmented streams, failed transfers and authenticated close notification.
-- [x] Test finite Vector insertion, explicit indexing and region queries.
+- [x] Test TLS record I/O with fragmented streams, failed transfers and authenticated close notification over TCP.
+- [x] Construct scalars and structs in place through [storage providers](docs/stages/114-storage-providers.md), including repeated Vector pushes, indexing and cleanup.
 - [x] Exercise public std::io::File with bounded paths, typed errors, positioned I/O and cleanup on macOS.
+- [x] Run [public TCP and UDP](docs/stages/113-blocking-sockets.md), typed setup errors, port reuse and buffered TCP on macOS.
 - [x] Exercise Unix file operations, PlatformSocket loopback and OS randomness on macOS.
 - [x] Verify portable SHA-256, snapshots, HMAC and HKDF against known results.
 - [x] Test SHA-384, SHA-512, SHA-3, SHAKE, PBKDF2-HMAC-SHA-256 and legacy MD5 checksums.
@@ -204,12 +205,13 @@ scope and unresolved native interface decisions.
 - [x] Publish HTTP request and response factories with distinct message, clean EOF and error outcomes (STD-054, STD-056).
 - [x] Verify TLS hello framing, traffic keys and Finished messages.
 - [x] Reassemble a fragmented TLS hello and retain a coalesced message across protected reads.
+- [x] Verify bidirectional TLS application records, empty records and authenticated shutdown with private test inputs on TCP.
 - [ ] Execute an authenticated TLS session between client and server.
 - [x] Test one-shot kqueue and epoll readiness on macOS and Linux. Task wake integration remains pending.
 - [x] Check P-256 SPKI and DER integer framing and unkeyed BLAKE2b against known bytes.
 - [x] Check DNS labels, single-label wildcards, DER time intervals and certificate extensions.
 - [x] Test UTF-8 split boundaries and empty pieces with the private byte cursor.
-- [ ] Implement and integrate std Vector/String APIs, including initialization and growth.
+- [ ] Complete the remaining collection and String APIs, including pop and repeated insertion with separate nested reservations.
 - [ ] Implement std Pool/A facilities and their resource contracts.
 - [ ] Expose the std executor/thread APIs over the native runtime.
 - [ ] Port encoding, compression, crypto, I/O, networking and platform modules.

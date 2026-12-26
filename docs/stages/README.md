@@ -278,3 +278,5 @@ defines the validation architecture; state storage alone is not a proof.
 - [110 — Iterator chains, streaming compression and certificate keys](110-stdlib-streams-and-keys.md)
 - [111 — Stream records, certificate verification and target instructions](111-stdlib-records-and-verification.md)
 - [112 — HTTP/1 streams and bounded byte acquisitions](112-http-streams.md)
+- [113 — Blocking TCP and UDP sockets](113-blocking-sockets.md)
+- [114 — Storage providers and in-place Vector construction](114-storage-providers.md)

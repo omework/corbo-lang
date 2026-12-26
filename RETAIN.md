@@ -2,7 +2,10 @@
 
 ## Principle
 
-`retain` is a call-site qualifier, not a callable parameter qualifier. The caller decides whether to transfer ownership temporarily or definitively.
+For argument transfers, `retain` belongs exclusively to the call site.
+The caller chooses the transfer mode. An unqualified argument requests a
+temporary acquisition by default. Only the caller can explicitly relinquish
+ownership of the original value.
 
 ```corbo
 process(value);         // Temporary ownership transfer
@@ -17,18 +20,68 @@ A temporary transfer carries a restitution obligation. A definitive transfer rel
 
 ## Callable compatibility
 
-The callable defines its behavior; the caller chooses the transfer mode. The compiler rejects calls whose ownership conditions are incompatible with the implications of the callable body.
+The compiler derives each argument's ownership requirements from the callable
+body, including the calls it makes. A signature alone cannot establish that
+the callable can restitute an argument. If the body requires definitive
+ownership, the compiler must reject a temporary transfer. It must never
+silently promote that transfer to a definitive one.
 
-For example, `Vector.push` integrates an element into the vector's definitive ownership:
+For example, suppose `Data` is a struct and `normalize` leaves it with
+its current owner. Consider each call independently.
+
+```corbo
+fn process(value: Data) {
+    value.normalize();
+}
+
+process(data);         // The caller gets the normalized value back.
+process(retain data);  // process destroys the value at scope exit.
+```
+
+Both calls are valid. A caller may choose definitive transfer even when
+the body could restitute the argument. If the callee transfers the value
+to a surviving owner, that owner takes over responsibility for destruction.
+
+`Vector.push` illustrates a body that requires definitive ownership. These
+are two alternative calls with an owned, non-scalar value.
 
 ```corbo
 vector.push(retain value);
 vector.push(retain value.clone());
 ```
 
-The first call relinquishes `value`; the second relinquishes an independent copy. Passing `value` temporarily is invalid if `push` cannot satisfy the resulting restitution obligation.
+The first call relinquishes `value`. The second relinquishes the independent
+value produced by `clone()` and leaves the original available. Storing the
+item permanently in the vector prevents restitution to its previous owner.
 
-No `retain` qualifier is required in the definition of `push`.
+## Required diagnostic
+
+Suppose `store` receives `value: Data` and permanently transfers it to a
+collection. Report the incompatibility at the caller's argument, even if
+the caller never uses `data` again.
+
+```text
+error: cannot restitute 'data' after calling 'store'
+
+  12 | store(data);
+             ^^^^ temporary acquisition
+
+   4 | collection.push(retain value);
+                       ^^^^^^^^^^^^ ownership transferred permanently
+
+help: transfer ownership explicitly
+  12 | store(retain data);
+```
+
+For nested calls, preserve the source location and argument-to-parameter
+mapping at each step. Show the chain from the rejected argument through
+intermediate calls to the operation that prevents restitution. A change
+in a dependency that introduces this requirement must surface at the
+affected call site.
+
+Suggest `retain` only when the caller can legally relinquish the value.
+If it already owes restitution to another owner, explain that obligation
+and point to its origin instead.
 
 ## Ownership validation
 
@@ -43,7 +96,9 @@ Return propagation annotations, such as `#(return: a | b)`, remain part of the c
 
 ## Scope finalization
 
-Destruction remains dynamic. At scope finalization, the runtime resolves the actual ownership responsibilities:
+The compiler checks compatibility statically. At scope exit, the runtime
+finalizes each possession according to the actual ownership state of that
+invocation.
 
 - Temporary possessions are restituted according to their obligations.
 - Definitively owned values are destroyed if their ownership has not been transferred to a value surviving the scope.

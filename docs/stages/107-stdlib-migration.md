@@ -11,7 +11,9 @@ The source snapshot and individual migration status live in
 
 ## Storage contracts
 
-Vector owns a growing sequence. Each push takes a definitive item. Indexing
+Vector owns a growing sequence. [Stage 114](114-storage-providers.md)
+supersedes the original retain-taking wrapper. Each push now constructs
+a definitive item directly in the backing region. Indexing
 declares a partial source with the index as its uniqueness key. Length counts
 initialized items. Capacity follows the region selected at construction.
 Scalar reads copy on assignment. Tests use explicit method calls on Vector
@@ -53,8 +55,8 @@ The Unix file and socket interfaces keep ABI structures inside visible
 unchecked blocks. File paths include exactly one final NUL. Empty transfers
 never need to index byte zero. File cleanup closes a descriptor once. Socket
 tests use only local ephemeral endpoints. PlatformSocket owns the live handle.
-The separate Listener and UDP wrappers await verification of nested return
-placement. IPv4 text parsing uses the existing 64-bit str address and byte
+[Stage 113](113-blocking-sockets.md) covers the installed TCP and UDP
+wrappers and their setup and cleanup tests. IPv4 text parsing uses the existing 64-bit str address and byte
 count inside unchecked code. It reads only initialized bytes. OS entropy
 uses bounded getentropy chunks. The DNS syntax check makes no certificate
 trust decision.

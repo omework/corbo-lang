@@ -553,6 +553,7 @@ fn bind(out: &mut String, target: &Place, source: &str) {
 
 fn location(p: &Location) -> String {
     let base = match &p.base {
+        LocationBase::Prepared(slot) => format!("v[{}]", slot.0),
         LocationBase::Resource(i) => format!("resource[{i}]"),
         LocationBase::Input(s) => format!("a{}", s.0),
         LocationBase::Result => "result".into(),
@@ -767,6 +768,33 @@ fn emit_instruction(
 ) {
     let f = &info.functions[fi];
     match instruction {
+        Instruction::PublishStorage {
+            sequence,
+            item,
+            stride,
+            prepared,
+        } => {
+            writeln!(out,r#"  {{Ref descriptor={};Ref item={};Ref cell=v[{}];auto count=sequence_query(stack,descriptor,{stride}ULL,false);if(cell.data!=item.data)fail("constructor changed its destination");commit_backing(stack,descriptor,{{cell.home,cell.address}},count+1,{stride}ULL);}}"#,place(sequence),place(item),prepared.0).unwrap();
+        }
+        Instruction::StorageDestination {
+            sequence,
+            offset,
+            stride,
+            alignment,
+            initializer,
+        } => {
+            writeln!(out,"  {{Ref descriptor={};auto count=sequence_query(stack,descriptor,{stride}ULL,false);auto offset=load(stack,{},K{{64,0}});",place(sequence),place(offset)).unwrap();
+            writeln!(out,r#"  if(count>=UINT64_MAX/{stride}ULL || offset!=count*{stride}ULL)fail("invalid storage offset");auto prepared=corbo_position_prepare(descriptor.home?descriptor.home:stack,descriptor.address,0,{stride}ULL,{alignment}ULL);"#).unwrap();
+            match initializer {
+                StorageInitializer::Scalar(source, k) => {
+                    writeln!(out,"  store(stack,binding_ref(prepared),{},load(stack,{},{}));commit_backing(stack,descriptor,prepared,count+1,{stride}ULL);",kind(*k),place(source),kind(*k)).unwrap();
+                }
+                StorageInitializer::Constructor(saved) => {
+                    writeln!(out, "  v[{}]=binding_ref(prepared);", saved.0).unwrap();
+                }
+            }
+            out.push_str("  }\n");
+        }
         Instruction::SequenceQuery {
             source,
             kind: query,

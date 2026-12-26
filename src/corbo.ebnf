@@ -759,8 +759,19 @@ method_annotation
 method_header_definition
     = { method_annotation }, [ PUB ], [ ASYNC ], FN, (NAME - RESERVED_NAME), LEFT_PARENT, METHOD_PARAMS, RIGHT_PARENT, FUNCTION_RETURN_TYPE, [ return_annotation ];
 
+SYSTEM = "system";
+STORAGE = "storage";
+ALIAS = "alias";
+
+storage_provider
+    = COLON, STORAGE, LEFT_CHEVRON, TYPE, RIGHT_CHEVRON,
+      LEFT_PARENT, (NAME - RESERVED_NAME), RIGHT_PARENT;
+
+storage_alias
+    = ALIAS, (NAME - RESERVED_NAME), EQUAL, NEW, SEMICOLON;
+
 method_definition
-    = method_header_definition, bloc;
+    = [ SYSTEM ], method_header_definition, bloc;
 
 constructor_definition
     = [ PUB ], NEW, LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, [ return_annotation ], bloc;
@@ -835,12 +846,12 @@ reference_expression
           | UNDERSCORED_CONST_NAME ) }
       | SELF
       | LEFT_PARENT, deref_expression, RIGHT_PARENT, DOT,
-          (NAME - (RESERVED_NAME | "await")), [ method_type_arguments ] ),
+          ( (NAME - (RESERVED_NAME | "await")) | NEW ), [ method_type_arguments ] ),
       { [ call_arguments ], (
-          DOT, (NAME - (RESERVED_NAME | "await")), [ method_type_arguments ]
+          DOT, ( (NAME - (RESERVED_NAME | "await")) | NEW ), [ method_type_arguments ]
         | range_access
         | question_suffix, { question_suffix }, DOT,
-          (NAME - (RESERVED_NAME | "await" | "return" | "break" | "continue")),
+          ( (NAME - (RESERVED_NAME | "await" | "return" | "break" | "continue")) | NEW ),
           [ method_type_arguments ]
         ) };
 
@@ -976,7 +987,8 @@ struct_annotation
     | LOCK_ANNOTATION;
 
 struct_definition
-    = { struct_annotation }, [ PUB ], TYPE_STRUCT, STRUCT_NAME, [ TYPE_QUALIFIERS ], LEFT_BRACE, { const_definition
+    = { struct_annotation }, [ PUB ], TYPE_STRUCT, STRUCT_NAME, [ TYPE_QUALIFIERS | storage_provider ], LEFT_BRACE, { const_definition
+    | storage_alias
     | STRUCT_FIELD_DEFINITION
     | method_definition
     | constructor_definition }, RIGHT_BRACE;

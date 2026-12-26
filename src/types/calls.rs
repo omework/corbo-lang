@@ -19,6 +19,7 @@ pub enum PendingCall {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallTable {
+    pub(crate) construction: std::collections::HashMap<NodeId, super::storage::Construction>,
     pub(crate) features: super::FeatureTable,
     pub(crate) baseline: Option<Box<super::inference::InferencePlan>>,
     pub(crate) inference: Option<Box<super::inference::InferencePlan>>,
@@ -30,9 +31,15 @@ pub struct CallTable {
 }
 impl CallTable {
     pub fn is_primitive(&self, node: NodeId) -> bool {
-        self.byte_ranges.contains_key(&node)
+        self.construction.contains_key(&node)
+            || self.byte_ranges.contains_key(&node)
             || self.sequence_pushes.contains_key(&node)
             || self.sequence_queries.contains_key(&node)
+    }
+    pub(crate) fn provider_calls(&self) -> impl Iterator<Item = &CallTyping> {
+        self.construction
+            .values()
+            .flat_map(|c| std::iter::once(&c.offset).chain(c.constructor.iter()))
     }
     pub fn sequence_query(&self, node: NodeId) -> Option<&super::SequenceQueryMember> {
         self.sequence_queries.get(&node)

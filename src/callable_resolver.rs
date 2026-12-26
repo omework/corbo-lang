@@ -156,6 +156,14 @@ impl CallableResolver {
                     ))
                 })
             } else {
+                if program.signatures().system_methods.contains(&symbol) {
+                    return Err(vec![error(
+                        node,
+                        CallableErrorKind::TypeData(
+                            "system method cannot be called explicitly".into(),
+                        ),
+                    )]);
+                }
                 let signature = if let Some(member) = program.member_types().get(node) {
                     receiver = Some(member.receiver);
                     arguments = member.type_arguments.clone();

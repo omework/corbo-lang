@@ -88,6 +88,16 @@ impl Pass {
         self.current_type = self.type_symbols[&id(structure)];
         let generics = self.annotations(&structure.annotations, context);
         self.owner_generics(&structure.name, id(structure), scope, generics);
+        if let Some(ty) = &structure.storage_type {
+            self.visit(ty.as_component(), context);
+        }
+        if let Some(field) = &structure.storage_field {
+            self.mark_only(field, members);
+            self.usage(field, &field.text, members);
+        }
+        for alias in &structure.storage_aliases {
+            self.mark_only(alias, members);
+        }
         if let Some(qualifier) = &structure.read {
             self.visit(qualifier, context);
         }

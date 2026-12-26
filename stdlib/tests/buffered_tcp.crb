@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Flush and drop the adapters before using the underlying streams again.
+use std::{Handle,Option,Result};
+use std::io::buffered::{BufReader,BufWriter};
+use std::net::SocketError;
+use std::net::tcp::{Listener,Connection,connect};
+use std::net::ipv4::from_parts;
+
+#(datastack:region_size=1K)
+struct Bytes {
+    data: [u8];
+    new() { self.data.push(77); }
+}
+
+fn buffered(client: Connection, stream: Connection, bytes: [u8]) i64 {
+    {
+        let writer = BufWriter<SocketError,Connection>::from_tcp(Handle::new(client));
+        match writer.write(bytes) { Result::Ok(1) => {}, _ => { return 1; } }
+        match writer.flush() { Result::Ok(_) => {}, _ => { return 2; } }
+    }
+    bytes[0] = 0;
+    {
+        let reader = BufReader<SocketError,Connection>::from_tcp(Handle::new(stream));
+        match reader.read(bytes) { Result::Ok(1) => {}, _ => { return 3; } }
+        if bytes[0] != 77 { return 4; }
+    }
+    bytes[0] = 88;
+    match stream.write(bytes) { Result::Ok(1) => {}, _ => { return 5; } }
+    bytes[0] = 0;
+    match client.read(bytes) { Result::Ok(1) => {}, _ => { return 6; } }
+    if bytes[0] != 88 { return 7; }
+    return 42;
+}
+
+fn exchange() Result<i64,SocketError> {
+    let listener = Listener::bind(from_parts(2130706433,0),Option::None)?;
+    let address = listener.addr();
+    let client = connect(address)?;
+    let stream = listener.accept()?;
+    let data = Bytes::new();
+    return Result::Ok(buffered(client,stream,data.data));
+}
+
+fn main() i64 {
+    match exchange() {
+        Result::Ok(code) => { return code; },
+        _ => { return 8; }
+    }
+}

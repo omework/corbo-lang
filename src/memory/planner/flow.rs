@@ -222,6 +222,7 @@ fn executable_events(
     program: &Program,
     plan: &BodyMemoryPlan,
     row: &StepPlan,
+    attached: &HashMap<ReservationId, Vec<ReservationId>>,
 ) -> (Vec<ReservationId>, Vec<ReservationId>) {
     let (mut before, mut after) = (vec![], vec![]);
     for event in &row.events {
@@ -251,7 +252,27 @@ fn executable_events(
         }
         let root = plan.roots[root.0];
         if !list.contains(&root) {
-            list.push(root)
+            // Different visits can have distinct activation IDs for the same
+            // executable reservation. Its linked slots follow the physical root.
+            if let Some(children) = attached.get(&root) {
+                if matches!(event, MemoryEvent::Reserve(_)) {
+                    list.push(root);
+                    for &child in children {
+                        if !list.contains(&child) {
+                            list.push(child)
+                        }
+                    }
+                } else {
+                    for &child in children.iter().rev() {
+                        if !list.contains(&child) {
+                            list.push(child)
+                        }
+                    }
+                    list.push(root);
+                }
+            } else {
+                list.push(root)
+            }
         }
     }
     (before, after)
@@ -622,6 +643,20 @@ pub(super) fn schedule(
     plan: &mut BodyMemoryPlan,
 ) -> Result<(), (NodeId, MemoryErrorKind)> {
     plan.roots = roots(plan);
+    let mut attached = HashMap::<_, Vec<_>>::new();
+    for r in &plan.reservations {
+        if let Some(parent) = r.owner
+            && matches!(r.kind, ReservationKind::Linked { .. })
+            && r.place.base == StorageBase::Reservation(r.id)
+        {
+            let owner = plan.roots[parent.0];
+            let child = plan.roots[r.id.0];
+            let list = attached.entry(owner).or_default();
+            if !list.contains(&child) {
+                list.push(child)
+            }
+        }
+    }
     let root = plan.key.declaration;
     let mut blocks = std::mem::take(&mut plan.blocks);
     for (index, row) in plan.steps.iter().enumerate() {
@@ -637,7 +672,7 @@ pub(super) fn schedule(
                 .ok_or_else(|| (row.node, missing("unknown instruction point")))?,
             None => &mut block.terminator,
         };
-        let (reserve, release) = executable_events(program, plan, row);
+        let (reserve, release) = executable_events(program, plan, row, &attached);
         if point.steps.is_empty() {
             point.reserve = reserve;
             point.release = release;

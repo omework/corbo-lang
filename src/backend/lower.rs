@@ -632,6 +632,15 @@ impl Lowerer<'_> {
             }
         }
         self.prepare_sequence_slots(&mut types)?;
+        let prepared = self
+            .plan
+            .calls
+            .iter()
+            .filter_map(|call| match &call.destination.as_ref()?.base {
+                crate::memory::StorageBase::Prepared(site) => Some(*site),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeSet<_>>();
         let mut reserved = HashMap::new();
         for r in &self.plan.reservations {
             if matches!(r.place.base, crate::memory::StorageBase::Reservation(_)) {
@@ -821,6 +830,45 @@ impl Lowerer<'_> {
                     )
                 };
                 match &located.instruction {
+                    F::RuntimeExtent(_) => {}
+                    F::PublishStorage { sequence, item } => {
+                        let (_, _, cell, _) =
+                            self.sequence_layout(self.place_type(sequence, &types)?)?;
+                        push(Instruction::PublishStorage {
+                            sequence: self.place(sequence, &types)?,
+                            item: self.place(item, &types)?,
+                            stride: cell.size,
+                            prepared: self.sequence_slots.borrow()[&n].1,
+                        });
+                    }
+                    F::StorageDestination {
+                        sequence,
+                        offset,
+                        scalar,
+                    } => {
+                        let (ty, _, cell, _) =
+                            self.sequence_layout(self.place_type(sequence, &types)?)?;
+                        let initializer = match scalar {
+                            Some(p) => StorageInitializer::Scalar(
+                                self.place(p, &types)?,
+                                self.value_kind(ty)?,
+                            ),
+                            None => StorageInitializer::Constructor(
+                                self.sequence_slots
+                                    .borrow()
+                                    .get(&n)
+                                    .ok_or_else(|| self.gap("missing storage vacancy"))?
+                                    .1,
+                            ),
+                        };
+                        push(Instruction::StorageDestination {
+                            sequence: self.place(sequence, &types)?,
+                            offset: self.place(offset, &types)?,
+                            stride: cell.size,
+                            alignment: cell.align,
+                            initializer,
+                        });
+                    }
                     F::SequenceQuery {
                         source,
                         kind,
@@ -1043,7 +1091,14 @@ impl Lowerer<'_> {
                         item,
                         selection,
                     } => {
-                        push(self.append_sequence(sequence, item, *selection, point, &types)?);
+                        push(self.append_sequence(
+                            sequence,
+                            item,
+                            *selection,
+                            point,
+                            &types,
+                            prepared.contains(selection),
+                        )?);
                     }
                     F::ByteRange {
                         source,

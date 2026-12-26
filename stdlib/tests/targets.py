@@ -8,14 +8,17 @@ STD = Path(__file__).resolve().parents[1]
 COMPILER = STD.parent / "target/debug/corboc-rs"
 
 
+PLATFORM_CLIENTS = (
+    "files", "public_file", "public_file_errors", "random", "clock", "sockets",
+    "tcp", "udp", "socket_errors", "platform_error", "buffered_tcp", "gcm", "sha256",
+)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="corbo-targets-") as directory:
         for arch in ("aarch64", "x86_64"):
-            for os, stage, names in [
-                ("windows", "check", ("files", "public_file", "public_file_errors", "random", "clock", "sockets", "gcm", "sha256")),
-                ("linux", "emit-cpp", ("files", "public_file", "public_file_errors", "random", "clock", "sockets", "gcm", "sha256")),
-            ]:
-                for name in names:
+            for os, stage in [("windows", "check"), ("linux", "emit-cpp")]:
+                for name in PLATFORM_CLIENTS:
                     target = f"{os}-{arch}"
                     output = Path(directory) / f"{target}-{name}.cpp"
                     command = [

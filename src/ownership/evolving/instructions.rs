@@ -409,6 +409,106 @@ impl Engine<'_> {
                     }
                     state.set_reachable(when).map_err(invalid)?;
                 }
+                FlowInstruction::RuntimeExtent(sequence) => {
+                    let source = engine.owned_regions_evolving(state, sequence)?;
+                    let positions = engine.resolve_evolving_regions(state, &source, false)?;
+                    let when = state.reachable();
+                    for (under, receiver) in positions
+                        .guarded_values(&mut state.guards, when)
+                        .map_err(guard_error)?
+                    {
+                        state.set_reachable(under).map_err(invalid)?;
+                        engine.extend_prefix(state, receiver.as_ref().unwrap())?;
+                    }
+                    state.set_reachable(when).map_err(invalid)?;
+                }
+                FlowInstruction::PublishStorage { sequence, item } => {
+                    let source = engine.owned_regions_evolving(state, sequence)?;
+                    let positions = engine.resolve_evolving_regions(state, &source, true)?;
+                    let item = engine.owned_regions_evolving(state, item)?;
+                    let items = engine.resolve_evolving_regions(state, &item, false)?;
+                    let when = state.reachable();
+                    for (under, receiver) in positions
+                        .guarded_values(&mut state.guards, when)
+                        .map_err(guard_error)?
+                    {
+                        let receiver = receiver.as_ref().unwrap();
+                        let field = engine.containing_field(receiver).ok_or_else(|| {
+                            ValidationError::ImplementationGap("missing storage field".into())
+                        })?;
+                        state.require_owned_field(field, &items, under)?;
+                        state.set_reachable(under).map_err(invalid)?;
+                        engine.extend_prefix(state, receiver)?;
+                    }
+                    state.set_reachable(when).map_err(invalid)?;
+                    let mut moved =
+                        engine.evolving_action(state, ActionKind::Move, positions.clone())?;
+                    moved.related = items.clone();
+                    result.actions.push(moved);
+                    for (under, item) in items
+                        .guarded_values(&mut state.guards, when)
+                        .map_err(guard_error)?
+                    {
+                        state.set_reachable(under).map_err(invalid)?;
+                        engine.publish_contents(state, item.as_ref().unwrap())?;
+                    }
+                    state.set_reachable(when).map_err(invalid)?;
+                    result.actions.push(engine.evolving_action(
+                        state,
+                        ActionKind::Mutate,
+                        positions,
+                    )?);
+                }
+                FlowInstruction::StorageDestination {
+                    sequence,
+                    offset,
+                    scalar,
+                } => {
+                    for operand in std::iter::once(offset).chain(scalar.iter()) {
+                        result.actions.extend(
+                            engine
+                                .operand_operations_evolving(state, operand, |_, source| {
+                                    Ok(Operation::AccessOperand {
+                                        source: source.clone(),
+                                        write: false,
+                                    })
+                                })?
+                                .actions,
+                        );
+                    }
+                    let source = engine.owned_regions_evolving(state, sequence)?;
+                    let positions = engine.resolve_evolving_regions(state, &source, true)?;
+                    let when = state.reachable();
+                    for (under, receiver) in positions
+                        .guarded_values(&mut state.guards, when)
+                        .map_err(guard_error)?
+                    {
+                        let receiver = receiver.as_ref().unwrap();
+                        let derived = state
+                            .position(receiver)
+                            .unwrap()
+                            .bounds
+                            .clone()
+                            .predicate(&mut state.guards, |b| b.derived)
+                            .map_err(guard_error)?;
+                        let conflict = state.guards.and(under, derived).map_err(guard_error)?;
+                        if !state.guards.is_false(conflict).map_err(guard_error)? {
+                            return Err(ValidationError::Bounds(BoundsError::OutOfBounds));
+                        }
+                        if scalar.is_some() {
+                            state.set_reachable(under).map_err(invalid)?;
+                            engine.extend_prefix(state, receiver)?;
+                        }
+                    }
+                    state.set_reachable(when).map_err(invalid)?;
+                    if scalar.is_some() {
+                        result.actions.push(engine.evolving_action(
+                            state,
+                            ActionKind::Mutate,
+                            positions,
+                        )?);
+                    }
+                }
                 FlowInstruction::SequenceQuery {
                     source,
                     output,

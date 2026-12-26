@@ -36,7 +36,21 @@ impl Engine<'_> {
             for (under,parent) in parents.guarded_values(&mut state.guards,when).map_err(guard_error)? {
                 let parent = parent.as_ref().unwrap();
                 if !scalar {
-                    if index.is_none() { return Err(ValidationError::ImplementationGap("dynamic sequence selection requires the exact stored item identity".into())); }
+                    // A provider's definitive prefix can be projected using
+                    // its checked runtime index. A separately held resource
+                    // still needs a specific saved item identity.
+                    let tracked = state.structural_flag(parent, StructuralField::SequenceContents)
+                        .map_err(invalid)?;
+                    let tracked = state.guards.and(under, tracked).map_err(guard_error)?;
+                    let provider = engine.containing_field(parent)
+                        .is_some_and(|field| engine.types.provider_fields.contains(&field));
+                    if index.is_none() && (!provider || !state.guards.is_false(tracked).map_err(guard_error)?
+                        || engine.types.is_scoped(*element))
+                    {
+                        return Err(ValidationError::ImplementationGap(
+                            "dynamic sequence selection requires the exact stored item identity".into(),
+                        ));
+                    }
                     for component in state.child_fields(parent).into_iter().filter(|c| matches!(c,Component::Element(_))) {
                         let present = state.structural_flag(parent,StructuralField::Child(component)).map_err(invalid)?;
                         let present = state.guards.and(under,present).map_err(guard_error)?;

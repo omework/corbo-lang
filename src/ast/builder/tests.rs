@@ -1512,7 +1512,6 @@ fn new_is_reserved_for_dedicated_constructor_syntax() {
         "fn run(){let new=1;}",
         "fn run(new:i64){}",
         "struct Item{new:i64;}",
-        "fn run(value:Item){value.new();}",
     ] {
         let mut grammar = crate::grammar::Parser::new(include_str!("../../corbo.ebnf"));
         grammar.parse().unwrap();
@@ -1526,7 +1525,7 @@ fn new_is_reserved_for_dedicated_constructor_syntax() {
     }
     let source = cst(
         "source_file",
-        "struct Item{pub new(){}}fn newer(){let newest=Item::new();}",
+        "struct Item{pub new(){}}fn newer(){let newest=Item::new();}fn build(v:Store){v.new();}",
     );
     Builder::new().source_file(&source).unwrap();
 }
@@ -2031,5 +2030,25 @@ fn scoped_selection_preserves_the_key_and_requires_a_partial_path() {
         assert!(crate::cst::consumer::Parser::new(grammar.grammar.clone(), &mut source)
             .parse_production("return_annotation")
             .is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn storage_alias_has_no_visibility_or_alternative_target() {
+    for alias in [
+        "pub alias push = new;",
+        "alias push = offset;",
+        "alias push = new();",
+    ] {
+        let source = format!("struct V: storage<u8>(data) {{ data:[u8]; {alias} }}");
+        let mut grammar = crate::grammar::Parser::new(include_str!("../../corbo.ebnf"));
+        grammar.parse().unwrap();
+        let mut input = crate::cst::consumer::Source::new(&source);
+        assert!(
+            crate::cst::consumer::Parser::new(grammar.grammar, &mut input)
+                .parse_production("source_file")
+                .is_err(),
+            "{source}"
+        );
     }
 }

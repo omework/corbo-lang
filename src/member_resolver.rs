@@ -170,7 +170,9 @@ impl MemberResolver {
                 .graph
                 .resolve(session.inputs[&receiver].slot, &mut session.types);
             let reason = if let Some(ty) = ty {
-                if matches!(session.types.get(ty), Some(Type::Parameter { .. })) {
+                if matches!(session.types.get(ty), Some(Type::Parameter { .. }))
+                    || matches!(session.types.get(ty),Some(Type::Struct{symbol,..}) if program.signatures().providers.contains_key(symbol) && types::inference::dependent(&session.types,ty))
+                {
                     PendingMember::GenericReceiver(ty)
                 } else if session.ready(receiver, &[], &mut HashSet::new()) {
                     return Err(vec![error(

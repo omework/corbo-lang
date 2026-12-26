@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! A live listener excludes a second bind. After cleanup the port is reusable.
+use std::{Option,Result};
+use std::net::{SocketError,tcp,udp};
+use std::net::ipv4::from_parts;
+
+#(datastack:region_size=1K)
+fn exercise() Result<i64,SocketError> {
+    let port: u16 = 0;
+    let udp_port: u16 = 0;
+    {
+        let server = tcp::Listener::bind(from_parts(2130706433,0),Option::None)?;
+        let addr = server.addr();
+        port = addr.port();
+        match tcp::Listener::bind(addr,Option::Some(1)) {
+            Result::Err(SocketError::AddressInUse) => {},
+            _ => { return Result::Ok(2); }
+        }
+        let datagrams = udp::Listener::bind(from_parts(2130706433,0))?;
+        let local = datagrams.addr();
+        udp_port = local.port();
+        match udp::Listener::bind(local) {
+            Result::Err(SocketError::AddressInUse) => {},
+            _ => { return Result::Ok(3); }
+        }
+    }
+    let released = from_parts(2130706433,port);
+    match tcp::connect(released) {
+        Result::Err(SocketError::ConnectionRefused) => {},
+        _ => { return Result::Ok(4); }
+    }
+    let rebound = tcp::Listener::bind(released,Option::None)?;
+    let again = udp::Listener::bind(from_parts(2130706433,udp_port))?;
+    let tcp_addr = rebound.addr();
+    let udp_addr = again.addr();
+    if tcp_addr.port() != port || udp_addr.port() != udp_port { return Result::Ok(5); }
+    return Result::Ok(42);
+}
+
+fn main() i64 {
+    match exercise() {
+        Result::Ok(code) => { return code; },
+        _ => { return 1; }
+    }
+}

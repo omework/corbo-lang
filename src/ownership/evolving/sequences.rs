@@ -98,6 +98,69 @@ impl EvolvingInsertion {
 }
 
 impl Engine<'_> {
+    /// The runtime prefix is a single ownership fact. No loop iteration
+    /// leaves an independent holder for an inline, definitively owned item.
+    pub(super) fn extend_prefix(
+        &self,
+        state: &mut EvolvingScopeState,
+        receiver: &OwnershipPosition,
+    ) -> Result<(), ValidationError> {
+        let tracked = state
+            .structural_flag(receiver, StructuralField::SequenceContents)
+            .map_err(invalid)?;
+        let mixed = state
+            .guards
+            .and(state.reachable(), tracked)
+            .map_err(guard_error)?;
+        if !state.guards.is_false(mixed).map_err(guard_error)? {
+            return Err(ValidationError::ImplementationGap(
+                "cannot extend the prefix after a separately retained suffix".into(),
+            ));
+        }
+        state
+            .update_structural(
+                receiver.clone(),
+                StructuralField::InitializedElements,
+                ConditionalFact::known(StructuralValue::Count(None)),
+            )
+            .map_err(invalid)?;
+        self.forget_sequence_extent(state, receiver)
+    }
+
+    /// Retire the constructor's temporary names without running destructors.
+    /// FinalizeElements owns their one eventual destruction in reverse order.
+    pub(super) fn publish_contents(
+        &self,
+        state: &mut EvolvingScopeState,
+        position: &OwnershipPosition,
+    ) -> Result<(), ValidationError> {
+        let when = state.reachable();
+        let external = state
+            .structural_flag(position, StructuralField::AddressBinding)
+            .map_err(invalid)?;
+        let external = state.guards.and(when, external).map_err(guard_error)?;
+        if !state.guards.is_false(external).map_err(guard_error)? {
+            return Err(ValidationError::ImplementationGap(
+                "an external acquisition needs its individual owner stack".into(),
+            ));
+        }
+        let mut children = vec![];
+        state.enqueue_contents(position, when, &mut children)?;
+        for (under, child) in children {
+            state.set_reachable(under).map_err(invalid)?;
+            self.publish_contents(state, &child)?;
+        }
+        state.set_reachable(when).map_err(invalid)?;
+        self.end_evolving_position(state, position)?;
+        if position.path.is_empty() {
+            let label = self.evolving_position_region(position)?.label;
+            state
+                .update_binding(label, ConditionalFact::known(EncounteredBinding::Consumed))
+                .map_err(invalid)?;
+        }
+        Ok(())
+    }
+
     fn contains_evolving_storage(
         &self,
         state: &mut EvolvingScopeState,

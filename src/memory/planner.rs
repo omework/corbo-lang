@@ -1572,6 +1572,38 @@ impl<'a> Pass<'a> {
             &baseline,
             &mut placements,
         );
+        for reservation in &reservations {
+            let key = &sites[reservation.site.0].key;
+            if key.body != self.body.effects.key
+                || key.kind != AllocationKind::CallResult
+                || !reservation.calls.is_empty()
+            {
+                continue;
+            }
+            let Some((block, index)) = key.point else {
+                continue;
+            };
+            let code = &self.body.effects.graph.blocks[block.0].instructions;
+            if index > 0
+                && matches!(
+                    code[index - 1].instruction,
+                    FlowInstruction::StorageDestination { scalar: None, .. }
+                )
+            {
+                let FlowInstruction::Invoke { .. } = code[index].instruction else {
+                    return Err(MemoryErrorKind::MissingEvidence(
+                        "expected constructor invocation".into(),
+                    ));
+                };
+                addresses.insert(
+                    reservation.witness,
+                    StoragePlace {
+                        base: StorageBase::Prepared(key.node),
+                        offset: 0,
+                    },
+                );
+            }
+        }
         bindings::resolve_components(&mut addresses, &sources)?;
         // Fallback and slot reuse can redirect members through projections.
         // Only reuse a scope when the final membership is exactly unchanged.
@@ -1687,13 +1719,15 @@ impl<'a> Pass<'a> {
         for site in &mut sites {
             for r in reservations.iter().filter(|r| r.site == site.id) {
                 let placement = match r.place.base {
-                    StorageBase::Projection(..) => SitePlacement::Component {
-                        point: self.births[&r.witness].key.point.ok_or_else(|| {
-                            MemoryErrorKind::MissingEvidence(
-                                "component initialization has no source point".into(),
-                            )
-                        })?,
-                    },
+                    StorageBase::Prepared(_) | StorageBase::Projection(..) => {
+                        SitePlacement::Component {
+                            point: self.births[&r.witness].key.point.ok_or_else(|| {
+                                MemoryErrorKind::MissingEvidence(
+                                    "component initialization has no source point".into(),
+                                )
+                            })?,
+                        }
+                    }
                     StorageBase::Result => SitePlacement::Result {
                         offset: r.place.offset,
                     },

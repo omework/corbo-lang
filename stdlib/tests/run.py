@@ -40,6 +40,7 @@ INTERNAL = {
     "http_body": "net/http",
     "http": "net/http",
     "finished": "net/tls",
+    "session_tcp": "net/tls",
     "flight": "net/tls",
     "hello": "net/tls",
     "identity": "crypto/x509",
@@ -97,6 +98,7 @@ EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust"}
 
 
 NEGATIVE = {
+    "session_tcp": [("session_private", '"new" is private to its defining module')],
     "buffered_reader": [
         ("buffered_masked", "Inactive("),
         ("buffered_send", "parameter requires send"),
@@ -127,7 +129,8 @@ def run(compiler, key, run_timeout=None, cpu=None):
         large_build = key in EXTENDED or key in {
             "private_pem", "private_der", "cert_pem", "p256_pem", "key_errors",
             "cert_key", "cert_point", "cert_issuer", "cert_chain", "tls_path",
-            "gzip_stream", "zstd_stream", "flight", "cert_policy", "protected_io",
+            "gzip_stream", "zstd_stream", "flight", "session_tcp", "tls_tcp",
+            "cert_policy", "protected_io",
         }
         build_limit = 480 if large_build else 240
         subprocess.run(
@@ -141,7 +144,8 @@ def run(compiler, key, run_timeout=None, cpu=None):
             "rsa_public_pem", "rsa_private_pem", "p256_pem", "decode_zstd",
             "encode_zstd", "cert_pem", "nonce", "finished", "zentropy",
             "dynamic_encode", "pkcs8", "pkcs8_pem", "multiply_step",
-            "flight", "protected_io", "cert_issuer", "cert_policy", "http_fixed", "http_chunk", "http_outcomes",
+            "flight", "session_tcp", "tls_tcp", "protected_io", "cert_issuer",
+            "cert_policy", "http_fixed", "http_chunk", "http_outcomes",
             "public_file", "public_file_errors",
         }
         timeout = 300 if key in large else 90

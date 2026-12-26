@@ -127,6 +127,21 @@ pub enum FlowInstruction {
         origin: LabelOrigin,
         ty: TypeId,
     },
+    /// The initialized prefix of this field is maintained by its runtime
+    /// descriptor. The operation has no physical side effect.
+    RuntimeExtent(Place),
+    /// Transfer the completed item to the descriptor's initialized prefix.
+    PublishStorage {
+        sequence: Place,
+        item: Place,
+    },
+    /// Compute the checked vacancy at the provider's byte offset. A scalar
+    /// initializes it immediately. Otherwise the next constructor owns it.
+    StorageDestination {
+        sequence: Place,
+        offset: Place,
+        scalar: Option<Place>,
+    },
     SequenceQuery {
         source: Place,
         kind: crate::types::SequenceQueryKind,

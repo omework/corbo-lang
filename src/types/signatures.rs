@@ -116,6 +116,8 @@ pub struct ConstructorSignature {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignatureTable {
+    pub(crate) providers: HashMap<SymbolId, super::storage::Provider>,
+    pub(crate) system_methods: std::collections::HashSet<SymbolId>,
     /// A protocol declaration identifies one typed address field. Actual
     /// return storage is checked separately on every successful body exit.
     pub(crate) dereference_fields: HashMap<NodeId, SymbolId>,

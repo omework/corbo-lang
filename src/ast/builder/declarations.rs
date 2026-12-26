@@ -398,11 +398,37 @@ impl Builder {
         cursor.expect("TYPE_STRUCT")?;
         let name = self.identifier(cursor.expect("STRUCT_NAME")?)?;
         let (read, scoped, not_send) = self.type_qualifiers(&mut cursor)?;
+        let (storage_type, storage_field) = if let Some(marker) = cursor.take("storage_provider") {
+            let mut parts = Cursor::new(marker);
+            parts.expect("COLON")?;
+            parts.expect("STORAGE")?;
+            parts.expect("LEFT_CHEVRON")?;
+            let ty = self.ty(parts.next()?)?;
+            parts.expect("RIGHT_CHEVRON")?;
+            parts.expect("LEFT_PARENT")?;
+            let field = self.identifier(parts.expect("NAME")?)?;
+            parts.expect("RIGHT_PARENT")?;
+            parts.finish()?;
+            (Some(ty), Some(field))
+        } else {
+            (None, None)
+        };
         cursor.expect("LEFT_BRACE")?;
         let mut members = vec![];
+        let mut storage_aliases = vec![];
         while !cursor.is("RIGHT_BRACE") {
             let member = cursor.next()?;
             members.push(match member.production_name() {
+                "storage_alias" => {
+                    let mut alias = Cursor::new(member);
+                    alias.expect("ALIAS")?;
+                    storage_aliases.push(self.identifier(alias.expect("NAME")?)?);
+                    alias.expect("EQUAL")?;
+                    alias.expect("NEW")?;
+                    alias.expect("SEMICOLON")?;
+                    alias.finish()?;
+                    continue;
+                }
                 "const_definition" => StructMember::Constant(self.constant(member)?),
                 "STRUCT_FIELD_DEFINITION" => {
                     let mut field = Cursor::new(member);
@@ -465,10 +491,12 @@ impl Builder {
                 }
                 "method_definition" => {
                     let mut method = Cursor::new(member);
+                    let is_system = method.take("SYSTEM").is_some();
                     let header = self.method_header(method.expect("method_header_definition")?)?;
                     let body = self.block(method.expect("bloc")?)?;
                     method.finish()?;
                     StructMember::Method(MethodDefinition {
+                        is_system,
                         header,
                         body,
                         syntax: member.clone(),
@@ -483,6 +511,9 @@ impl Builder {
         cursor.expect("RIGHT_BRACE")?;
         cursor.finish()?;
         Ok(StructDefinition {
+            storage_type,
+            storage_field,
+            storage_aliases,
             name,
             visibility: struct_visibility,
             annotations,

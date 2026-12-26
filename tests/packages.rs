@@ -2196,3 +2196,54 @@ mod scoped_handles {
         }
     }
 }
+
+#[test]
+fn installed_storage_provider_constructs_in_a_loop() {
+    let t = Temp::new();
+    let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("stdlib/src");
+    t.write("vector.crb", include_str!("../stdlib/tests/vector.crb"));
+    success(
+        t.command()
+            .env("CORBO_STDLIB_DIR", &stdlib)
+            .args(["build", "vector.crb", "-o", "vector"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        Command::new(t.0.join("vector")).status().unwrap().code(),
+        Some(42)
+    );
+}
+
+#[test]
+fn storage_provider_preserves_the_element_constructors_module_visibility() {
+    let t = Temp::new();
+    let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("stdlib/src");
+    t.write("demo/package.toml", "[package]\nname='demo'\n");
+    t.write("demo/src/model/item.crb", "pub struct Item{new(x:i64){}}");
+    for method in ["new", "push"] {
+        t.write("demo/src/main.crb",&format!("use std::Vector;use demo::model::Item;#(datastack:region_size=1K)fn main(){{let v=Vector<Item>::new();v.{method}(42);}}"));
+        let out = t
+            .command()
+            .env("CORBO_STDLIB_DIR", &stdlib)
+            .args(["check", "demo"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("PrivateMember"),
+            "{out:?}"
+        );
+    }
+    t.write(
+        "demo/src/model/item.crb",
+        "pub struct Item{pub new(x:i64){}}",
+    );
+    success(
+        t.command()
+            .env("CORBO_STDLIB_DIR", &stdlib)
+            .args(["check", "demo"])
+            .output()
+            .unwrap(),
+    );
+}

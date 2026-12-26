@@ -149,6 +149,27 @@ impl<'a> Lowerer<'a> {
                     id(c),
                     FlowInstruction::BeginInitialization(value.place.clone()),
                 );
+                if let Some(Type::Struct { symbol, .. }) = l.types.get(ty)
+                    && let Some(provider) = program.signatures().providers.get(symbol)
+                {
+                    let field = Component::Field(provider.field);
+                    let seq = l
+                        .shapes
+                        .get(ty)
+                        .and_then(|v| v.children.get(&field))
+                        .ok_or_else(|| gap("missing provider field shape"))?
+                        .ty;
+                    let element = l
+                        .shapes
+                        .sequence_element(seq)
+                        .ok_or_else(|| gap("missing provider item shape"))?;
+                    if !l.shape(element)?.requires_item_identity(l.types) {
+                        l.emit(
+                            id(c),
+                            FlowInstruction::RuntimeExtent(value.place.component(field)),
+                        );
+                    }
+                }
                 l.declare_place(signature.self_value.symbol, value.place.clone());
                 l.construction = Some(value);
                 &c.body
@@ -987,6 +1008,14 @@ impl<'a> Lowerer<'a> {
 
     fn call(&mut self, c: &ast::CallExpression) -> Result<Value, ValidationError> {
         let n = id(c);
+        if let Some(construction) = self
+            .context
+            .and_then(|ctx| ctx.calls.construction.get(&n))
+            .or_else(|| self.program.call_types().construction.get(&n))
+            .cloned()
+        {
+            return self.storage_construction(c, &construction);
+        }
         if let Some(query) = self
             .context
             .and_then(|ctx| ctx.calls.sequence_query(n))
@@ -1094,6 +1123,22 @@ impl<'a> Lowerer<'a> {
             }
         }
         let ty = self.ty(n)?;
+        let fields =
+            self.lower_call_arguments(c, &saved, &contracts, ty, &mut arguments, &mut cleanup)?;
+        let result = self.invoke_typed(n, &saved, arguments, cleanup, descriptor, ty)?;
+        self.limit_result_fields(n, &result, fields);
+        Ok(result)
+    }
+
+    fn lower_call_arguments(
+        &mut self,
+        c: &ast::CallExpression,
+        saved: &types::CallTyping,
+        contracts: &[ParameterContract],
+        ty: TypeId,
+        arguments: &mut Vec<Place>,
+        cleanup: &mut Vec<SlotId>,
+    ) -> Result<Vec<(Component, TypeId)>, ValidationError> {
         // A directly initialized address field is scoped at the constructor
         // call even when the holder has no explicit qualifier. A retained
         // nested holder keeps its earlier limit instead.
@@ -1117,6 +1162,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+        let sig = self.program.signature_of(saved.declaration);
         for (i, arg) in c.arguments.iter().enumerate() {
             let v = self.expr(&arg.value)?;
             if v.owned {
@@ -1150,12 +1196,20 @@ impl<'a> Lowerer<'a> {
             cleanup.push(v.place.slot);
             arguments.push(v.place);
         }
-        let result = self.invoke_typed(n, &saved, arguments, cleanup, descriptor, ty)?;
+        Ok(address_fields)
+    }
+
+    fn limit_result_fields(
+        &mut self,
+        n: NodeId,
+        result: &Value,
+        address_fields: Vec<(Component, TypeId)>,
+    ) {
         for (field, _) in address_fields {
             self.emit(n, FlowInstruction::Limit(result.place.component(field)));
         }
-        Ok(result)
     }
+
     fn call_argument(
         &mut self,
         n: NodeId,

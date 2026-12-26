@@ -244,6 +244,13 @@ impl Lowerer<'_> {
     ) -> Result<Location, Error> {
         use crate::memory::StorageBase as S;
         let base = match &p.base {
+            S::Prepared(node) => LocationBase::Prepared(
+                self.sequence_slots
+                    .borrow()
+                    .get(node)
+                    .ok_or_else(|| self.gap("missing provider destination"))?
+                    .1,
+            ),
             S::Reservation(id) => LocationBase::Resource(self.resource(id.0)),
             S::Attached(id) => LocationBase::Attached(self.requirement_index(id.0)?),
             S::Input(i) => LocationBase::Input(self.body.effects.parameters[*i].slot),

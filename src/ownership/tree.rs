@@ -25,6 +25,25 @@ impl ValueShape {
                 .any(|child| child.contains_address(types))
     }
 
+    /// Dynamic prefixes can summarize inline values. An external binding,
+    /// nested region or scoped limit still needs the individual item record.
+    pub(super) fn requires_item_identity(&self, types: &crate::types::TypeTable) -> bool {
+        self.opaque
+            || types.is_scoped(self.ty)
+            || matches!(
+                types.get(self.ty),
+                Some(
+                    crate::types::Type::Sequence(_)
+                        | crate::types::Type::Future(_)
+                        | crate::types::Type::Callable(_)
+                )
+            )
+            || self
+                .children
+                .values()
+                .any(|child| child.requires_item_identity(types))
+    }
+
     pub fn leaf(ty: TypeId) -> Self {
         Self {
             ty,

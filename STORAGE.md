@@ -1,7 +1,8 @@
 # Corbo — Storage providers
 
-**Status** — The provider contract below is agreed. The Vector sketch is a
-proposal for review. The compiler does not yet support this protocol.
+**Status** — Implemented through native execution. See
+[Stage 114](docs/stages/114-storage-providers.md) for the data flow, tests
+and limits on items that require individual lifetime tracking.
 
 ## Construction and ownership
 
@@ -23,12 +24,13 @@ construction and transfer rules still apply to the constructor arguments.
 
 ## Provider contract
 
-- `storage<T>` declares the provided type. The concrete receiver determines
-  `T`, so callers write `points.new(x, y)` without repeating a type argument.
-- A provider must define `system fn allocate(self) Address<T>`. The author
-  implements the allocation policy. Only the runtime, through compiler-generated
-  construction, may invoke the method. Explicit calls are forbidden even in
-  `unchecked`.
+- `storage<T>(data)` declares the provided type `T` and names the field whose
+  backing region supplies the storage. The concrete receiver determines `T`,
+  so callers write `points.new(x, y)` without repeating a type argument.
+- A provider must define `system fn offset(self) usize`. It returns a **byte
+  offset** measured from the start of the named field's backing region.
+  Only the runtime may call it through compiler-generated construction.
+  Explicit calls are forbidden even in `unchecked`.
 - Only a storage provider may declare `alias push = new;`. The target must
   be the provider's instance construction operation. The alias takes no
   `pub` modifier, adds no wrapper call and grants no additional visibility.
@@ -48,22 +50,25 @@ accept that argument under its own contract.
 
 1. Acquire the provider exclusively for the construction operation. Preserve
    ordinary argument evaluation order and check conflicting acquisitions.
-2. The runtime requests a destination through `allocate()`. The provider
-   selects and reserves a vacant position. It may advance its allocation
-   cursor at this step. The destination must be aligned, bounded and large
-   enough for `T` within the provider's authorized storage.
+2. The runtime calls `offset()` once and derives the destination by adding
+   the returned byte count to the backing region's base address. It uses
+   checked arithmetic and verifies that the entire destination is vacant,
+   aligned to `T::ALIGN` and inside the authorized bounds. For a growing
+   sequence, the destination must start at the initialized prefix's end
+   and the provider must have growth authority.
 3. Use that destination as the constructor's implicit `self`, or initialize
    a scalar there by copying its value. No code may read an uninitialized
    item as a completed `T`.
 4. On successful completion the provider owns one more initialized item.
-   End the provider acquisition. Subsequent access and eventual cleanup
-   follow the existing rules for initialized contents.
+   For a sequence, publish the extended bounds and increment the count
+   before ending the provider acquisition. Subsequent access and eventual
+   cleanup follow the existing rules for initialized contents.
 
-Only one provider callback is required. Reserving a position does not itself
-prove initialization. A provider may manage its cursor during allocation
-while the shared construction machinery enforces completion. The current
-constructor model has no recoverable failure exit. Capacity exhaustion
-remains fatal. No rollback protocol for fallible constructors is specified.
+Only one provider callback is required. The provider computes a number.
+The system alone handles addresses and keeps the vacant destination private
+until initialization completes. The current constructor model has no
+recoverable failure exit. Capacity exhaustion remains fatal. No rollback
+protocol for fallible constructors is specified.
 
 ## Scalar initialization
 
@@ -88,26 +93,29 @@ returns, `retain` and explicit `:=` keep their existing semantics.
 Enums do not qualify for implicit scalar copying. Variant construction
 through a provider remains open.
 
-## Proposed Vector implementation
+## Vector implementation
 
-This sketch adapts [the existing collection](stdlib/src/collections.crb).
-**`reserve_next()` is a proposed operation on `[T]`.** Its spelling and
-implementation have not been approved. The other methods keep the current
-query and partial acquisition contracts.
+The installed [std::Vector](stdlib/src/collections.crb) is a provider.
+Vector computes the byte offset from the initialized count. It needs no
+separate cursor, address manipulation or `unchecked` block.
 
 ```corbo
 #(type:T)
-pub struct Vector: storage<T> {
+pub struct Vector: storage<T>(data) {
     data: [T];
 
     pub new() {}
 
     alias push = new;
 
-    system fn allocate(self) Address<T> {
-        unchecked {
-            return self.data.reserve_next();
+    system fn offset(self) usize {
+        let count = self.data.len();
+
+        if T::SIZE == 0 {
+            return count;
         }
+
+        return count * T::SIZE;
     }
 
     pub fn len(self: read) usize {
@@ -129,42 +137,40 @@ pub struct Vector: storage<T> {
 }
 ```
 
-The vector's policy is to append at the initialized end of its existing
-region. A shared sequence operation would check growth authority, capacity,
-stride, alignment and bounds before supplying the destination. A narrowed
-range cannot recover growth authority. The compiler must not select behavior
-by the name `Vector`.
+For three initialized `i64` elements, `offset()` returns `3 * 8 = 24` bytes.
+With a backing base of `0x1000`, the system constructs the fourth element
+at `0x1018`. The system adds the offset exactly once.
 
-## Open implementation questions
+The backing region starts aligned to `T::ALIGN`. The checked multiplication
+uses `T::SIZE`, which already includes alignment padding. For zero-sized
+types, the [existing one-byte identity charge](MEMORY_ALLOCATION.md#unsized-sequence-fields-implicit-growing-storage)
+makes the byte offset equal to the count. No element carries an extra
+address word. A narrowed range cannot recover growth authority.
 
-**Uninitialized destinations.** `addrof(self.data[self.data.len()])`
-would index outside the initialized prefix. An ordinary [Address<T>](HANDLE.md)
-acquires an existing value and owes restitution. The allocation result
-instead designates vacant storage for a single construction. The compiler
-needs to enforce that distinction, including preventing premature `valueof`
-and escape of the destination. The representation remains open.
+## Repeated construction
 
-**Sequence layout.** The current [sequence layout](docs/stages/75-sequence-execution.md)
-reserves the aligned space for one `T` at each position. The next destination
-starts at the checked end of the initialized prefix. The stride is `T::SIZE`
-including padding, with one byte charged for an empty position. There is no
-per-item address word. Existing composite acquisitions can still designate
-another stable reservation through the runtime binding table. Construction at
-the destination and publication after success remain separate operations.
-The proposed storage provider syntax is still pending.
+The initialized prefix belongs to the provider. Its length lives in the
+sequence descriptor. Self-contained elements need no individual owner
+records between insertions. Indexing still creates a checked acquisition
+of the selected element. A live conflicting acquisition prevents another
+insertion. Cleanup visits the actual initialized items in reverse order.
 
-**Repeated construction.** The current validator records a new child for
-each insertion into a persistent sequence. A loop needs a finite account
-of initialized contents that preserves outstanding partial acquisitions,
-restitution and exactly-once cleanup. Changing the call syntax alone does
-not resolve [the existing loop failure](docs/reproducers/std-freeze/clients/repeat.crb).
+An item can itself own a separate region or carry a scoped address receipt.
+Those resources still need individual lifetime evidence. A repeated site
+that would reuse one such resource for multiple live items is rejected.
+The existing raw sequence operation `[T].push(value)` retains its own
+contract. The [raw sequence reproducer](docs/reproducers/std-freeze/clients/repeat.crb)
+and the [Vector loop](stdlib/tests/vector.crb) exercise different operations.
 
-## Acceptance checks for implementation
+## Acceptance checks
 
 - Verify both call spellings through the normal pipeline, including rejection
   of inaccessible constructors, wrong arguments and direct system calls.
 - Reject aliases on ordinary types, aliases of other operations and aliases
   with independent visibility.
+- Verify that three `i64` items give a 24-byte offset. Check padding,
+  zero-sized elements, arithmetic overflow, misalignment, occupied positions
+  and selection of the declared field when several regions exist.
 - Construct a composite in its final storage, access it through `index`,
   restore the acquisition and verify one cleanup for each initialized item.
 - Append a scalar literal and the same variable twice. Verify independent

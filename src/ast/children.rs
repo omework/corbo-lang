@@ -402,6 +402,9 @@ component_children!(ScopedQualifier {});
 component_children!(ReadQualifier {});
 component_children!(StructDefinition {
     name,
+    storage_type,
+    storage_field,
+    storage_aliases,
     annotations,
     scoped,
     not_send,

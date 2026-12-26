@@ -2,21 +2,35 @@
 //! Region-backed collections. Each vector owns its initialized sequence.
 
 #(type:T)
-pub struct Vector {
+pub struct Vector: storage<T>(data) {
     data: [T];
 
     pub new() {}
 
-    pub fn len(self: read) usize { return self.data.len(); }
+    alias push = new;
 
-    pub fn capacity(self: read) usize { return self.data.capacity(); }
+    system fn offset(self) usize {
+        let count = self.data.len();
 
-    pub fn is_empty(self: read) bool { return self.data.len() == 0; }
+        if T::SIZE == 0 {
+            return count;
+        }
 
-    /// The region has a fixed capacity. Exhaustion is a fatal bounds failure.
-    pub fn push(self, value: retain T) { self.data.push(value); }
+        return count * T::SIZE;
+    }
 
-    /// A selected element is restituted to this vector when its acquisition ends.
+    pub fn len(self: read) usize {
+        return self.data.len();
+    }
+
+    pub fn capacity(self: read) usize {
+        return self.data.capacity();
+    }
+
+    pub fn is_empty(self: read) bool {
+        return self.data.len() == 0;
+    }
+
     pub fn index(self, i: read usize) T
     #(return: partial self.data in scope(i: unique)) {
         return self.data[i];

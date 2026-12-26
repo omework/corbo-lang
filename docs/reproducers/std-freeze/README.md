@@ -15,8 +15,10 @@ target/debug/corboc-rs build "$cases/clients/placement.crb" -o "$d/placement"
 
 The condition client should exit 42. On macOS arm64 it exited 1.
 The placement client stops before emission. It has no sockets, OS calls or
-native blocks. The actual TCP and UDP wrappers are preserved separately so a
-failed experiment cannot invalidate imports of the installed library.
+native blocks. The original TCP and UDP candidates are preserved separately. The installed
+[wrappers](../../stages/113-blocking-sockets.md) use the shared socket setup
+operations and explicit failure mapping. Copying these historical candidates
+over a temporary std tree restores the original placement failure.
 
 ```sh
 cp -R stdlib/src "$d/std"

@@ -3285,10 +3285,10 @@ acquiring both range arguments so the first endpoint stays available.
 [placement.crb](reproducers/std-freeze/clients/placement.crb) extracts a
 fresh Item with a clean method through question propagation and installs it
 in an Owner returned in a second Result. Memory planning reports
-UnresolvedEscape. This also blocks the [TCP and UDP candidates](reproducers/std-freeze/README.md).
+UnresolvedEscape. This also blocks the original [TCP and UDP candidates](reproducers/std-freeze/README.md).
 The separate PlatformSocket test exercises connection, datagram, truncation,
-peer and cleanup paths on loopback. Keep the higher wrappers pending until
-placement and exactly-once cleanup can be verified without relocating the item.
+peer and cleanup paths on loopback. The installed higher wrappers now use the
+shared successful setup boundary in STD-058. The general compiler case remains open.
 
 ### Compiler freeze
 
@@ -3964,6 +3964,47 @@ the API and pass scalar options onward. This resolves the std migration
 issue. The more general compiler limitation remains deferred. The public
 file tests exercise valid and invalid options and positioned I/O.
 
+## STD-058 — Socket setup failure finalized invalid storage
+
+A second bind to a live local port crashed during finalization with the
+previous open_listener implementation. The [small client](../stdlib/tests/platform_error.crb)
+exercises the original platform API without a public Listener. A successful
+round trip alone missed this failure. Using the same resource path under
+the public wrappers reproduced it.
+
+The std setup phase now completes the native operations before constructing
+the definitive socket owner. On failure it releases each acquired native
+resource and preserves the status for the public error. On success the
+ordinary owner handles cleanup, including failures during endpoint lookup.
+Passing an entire failure enum through an extra helper reached the pending
+placement and disposition limits, so the shared setup holds the original
+scalar status until translation. A read-only backlog contract also lets
+the listener inspect None without acquiring a missing Some payload.
+See [Stage 113](stages/113-blocking-sockets.md). The general compiler
+reproducer in STD-014 remains open.
+
+## STD-059 — Result storage across an application record loop
+
+Keeping a fallible record binding inside the receive loop caused
+IncompatiblePlacement for inconsistent reservation order at the loop
+header. The same boundary as STD-038 applies. Session.read_one finishes
+one record inside its own scope. The next iteration needs only the stream,
+buffers, cipher, scalar outcome and count. The caller distinguishes empty
+data from authenticated EOF. The session_tcp client sends an empty record
+followed by data and a close notification over a real TCP pair.
+
+## STD-060 — Repeated scalar insertion still reaches STD-004
+
+The [three-iteration loop](reproducers/std-freeze/clients/repeat.crb) fails
+ownership validation on the frozen compiler. Replacing the loop with three
+consecutive pushes builds and exits 42 with the same region and length test.
+The insertion primitive records both a child per inserted item and the
+initialized length. On a loop revisit the same storage contains a new
+child. The flow guard declines to grow the proof indefinitely, even for
+bytes. The raw sequence reproducer still exercises that operation.
+[Stage 114](stages/114-storage-providers.md) resolves the Vector loop via
+provider construction and the runtime initialized prefix.
+
 ## MEM-031 — Extra address words changed SIZE and sequence capacity
 
 **Fixed in ABI 4.** A field, capture, frame local or non-byte sequence element
@@ -3978,3 +4019,36 @@ without overwriting payload, removing growth authority or allocating a binding
 for a definitive inline value. The backend tests exercise small adjacent fields,
 capacity, overflow before publication, retained storage, cleanup and suspension.
 Rebuild generated C++ and the matching runtime together.
+
+## STD-061 — Provider construction in a loop
+
+The original Vector wrapper forwarded each input to a retaining raw sequence
+operation. A loop accumulated a separate child for every item. The new
+[provider protocol](stages/114-storage-providers.md) constructs each element
+at its final address and summarizes self-contained contents with the runtime
+initialized prefix. An access after a loop reads the actual descriptor even
+when the loop might execute zero times. Scalar sources remain usable.
+The native regression checks contents, length and source restitution.
+
+A constructor can also produce a scoped receipt or a separate region. Those
+items retain individual witnesses. Reacquiring the receiver creates a new
+owner position for the same storage. The growth check compares the storage
+and insertion identity across those positions so an unbounded nested
+reservation fails promptly. Finite scoped holder cleanup restores its source.
+
+## MEM-032 — Linked slots on repeated visits to a provider
+
+The two exits of Vector's offset method exposed inconsistent reservations at
+one loop entry. The first activation included a linked result slot while a
+subsequent activation of the same physical root omitted it. Executable events
+now include that root's linked slots in reserve order and reverse release
+order. Constructor results use the prepared cell from the memory plan.
+Native regressions cover scalar and padded struct loops and zero-sized values.
+
+## OWN-055 — Field paths below a selected sequence item
+
+An index method returning a struct could prove the selected root, then lose
+the input correspondence for a field inside that result. Output binding now
+walks the exact component suffix back to the selected root and checks the
+guarded selection witness. The padded struct regression modifies a field,
+restores the item and checks destruction order.

@@ -301,3 +301,94 @@ fn core07_an_append_helper_cannot_leave_external_debt_in_a_field() {
     );
     assert!(p.ownership().is_none());
 }
+
+fn provider_program(source: &str) -> Program {
+    let mut p = Program::new(parsed(source));
+    p.set_target(crate::program::Target {
+        os: crate::program::OperatingSystem::Linux,
+        arch: crate::program::Architecture::X86_64,
+    });
+    crate::resolver::Resolver::new().resolve(&mut p).unwrap();
+    p
+}
+
+#[test]
+fn storage_provider_rejects_malformed_declarations_and_non_protocol_calls() {
+    const VECTOR: &str = include_str!("../../stdlib/src/collections.crb");
+    for invalid in [
+        "struct Bad {alias push=new;}",
+        "struct Bad {system fn offset(self)usize{return 0;}}",
+        "struct Bad:storage<i64>(data){data:[i64];}",
+        "struct Bad:storage<i64>(data){data:[u8];system fn offset(self)usize{return 0;}}",
+        "struct Bad:storage<i64>(data){data:[i64];system fn offset(self:read)usize{return 0;}}",
+        "struct Bad:storage<i64>(data){data:[i64];system fn offset(self)i64{return 0;}}",
+        "struct Bad:storage<i64>(data){data:[i64];alias data=new;system fn offset(self)usize{return 0;}}",
+        "struct Bad:storage<i64>(data){data:[i64];alias add=new;alias add=new;system fn offset(self)usize{return 0;}}",
+        "struct Plain{new(){}}fn main(){let v=Plain::new();v.new();}",
+        "fn main(){let v=Vector<i64>::new();v.offset();}",
+        "fn main(){let v=Vector<i64>::new();unchecked{v.offset();}}",
+        "fn main(){let v=Vector<i64>::new();Vector<i64>::offset(v);}",
+        "fn main(){let v=Vector<i64>::new();v.push(true);}",
+        "fn main(){let v=Vector<i64>::new();v.new<u8>(1);}",
+        "fn main(){let v=Vector<i64>::new();let method=v.push;}",
+        "struct Item {new(a:i64,b:u8){}} fn main(){let v=Vector<Item>::new();v.push(1);}",
+        "struct Item {new(a:i64){}} fn main(){let v=Vector<Item>::new();v.new(Item::new(1));}",
+        "enum Entry{First,Last}fn main(){let v=Vector<Entry>::new();v.push(Entry::First);}",
+    ] {
+        let mut p = provider_program(&format!("{VECTOR}\n{invalid}"));
+        assert!(
+            crate::type_analysis::TypeAnalyzer::new()
+                .resolve(&mut p)
+                .is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn storage_provider_requires_exclusive_receiver_and_readable_scalar() {
+    let vector = include_str!("../../stdlib/src/collections.crb");
+    for invalid in [
+        "fn bad(v:read Vector<i64>){v.push(1);}",
+        "fn main(){let v=Vector<i64>::new();let n=1;let temp:=n;v.new(n);}",
+        "fn main(){let v=Vector<i64>::new();v.push(1);let temp:=v.index(0);v.push(2);}",
+        "fn main(){let v=Vector<i64>::new();v.push(1);v.push(v.index(0));}",
+    ] {
+        let mut program = provider_program(&format!("{vector}\n{invalid}"));
+        crate::type_analysis::TypeAnalyzer::new()
+            .resolve(&mut program)
+            .unwrap();
+        assert!(
+            OwnershipAnalyzer::new().resolve(&mut program).is_err(),
+            "{invalid}"
+        );
+        assert!(!program.has_ownership_validation());
+    }
+}
+
+#[test]
+fn storage_provider_preserves_constructor_contracts_and_separate_item_resources() {
+    let vector = include_str!("../../stdlib/src/collections.crb");
+    for (definition, body, diagnostic) in [
+        (
+            "struct Item{new(x:retain i64){}}",
+            "let x=10;v.push(x);let reused=x;",
+            "Inactive",
+        ),
+        ("struct Item{n:i64;new(){}}", "v.push();", "Unavailable"),
+        (
+            "struct Item{data:[u8];new(){}}",
+            "let i=0;while i<3 {v.push();i+=1;}",
+            "finite contents summary",
+        ),
+    ] {
+        let mut program = provider_program(&format!(
+            "{vector}\n{definition}\nfn main(){{let v=Vector<Item>::new();{body}}}"
+        ));
+        crate::type_analysis::TypeAnalyzer::new()
+            .resolve(&mut program)
+            .unwrap();
+        let err = OwnershipAnalyzer::new().resolve(&mut program).unwrap_err();
+        assert!(format!("{err:?}").contains(diagnostic), "{err:?}");
+    }
+}

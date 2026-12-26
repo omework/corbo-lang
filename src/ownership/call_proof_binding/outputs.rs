@@ -2,6 +2,10 @@
 //! coordinate. No new payload, return, address alias or constructor is invented.
 use super::*;
 
+fn selected_element(ids: &OwnershipIdentities, path: &[Component]) -> Option<Option<u64>> {
+    element(ids, path.get(..1)?)
+}
+
 /// A selection is made after parameter entry. Its formal parent has an
 /// entry binding, while the element itself has a body-local coordinate.
 fn element(ids: &OwnershipIdentities, path: &[Component]) -> Option<Option<u64>> {
@@ -15,6 +19,22 @@ fn element(ids: &OwnershipIdentities, path: &[Component]) -> Option<Option<u64>>
     }
 }
 
+/// A selection witness names the element root. A returned field must
+/// descend from that exact root through the declared component path.
+fn selected_root(
+    ids: &OwnershipIdentities,
+    mut storage: AddressId,
+    fields: &[Component],
+) -> Option<AddressId> {
+    for &expected in fields.iter().rev() {
+        let (parent, component) = ids.address(storage)?.parent?;
+        if expected != component {
+            return None;
+        }
+        storage = parent;
+    }
+    Some(storage)
+}
 
 /// Inserted items keep their original address, which need not have a
 /// creation-time parent. Match the exact guarded projection at this call.
@@ -334,8 +354,11 @@ pub(super) fn resolve(
                         .filter(|region| {
                             region.input.parameter == input.parameter
                                 && input.path.starts_with(&region.input.path)
-                                && (element(identities, &input.path[region.input.path.len()..])
-                                    .is_some()
+                                && (selected_element(
+                                    identities,
+                                    &input.path[region.input.path.len()..],
+                                )
+                                .is_some()
                                     || super::super::return_contract::only_byte_selections(
                                         &input.path[region.input.path.len()..],
                                         identities,
@@ -389,13 +412,19 @@ pub(super) fn resolve(
                                         BoundValue::Owned { storage: b, .. },
                                     ) => {
                                         let suffix = &input.path[region.input.path.len()..];
-                                        if let Some(expected) = element(identities, suffix) {
+                                        if let Some(expected) = selected_element(identities, suffix)
+                                        {
+                                            let Some(root) =
+                                                selected_root(identities, *b, &suffix[1..])
+                                            else {
+                                                continue;
+                                            };
                                             for condition in selection_conditions(
                                                 caller,
                                                 call,
                                                 identities,
                                                 position,
-                                                *b,
+                                                root,
                                                 expected,
                                                 &input_value.condition,
                                                 &value.condition,

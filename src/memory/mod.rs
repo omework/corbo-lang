@@ -161,6 +161,8 @@ pub struct AllocationSite {
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum StorageBase {
+    /// Checked inline sequence vacancy supplied to a constructor invocation.
+    Prepared(NodeId),
     Reservation(ReservationId),
     Input(usize),
     Result,

@@ -531,3 +531,179 @@ fn unique_method_keys_reuse_the_frozen_receiver_and_nested_sequence() {
         42,
     );
 }
+
+const VECTOR: &str = include_str!("../../stdlib/src/collections.crb");
+
+#[test]
+fn storage_provider_scalar_loop_preserves_sources_and_restitution() {
+    returns(
+        &format!(
+            "{VECTOR}\n{}",
+            r#"
+        #(datastack:region_size=1K)
+        fn main() i64 {
+            let v=Vector<i64>::new();
+            let n=10;
+            {
+                let acquired:=n;
+                let i=0;
+                while i<3 { v.push(acquired); i+=1; }
+                acquired+=1;
+            }
+            v.new(12);
+            if n!=11 {return 1;}
+            if v.len()!=4 {return 2;}
+            return v.index(0)+v.index(1)+v.index(2)+v.index(3);
+        }"#
+        ),
+        42,
+    );
+}
+
+#[test]
+fn storage_provider_constructs_padded_items_and_cleans_once_in_reverse() {
+    let source = format!(
+        "{VECTOR}\n{}",
+        r#"
+        struct Item {
+            tag: u8;
+            x: i64;
+            new(tag:u8,x:i64){self.tag=tag;self.x=x;}
+            fn clean(self){mark(self.x);}
+        }
+        #(datastack:region_size=1K)
+        fn main() i64 {
+            let v=Vector<Item>::new();
+            let i=20;
+            while i<22 { v.push(1,i); i+=1; }
+            {let first:=v.index(0);first.x+=2;}
+            let last:=v.index(1);
+            return last.x+21;
+        }"#
+    );
+    let output = run_program(traced_program(&source), false);
+    assert_eq!(output.status.code(), Some(42), "{output:?}");
+    assert_eq!(output.stdout, [21, 22]);
+}
+
+#[test]
+fn storage_provider_zero_size_and_field_selection() {
+    let source = r#"
+        struct Empty {new(){} fn clean(self){mark(9);}}
+        struct Bag: storage<Empty>(items) {
+            other:[u8];
+            items:[Empty];
+            new(){}
+            alias add=new;
+            system fn offset(self) usize {mark(8);return self.items.len();}
+        }
+        #(datastack:region_size=1K)
+        fn main()i64{
+            let b=Bag::new();
+            b.add(); b.new();
+            if b.other.len()!=0 {return 1;}
+            if b.items.len()!=2 {return 2;}
+            return 42;
+        }"#;
+    let output = run_program(traced_program(source), false);
+    assert_eq!(output.status.code(), Some(42), "{output:?}");
+    assert_eq!(output.stdout, [8, 8, 9, 9]);
+}
+
+#[test]
+fn storage_provider_rejects_invalid_byte_offsets_before_construction() {
+    for offset in ["1", "8", "18446744073709551615"] {
+        let source = format!(
+            r#"
+            struct Item {{x:i64;new(){{mark(1);self.x=2;}}}}
+            struct Pool:storage<Item>(data){{
+                data:[Item];new(){{}}
+                system fn offset(self)usize{{return {offset};}}
+            }}
+            #(datastack:region_size=1K)
+            fn main(){{let v=Pool::new();v.new();}}"#
+        );
+        let output = run_program(traced_program(&source), false);
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("invalid storage offset"),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn storage_provider_rejects_occupied_and_exhausted_cells() {
+    for (offset, reason) in [
+        ("0", "invalid storage offset"),
+        ("self.data.len()*8", "region capacity exceeded"),
+    ] {
+        let source = format!(
+            r#"
+            struct Store:storage<i64>(data){{
+                data:[i64];new(){{}}
+                system fn offset(self)usize{{return {offset};}}
+            }}
+            #(datastack:region_size=1K)
+            fn main(){{let v=Store::new();let i=0;while i<129 {{v.new(i);i+=1;}}}}"#
+        );
+        let output = run(&source);
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(reason),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn storage_provider_specializes_generic_calls_and_preserves_execution_order() {
+    let source = format!(
+        "{VECTOR}\n{}",
+        r#"
+        #(type:T)
+        struct Slot { x:T; new(x:T){self.x=x;} }
+        #(type:T)
+        fn insert(v:Vector<T>,x:T){v.push(x);}
+        fn argument(x:i64)i64{mark(x);return x+0;}
+        struct Pair {
+            x:i64;
+            new(x:i64,y:i64){mark(4);self.x=x+y;}
+        }
+        struct Pairs:storage<Pair>(cells) {
+            cells:[Pair];new(){}
+            system fn offset(self)usize{mark(3);return 0;}
+        }
+        #(datastack:region_size=1K)
+        fn main()i64{
+            let pairs=Pairs::new();
+            pairs.new(argument(1),argument(2));
+            let scalars=Vector<i64>::new();
+            insert<i64>(scalars,40);
+            let slots=Vector<Slot<i64>>::new();
+            slots.push(2);
+            let s:=slots.index(0);
+            return scalars.index(0)+s.x;
+        }"#
+    );
+    assert_trace(&source, 42, &[1, 2, 3, 4]);
+}
+
+#[test]
+fn storage_provider_preserves_an_individually_scoped_item_receipt() {
+    returns(
+        &format!(
+            "{}\n{}\n{}",
+            VECTOR,
+            include_str!("../../stdlib/src/handle.crb"),
+            r#"
+        #(datastack:region_size=1K)
+        fn main()i64{
+            let n=42;
+            {let v=Vector<Handle<i64>>::new();v.push(n);}
+            return n;
+        }"#
+        ),
+        42,
+    );
+}

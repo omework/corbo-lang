@@ -22,11 +22,13 @@ The implemented APIs are:
 | `std::time` | `Instant` | now/after/elapsed/remaining using ordinary typed results |
 | `std::time` | `Timer`, `sleep` | after/at, reusable read wait and blocking monotonic sleep |
 | `std::net::http` | request, response, Request, Response, ParseError, framing limits | [Bounded HTTP/1 messages](../docs/stages/112-http-streams.md). Ok(Some) carries the stream, Ok(None) signals clean EOF and Err preserves the failure. |
+| `std::net::tcp` | Listener, Connection, connect | [Blocking IPv4](../docs/stages/113-blocking-sockets.md), ephemeral ports, accept, peer addresses, stream I/O and scoped buffering |
+| `std::net::udp` | Listener, Connection, connect | Addressed or connected datagrams, sender metadata, truncation and empty datagrams |
 | `std::net::ipv4` | `Addr`, `SocketAddr`, `from_parts` | Network-order octet packing, numeric endpoints and decimal SocketAddr::parse |
 | `std::net` | `SocketError`, `Datagram`, `datagram` | OS error codes, receive byte counts and decoded sender metadata |
 | `std::sys::unix::native` | `stats`, `seek`, `close`, `sync_all`, `unsupported_permissions` | POSIX descriptor metadata, checked offsets/handles, close and sync contracts |
 | `std::iter` | iter, Iter, Filter, Map, Reduce | Scoped input, same-type mapping, empty reduction and collection into a retaining sink |
-| `std::Vector<T>` | new, len, capacity, is_empty, push, index | Finite insertions and explicit element selection |
+| `std::Vector<T>` | new, len, capacity, is_empty, push, index | In-place construction through `v.new(...)` and `v.push(...)`, including loops over self-contained items |
 | `std::encoding` | hex, binary, base64, der, pem | Caller-owned initialized output and explicit errors |
 | `std::compression::gzip`, `std::compression::zstd` | Encoder, Decoder | Caller-owned staging and scratch through handles. See [streaming contracts](../docs/stages/110-stdlib-streams-and-keys.md). |
 | `std::compression::zstd` | compress, decompress, compress_with_dictionary, decompress_with_dictionary, Params | Caller-owned initialized workspace of 36,864 u64 words for compression and 131,072 bytes for decoding |
@@ -34,7 +36,7 @@ The implemented APIs are:
 | `std::crypto::aes` | cbc_encrypt_padded, cbc_decrypt_padded | AES-256-CBC, checked key and IV lengths, PKCS#7 padding |
 | `std::crypto::pkcs8` | encrypt_der, decrypt_der, encrypt_pem, decrypt_pem | PBES2 with caller-bounded iteration count on input |
 | `std::crypto::aes` | AES128GCM, AES256GCM, Tag | Detached authentication with initialized output and target-enabled AES and GHASH |
-| `std::net::tls` | Certificate::from_message, context_range, der_range, extensions_range, server_key | Checked framing and server path rejection. Successful trust path unverified |
+| `std::net::tls` | Certificate::from_message, context_range, der_range, extensions_range, server_key | Checked framing and server path rejection. Successful trust path unverified. [Session I/O](../docs/stages/113-blocking-sockets.md) tested with private inputs only |
 | `std::net::tls::keys` | Transcript, HKDF, traffic_secret, verify_finished | TLS 1.3 SHA-256 schedule through record keys and Finished |
 | `std::net::tls::record` | encode_plaintext, decode_plaintext, read_record, write_record, RecordCipher | Bounded blocking streams and protected records with sticky failure |
 | `std::crypto::sha256` | Sha256, digest, Digest, hmac, hmac_parts, hkdf_extract, hkdf_expand | Portable and target-enabled streaming, snapshots and bounded output |
@@ -76,9 +78,12 @@ overflow is a fatal checked-arithmetic failure. Clock native execution is tested
 on the development macOS target and in x86_64 and aarch64 Linux containers. Windows file, socket, clock and entropy sources pass check for both supported target spellings. Windows native emission remains unavailable. Timer/sleep use the shared finite repeated-result placement
 proof, with native success and injected clock-failure coverage.
 Primitive `[T]` queries `len(self: read) usize` and `capacity(self: read) usize`
-are available. Derived ranges report only their narrowed capacity; finite push
-and scalar indexing/writes execute natively. General repeated insertion and
-incoming-prefix finalization are still unfinished.
+are available. A derived range reports only its narrowed capacity.
+The [Vector provider](../STORAGE.md) constructs each item in its backing
+region. For example, `points.push(x, y)` invokes the constructor of Point.
+For a scalar, `v.push(n)` copies the value and keeps n available.
+Raw sequence push and items with independent attachments still require
+finite insertion evidence.
 String, the remaining collection APIs and executor bindings are pending.
 
 ## Buffered streams
@@ -118,6 +123,8 @@ python3 stdlib/tests/run.py private_scalar private_der private_pem key_errors no
 python3 stdlib/tests/run.py cert_der cert_pem path_rules http_limits http_body http_errors finished
 python3 stdlib/tests/run.py http http_input http_fixed http_chunk http_outcomes zstd_frame
 python3 stdlib/tests/run.py public_file public_file_errors
+python3 stdlib/tests/run.py tcp udp buffered_tcp socket_errors platform_error tls_tcp session_tcp
+python3 stdlib/tests/socket_cleanup.py
 python3 stdlib/tests/targets.py
 sh stdlib/tests/linux.sh
 ```
@@ -139,7 +146,7 @@ emits C++ for Linux on x86_64 and aarch64. The main runner executes native
 clients on macOS and accepts individual client names. Allow extra time for
 Argon2id. Its eight-block test took over ten minutes on the development host. The split case checks UTF-8 piece boundaries on initialized bytes. It covers
 the private cursor only. The reactor case checks the private readiness queue. The hello case checks handshake framing. Each runs in a fresh temporary
-directory. The sockets client needs local loopback access. The zstd case
+directory. Socket clients need local loopback access. The zstd case
 checks private framing, checksum and table helpers. The fse, huffman and literals cases check Zstandard entropy and literal decoding. The identity and extensions cases exercise private X.509 helpers. See [Stage 107](../docs/stages/107-stdlib-migration.md)
 for test limits and [the ledger](MIGRATION.md) for missing APIs.
 

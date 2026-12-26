@@ -45,8 +45,7 @@ Native evidence names the tested platform or defaults to macOS. The
 [Linux runner](tests/linux.sh) builds and executes clock, entropy, file,
 loopback socket and epoll clients on both x86_64 and aarch64 Linux.
 Windows file, socket, entropy and clock clients pass check. Windows execution,
-general sequence insertion in loops, pop and the
-higher-level TCP/UDP wrappers remain open. See the [reproducers](../docs/reproducers/std-freeze/README.md).
+general sequence insertion in loops and pop remain open. See the [reproducers](../docs/reproducers/std-freeze/README.md).
 Private helper coverage is listed separately from public codec coverage.
 
 [Stage 108](../docs/stages/108-scoped-handles.md) adds the approved
@@ -65,17 +64,17 @@ and response parsing with clean EOF, typed errors and stream restitution.
 [Public file operations](src/io/file.crb) ran on macOS, reached C++ emission
 for both Linux targets and passed both Windows target checks.
 
-The compiler freeze otherwise remains in place. Keep STD-013 open for the mixed
-Boolean result and STD-014 open for returned socket owners. Do not install
-the TCP and UDP candidates until their end-to-end regressions pass. The
-platform socket layer has independent loopback tests.
+[Stage 113](../docs/stages/113-blocking-sockets.md) covers installed blocking
+TCP and UDP wrappers, scoped buffered TCP and typed failures. Their native
+loopback tests pass with the compiler frozen. A private application session
+fixture also passed bidirectional TLS record traffic and shutdown on macOS. STD-013 and the original
+nested placement case in STD-014 remain open.
 
 Remaining dependencies are grouped by what prevents completion.
 
 | Area | Remaining work |
 | --- | --- |
-| Collections, text, iteration | General repeated insertion, pop, generic indexing and same-type text ranges. Type-changing iterator inference and closure contracts remain open. |
-| Socket wrappers | Escaping nested socket owners. See STD-014. |
+| Collections, text, iteration | Repeated raw sequence insertion, items with separate lifetime requirements, pop and same-type text ranges. Type-changing iterator inference and closure contracts remain open. |
 | Async, synchronization, process APIs | Executor wake and blocking offload, channel and mutex lifetime contracts, argument and metric resources. |
 | Cryptography and TLS | Full private-key export, signature and agreement verification, positive trust paths, handshake integration, additional hardware targets and external provider bindings. |
 | Platforms | IOCP completion and cancellation, Windows emission and linking, native execution on Windows. |
@@ -85,10 +84,9 @@ Remaining dependencies are grouped by what prevents completion.
 | Status | Files | Evidence |
 | --- | ---: | --- |
 | Complete | 7 | Previously ported source with native regression coverage |
-| Native | 62 | At least one migrated behavior ran on macOS or Linux, including private helpers |
+| Native | 65 | At least one migrated behavior ran on macOS or Linux, including private helpers |
 | Windows | 5 | Checked on both Windows targets |
-| Partial | 15 | A named part is available, with explicit gaps in the row |
-| Blocked | 2 | TCP and UDP wrappers have reproducible compilation failures |
+| Partial | 14 | A named part is available, with explicit gaps in the row |
 | Pending | 16 | Source still to port |
 
 One reference file may map to multiple installed files or share an implementation
@@ -101,8 +99,16 @@ They do not measure API parity or test coverage as a percentage.
 | --- | --- |
 | Ownership boundaries | Handles cover retained codec storage and the iterator source. Remaining gaps include captured callables (STD-047) and simultaneous dynamic ranges (STD-049). Issuer verification now reads its two ranges sequentially. |
 | Slow native verification | Full P-256 point, signing, verification and agreement vectors. The short tests establish selected operations only. See [Stage 107](../docs/stages/107-stdlib-migration.md#p-256-keys-and-certificate-inputs). |
-| Existing compiler limits | Repeated sequence insertion, pop, generic selection, text selection, socket owner placement, and multi-file policies. Assembly emission and foreign linking still limit the OpenSSL adapter. Hardware rounds use target intrinsics inside explicit native blocks. |
+| Existing compiler limits | Repeated sequence insertion, pop, generic selection, text selection, the original nested owner placement case, and multi-file policies. Assembly emission and foreign linking still limit the OpenSSL adapter. Hardware rounds use target intrinsics inside explicit native blocks. |
 | Runtime or OS contracts | Executor wake and blocking offload, channel and mutex lifetime, process inputs, managed allocation counters and Windows completion and cancellation. The Linux tests cover synchronous loopback and readiness only. |
+
+### Deferred memory metrics
+
+Preserve the reference meaning of `occupied()`. A region with room for
+64 KiB and three initialized bytes contributes three payload bytes. Counting
+the entire cursor advance would include unused capacity. The current native
+stack exposes cursor extent and committed pages. Installing the process-wide
+API waits for initialized payload accounting across stacks and regions.
 
 ## File inventory
 
@@ -132,7 +138,7 @@ Pending files are not installed as invalid or stubbed Corbo modules.
 | --- | --- | --- |
 | `bytes/content_eq.crb` | Complete — `src/bytes/content_eq.crb`, actual-source native regression | ordinary read contracts and checked scalar indexing |
 | `collections/string_value.crb` | Pending | native C++, refs, fixed arrays |
-| `collections/vector_value.crb` | Partial — std::Vector finite push, len, capacity, is_empty and explicit index | native C++, refs |
+| `collections/vector_value.crb` | Partial — std::Vector in-place new and push, scalar and struct loops, len, capacity, is_empty and explicit index | native C++, refs |
 | `collections.crb` | Partial — Vector installed in src/collections.crb | refs, fixed arrays |
 | `compression/gzip/entropy.crb` | Native — bounded Huffman lengths, canonical codes and dynamic selection | refs, fixed arrays, casts |
 | `compression/gzip/gzip.crb` | Native — stored, fixed and dynamic coding, full default workspace, STD-030 timing limit | refs, fixed arrays, casts |
@@ -198,17 +204,17 @@ Pending files are not installed as invalid or stubbed Corbo modules.
 | `net/http/http.crb` | Native — [bounded request and response streams](../docs/stages/112-http-streams.md), raw fields, trailers and restitution tested natively. Public factories preserve Some, clean EOF and typed failures (STD-054, STD-056) | refs, fixed arrays, casts |
 | `net/ipv4/address.crb` | Native — numeric endpoints and SocketAddr::parse | numeric native conversions visible in std |
 | `net/socket.crb` | Complete — src/net/socket.crb | ordinary error payloads, metadata, checked native scalar conversions |
-| `net/tcp/socket.crb` | Blocked — STD-014, candidate outside installed sources | refs |
+| `net/tcp/socket.crb` | Native — blocking loopback, endpoint metadata, typed setup errors and port reuse (STD-058) | refs |
 | `net/tls/codec.crb` | Partial — native hello, certificate framing and server key rejection, positive path pending | refs, fixed arrays, casts |
-| `net/tls/handshake.crb` | Partial — private Finished and CertificateVerify framing, no authenticated session | refs, fixed arrays, casts |
+| `net/tls/handshake.crb` | Partial — directional application keys, session I/O, Finished and CertificateVerify framing tested. Peer authentication and full negotiation pending | refs, fixed arrays, casts |
 | `net/tls/keys/keys.crb` | Native — transcript, HKDF schedule, record keys and Finished verification | refs, fixed arrays, casts |
 | `net/tls/openssl/connection.crb` | Pending | refs, casts |
 | `net/tls/openssl/openssl.crb` | Pending | native asm, refs |
-| `net/tls/record/record.crb` | Partial — native plaintext and protected stream operations, TCP wrapper pending | refs, fixed arrays, casts |
-| `net/tls/transport.crb` | Native — generic streams, cleartext fragmentation and coalesced protected messages. No TCP wrapper | refs, casts |
-| `net/udp/socket.crb` | Blocked — STD-014, candidate outside installed sources | refs |
+| `net/tls/record/record.crb` | Native — plaintext and protected streams, authenticated closure over TCP | refs, fixed arrays, casts |
+| `net/tls/transport.crb` | Native — generic streams, cleartext fragmentation and coalesced protected messages. TCP record I/O verified independently | refs, casts |
+| `net/udp/socket.crb` | Native — blocking loopback, endpoint metadata, typed setup errors and port reuse (STD-058) | refs |
 | `num/min.crb` | Complete — `src/num/min.crb` | ordinary syntax rewrite |
-| `runtime/metrics/metrics.crb` | Pending | native C++, refs |
+| `runtime/metrics/metrics.crb` | Pending — occupied counts live region payload. Deferred until initialized bytes can be measured independently of reserved capacity | native C++, refs |
 | `sync/asyn/channel/channel.crb` | Pending | native C++, refs |
 | `sync/asyn/mutex.crb` | Pending | native C++, refs, casts |
 | `sync/channel/channel.crb` | Pending | native C++, refs |

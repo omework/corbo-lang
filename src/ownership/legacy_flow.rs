@@ -935,6 +935,13 @@ impl<'a> FlowRunner<'a> {
                     "scoped bindings require evolving states".into(),
                 ));
             }
+            FlowInstruction::RuntimeExtent(_)
+            | FlowInstruction::PublishStorage { .. }
+            | FlowInstruction::StorageDestination { .. } => {
+                return Err(ValidationError::ImplementationGap(
+                    "provider construction needs evolving state".into(),
+                ));
+            }
             FlowInstruction::SequenceQuery {
                 source,
                 output,

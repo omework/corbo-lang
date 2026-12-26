@@ -66,20 +66,35 @@ impl EvolvingResourceView<'_> {
         let when = self.points[right.ordinal()].source.when;
         for key in self.insertions.keys() {
             for (under, component) in self.insertions.at(&proof, key, right, when).map_err(gap)? {
-                let same = self
-                    .insertions
-                    .at(&proof, key, left, when)
-                    .map_err(gap)?
-                    .into_iter()
-                    .filter(|(_, c)| *c == component)
-                    .map(|(g, _)| g)
-                    .collect::<Vec<_>>();
-                for (a, old) in self.storage.at(&proof, &key.0, left, when).map_err(gap)? {
-                    for (b, new) in self.storage.at(&proof, &key.0, right, when).map_err(gap)? {
-                        if old == new
-                            && !proof
-                                .all_imply_any(&[when, under, a, b], &same)
+                // A temporary receiver may have been restituted and acquired
+                // again between visits. Compare the same insertion on the
+                // same storage, including a different active owner.
+                for (b, new) in self.storage.at(&proof, &key.0, right, when).map_err(gap)? {
+                    let mut same = vec![];
+                    let mut live = vec![];
+                    for position in self.storage_positions.get(new).into_iter().flatten() {
+                        for (a, old) in
+                            self.storage.at(&proof, position, left, when).map_err(gap)?
+                        {
+                            if old != new {
+                                continue;
+                            }
+                            live.push(a);
+                            for (g, c) in self
+                                .insertions
+                                .at(&proof, &(position.clone(), key.1), left, when)
                                 .map_err(gap)?
+                            {
+                                if c == component {
+                                    same.push(vec![a, g]);
+                                }
+                            }
+                        }
+                    }
+                    for a in live {
+                        if !proof
+                            .all_imply_any_terms(&[when, under, a, b], &same)
+                            .map_err(gap)?
                         {
                             return Ok(true);
                         }

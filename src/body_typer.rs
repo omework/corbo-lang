@@ -227,6 +227,7 @@ impl BodyTyper {
         for call in program
             .call_types()
             .resolved()
+            .chain(program.call_types().provider_calls())
             .chain(program.member_types().dereferences.values().flatten())
         {
             enqueue(program, program.types(), call, &mut queue, 0);
@@ -344,6 +345,7 @@ impl BodyTyper {
             }
             for call in calls
                 .resolved()
+                .chain(calls.provider_calls())
                 .chain(members.dereferences.values().flatten())
             {
                 enqueue(program, &types, call, &mut queue, depth + 1);

@@ -45,7 +45,8 @@ T satisfying the relevant method constraint.
 
 The async module requires the corresponding `async fn` signatures.
 Constructors stay synchronous. `from_tcp` uses the ordinary constraint.
-The TCP wrapper migration remains separate.
+The [TCP loopback client](../../stdlib/tests/buffered_tcp.crb) exercises
+both adapters and resumes direct stream I/O after restitution.
 
 ## Byte window
 

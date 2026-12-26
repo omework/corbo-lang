@@ -730,7 +730,7 @@ impl Builder {
                 });
             }
             cursor.expect("DOT")?;
-            let field = self.identifier(cursor.expect("NAME")?)?;
+            let field = self.identifier(cursor.next()?)?;
             let (type_arguments, last) =
                 if let Some(arguments) = cursor.take("method_type_arguments") {
                     (self.type_arguments(arguments)?, arguments.span())
