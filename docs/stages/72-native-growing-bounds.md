@@ -17,7 +17,7 @@ typedef struct {
 ```
 
 An all-zero growth_limit is absent. Each present binding carries the actual
-storage context and existing stack/slot/view identity. Current stays in the
+storage context, stack and slot identity, and direct byte bounds. Current stays in the
 ordinary component binding table; only the limit is additional metadata, keyed
 by the same live holder slot and absolute component offset. No second mutable
 copy of current bounds exists. This POD is native metadata, not language payload.
@@ -65,8 +65,9 @@ retain their actual context. They do not pin storage, extend lifetimes or replac
 generated release/restitution plans. Source storage must outlive validated use.
 
 Ordinary component/constant replacement, clear and holder release remove growth
-metadata. Numerical address reuse cannot revive it: slot/view tokens remain
-distinct and source liveness is checked.
+metadata. Runtime ABI 5 also revokes the growth grant on backing release.
+A replacement at the same offset gets a distinct slot serial. The old
+descriptor cannot use the new reservation to extend its prefix.
 
 ## Backend bridge
 
@@ -78,19 +79,19 @@ forbidden-tail charging remain saved planner facts.
 
 In [compiler-support.hpp](../../stdlib/native/compiler-support.hpp),
 initialize_bytes installs the empty view and full original limit. The current
-pointer word still describes initialized bounds. bind_backing for selections
+pointer word identifies the stable base. The binding holds initialized bounds. bind_backing for selections
 installs only the narrowed view, preserving the existing two-word ABI.
 
 commit_backing is ABI publication after construction: it checks item-count/stride
 arithmetic, checks that old count matches current bytes and new count matches the
-prepared extension, invokes native commit, then updates exported current and
-count. It performs no retain, item construction, payload copy, relocation or
+prepared extension, invokes native commit to update the binding, then
+publishes the new count. The base word is unchanged. Extending the prefix
+does not export a link for every intermediate length. It performs no retain, item construction, payload copy, relocation or
 cleanup. It remains separate from item construction and its saved append effects.
 
 ## Commitment, guards and ABI
 
-Binding, inspection, prepare and commit allocate only native view/metadata
-records. They do not advance the datastack cursor, commit payload pages, access
+Bindings use sparse metadata. Deriving views needs no registration. They do not advance the datastack cursor, commit payload pages, access
 unused capacity or reclaim anything. Only actual checked payload access commits
 the sparse pages touched. Publishing a large prefix does not commit untouched
 pages. Usable growth limits exclude forbidden tails, including subpage tails.

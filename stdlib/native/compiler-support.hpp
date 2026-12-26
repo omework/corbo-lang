@@ -11,6 +11,7 @@
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error Corbo scalar backend currently supports little-endian targets
 #endif
+static_assert(CORBO_RUNTIME_ABI_VERSION == 5, "incompatible datastack ABI");
 namespace corbo_generated {
 using I = __int128;
 using W = unsigned __int128;
@@ -209,8 +210,9 @@ inline void commit_backing(CorboStack* s,Ref descriptor,CorboBinding prepared,
   if(previous>UINT64_MAX/stride || previous*stride!=current.size ||
       cell.size>UINT64_MAX-current.size || count*stride!=current.size+cell.size)
     fail("sequence initialized bounds mismatch");
-  position=corbo_position_commit(home,descriptor.address,0,prepared);
-  store(s,view(s,descriptor,0,8,8),K{64,0},corbo_address_export(position.current.stack,position.current.address));
+  // Extending a prefix never changes the backing pointer. Publish the new
+  // bounds in its binding without exporting a separate link for every length.
+  corbo_position_commit(home,descriptor.address,0,prepared);
   store(s,view(s,descriptor,8,8,8),K{64,0},count);
 }
 // A saved runtime binding becomes an ordinary checked Ref without touching its payload.

@@ -459,7 +459,7 @@ extern "C" uint32_t corbo_task_take(CorboTask h, CorboTaskResult *result) noexce
         if (t->options.release_frame && result->address.stack == t->frame.stack &&
             result->address.slot == t->frame.slot)
           corbo::fail("taken result cannot reside in a released frame");
-      } else if (result->address.stack || result->address.slot || result->address.view) {
+      } else if (!corbo::empty_address(result->address)) {
         corbo::fail("invalid unit result binding");
       }
     } catch (...) {

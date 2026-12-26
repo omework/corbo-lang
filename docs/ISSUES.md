@@ -3803,14 +3803,31 @@ was initializing the 128 KiB decoder workspace. The second was in the
 encoder's history initialization. These are sample counts, not a phase
 timing breakdown.
 
-[Release](../stdlib/native/runtime/src/memory.cpp#L365) traverses the
-entire stack's view table to remove one slot's views. Releasing small
-temporaries repeatedly while keeping many unrelated element views live
-can dominate runtime. The frozen implementation remains unchanged. A
-possible follow-up is to index view IDs by reservation and invalidate
-only those IDs on release. Keep all existing stale-address, whole-slot,
-pin, bounds and cursor checks. Rerun the same client with both complete
-workspaces to measure any change. See [Stage 110](stages/110-stdlib-streams-and-keys.md).
+The old release path scanned the entire view table for each temporary.
+[Runtime ABI 5](stages/52-native-runtime.md) stores direct bounds in the
+native address and the enclosing scope boundary in the caller's mark.
+Ordinary reservations and views need no registration. A top release
+rewinds directly. Exact full-size result bindings can release the reservation,
+while a narrowed result cannot. Sequence growth updates its current binding
+and count without registering every intermediate prefix.
+
+A separate native measurement timed 1,000 releases of eight-byte temporaries
+while retaining a 128 KiB root. Each run first derived the indicated number
+of unrelated one-byte views. Times are milliseconds, median of five runs
+on macOS arm64 with Clang C++17 at `-O3`. Reservation time is excluded.
+
+| Derived views | Before | ABI 5 |
+| ---: | ---: | ---: |
+| 0 | 0.0801 | 0.0210 |
+| 1,024 | 1.3929 | 0.0208 |
+| 16,384 | 22.1890 | 0.0210 |
+| 65,536 | 79.3161 | 0.0212 |
+| 131,072 | 179.7724 | 0.0209 |
+
+[The regression test](../tests/support/access_runtime.cpp) disables heap
+allocation during nested marks and 131,072 derivations interleaved with
+temporary reservations and releases. It verifies cursor and page accounting.
+See [Stage 110](stages/110-stdlib-streams-and-keys.md) for the full rerun.
 
 ## STD-049 — Dynamic disjoint ranges for issuer verification
 

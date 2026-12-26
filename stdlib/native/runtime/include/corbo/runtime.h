@@ -13,17 +13,21 @@ extern "C" {
 #else
 #define CORBO_RETURNS_NONNULL
 #endif
-#define CORBO_RUNTIME_ABI_VERSION 4u
+#define CORBO_RUNTIME_ABI_VERSION 5u
 
 typedef struct CorboStack CorboStack;
 typedef struct CorboRuntime CorboRuntime;
-/* Runtime capabilities, not language object layouts. Bounds stay in immutable
- * records. */
+/* Native transport only. start/end are stack-relative, end exclusive.
+ * slot distinguishes incarnations without indexing a reservation table.
+ * rewind includes alignment padding. Only a root has a nonzero charged top.
+ * A checked caller supplies live addresses. Unchecked code must never forge
+ * bounds or reuse an address after the underlying storage has been released. */
 typedef struct {
-  uint64_t stack, slot, view;
+  uint64_t stack, slot, start, end, alignment, rewind, top;
 } CorboAddress;
+/* Save the enclosing boundary in the caller, including for nested empty scopes. */
 typedef struct {
-  uint64_t stack, id;
+  uint64_t stack, id, parent_id, parent_floor;
 } CorboMark;
 typedef struct {
   uint64_t offset, size, alignment;
@@ -89,7 +93,7 @@ typedef struct {
   uint32_t definitive;
 } CorboOperand;
 /* A taken result transfers a bounded binding, never a payload copy. A unit
-   result is {NULL,{0,0,0}}. The generated plan retains/reclaims its reservations;
+   result is {NULL,{0}}. The generated plan retains/reclaims its reservations;
    this record confers no ownership, cleanup or release policy of its own. */
 typedef CorboOperand CorboTaskResult;
 /* Static layout supplied by generated code. Zero identifies an explicit

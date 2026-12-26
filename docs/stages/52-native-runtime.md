@@ -37,31 +37,58 @@ source-backed integration and verification; source append emission is separate.
 ## Memory primitives and bounds
 
 [Memory implementation](../../stdlib/native/runtime/src/memory.cpp) uses an opaque CorboStack.
-Stack, slot, view and mark identities are globally unique in the process.
-CorboAddress contains stack/slot/view IDs; size, offset and alignment live in
-immutable runtime view records. Derivation checks the entire requested span
-against its parent view and cannot widen it. Access additionally checks liveness,
-checked arithmetic and actual absolute-address alignment. Stale/foreign IDs,
-invalid alignment, capacity and bounds failures terminate with a runtime diagnostic.
+Runtime ABI 5 carries bounds in the native `CorboAddress`. A stack has a
+stable base and a byte cursor. For datastack storage the address contains
+
+| Field | Role |
+| --- | --- |
+| stack, slot | Stack identity and a stack-local serial distinguishing successive uses of the same bytes |
+| start, end, alignment | Usable stack-relative byte interval [start, end) and alignment |
+| rewind | Cursor before aligning the reservation |
+| top | Charged end including the tail. Zero for narrowed views |
+
+The pair (stack, slot) identifies a root without indexing a reservation
+table. Derivation checks the requested span against its parent and computes
+the offsets directly. An exact whole-result binding retains release authority.
+A narrowed view cannot recover it. Static data uses its program-lifetime base
+in the slot word and has no rewind or release authority. These records travel
+only in the native calling convention. Rebuild generated C++ and the runtime
+together. Corbo layouts and type sizes are unchanged.
+
+Access checks stack identity, the active cursor, pending dead intervals,
+bounds, arithmetic and absolute alignment. The validated plan determines
+lifetime. No registry authenticates a stale native address once its bytes
+have been reused. Unchecked code must use live, unchanged capabilities.
+Explicit exported words require an exact matching import and are revoked
+on release. Task pins and growth authority are sparse records keyed by the
+actual source slot so numerical reuse cannot restore an old growth grant.
 
 `corbo_stack_reserve(size, alignment, tail)` implements the reference model's
 `reserve_guarded`: claim aligned usable bytes followed by a forbidden tail, with
 at least one identity byte charged for zero-size storage. Backend calls translating
 `reserve_record` must include its saved/checked end padding in the tail charge,
 as the reference executor does. Every region/backing reservation uses this same
-kernel. No separate region allocator, region-name recognition or hole index exists.
+kernel. Region allocation follows the same cursor rules as ordinary values.
 
-Reservation and address inspection/derivation commit no payload. Only
-`corbo_address_access` makes pages accessible, after validating the full byte span.
+Reservation and address inspection/derivation commit no payload. Checked reads and writes
+make only the touched payload pages accessible after validating the full span.
 Commitment does not construct a value or authorize reading uninitialized storage.
 Caller/generated code retains those responsibilities.
 
 `corbo_address_pin/unpin` are storage leases, not a second language ownership
 model. Pins prevent releasing a frame while a task can access it. Release requires
 the entire reservation, no pins, and caller-completed finalization. It trims only
-the dead top suffix, respecting the nearest active mark. An ordinary interior hole
-is never indexed or reused. Marks reset in LIFO order and reject crossing live
-storage. Closing a stack with live reservations rejects.
+the dead top suffix, respecting the nearest active mark. A top release
+restores the saved rewind offset directly. Out-of-order release records only
+the dead interval, coalescing adjacent intervals until the cursor reaches
+their end. Those bytes never serve an allocation while interior. No ordinary
+reservation, derivation or LIFO release adds a record to this structure.
+
+The caller saves the parent mark ID and floor in `CorboMark`. The stack holds
+only the current pair. Reset requires the matching mark and cursor at its
+floor, restores the enclosing pair and trims any newly exposed dead suffix.
+Closing with a nonzero live count fails. Reclaim decommits whole dead suffix
+pages starting above the cursor. No operation walks all live values or views.
 
 ## OS backing and forbidden tails
 
@@ -270,7 +297,7 @@ the native result record does not infer a storage or ownership policy.
 ## Shared component operand transport
 
 Component cells and task outputs share `CorboOperand` native metadata.
-`CorboTaskResult` remains an alias with the unchanged ABI 2 layout. A bounded
+`CorboTaskResult` remains an alias for the current native operand record. A bounded
 operand preserves its stack/capability; an immediate constant preserves bits
 without a source ownership address or payload reservation. Operand registration
 and lookup perform bounded checks without page commitment. Clear/release erases

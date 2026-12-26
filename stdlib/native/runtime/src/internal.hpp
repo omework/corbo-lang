@@ -25,6 +25,9 @@ namespace corbo {
   std::fflush(stderr);
   std::abort();
 }
+inline bool empty_address(CorboAddress a) {
+  return !(a.stack || a.slot || a.start || a.end || a.alignment || a.rewind || a.top);
+}
 inline uint64_t add(uint64_t a, uint64_t b) {
   if (b > UINT64_MAX - a)
     fail("integer overflow");

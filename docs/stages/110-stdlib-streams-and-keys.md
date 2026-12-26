@@ -120,7 +120,24 @@ The [Gzip](../../stdlib/tests/gzip_stream.crb) and
 an initially empty output window, a split header, a partial
 drain, truncated input, sticky failure and reset. Gzip also checks a
 bad checksum and successful reuse. The [limits client](../../stdlib/tests/stream_limits.crb)
-checks exhausted frame budgets and empty final input. The full Zstandard
-run takes minutes on macOS arm64. Its timeout applies to the native
-executable separately from compilation. No reduced workspace substitutes
-for that run.
+checks exhausted frame budgets and empty final input.
+
+### Zstandard execution after the datastack change
+
+On macOS arm64, the unchanged `zstd_stream.crb` ran with all 131,072
+decoder bytes and 36,864 encoder words. The previous execution estimate
+was about 600 seconds. See [STD-048](../ISSUES.md#std-048--member-probing-backpressure-and-workspace-cost)
+for the old samples and separate release measurements.
+
+| Measurement | Runtime ABI 5 |
+| --- | ---: |
+| Client build including native link | 34.461 s |
+| First launch | 302.33 ms |
+| Second launch | 92.72 ms |
+| Third launch | 92.51 ms |
+
+All three processes returned 42. The measurement used the release compiler,
+the driver's default build options and the same stdlib directory as the test
+runner. A monotonic timer measured the build separately, then each launch
+through process exit, reusing the linked executable. The historical time
+is approximate. Other workloads and targets need their own measurements.

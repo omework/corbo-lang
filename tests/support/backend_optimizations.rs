@@ -235,9 +235,9 @@ fn virtual_pointers_preserve_bounds_derivation_commitment_and_exception_boundary
         ("static-bounds", "out of bounds"),
         ("bounds", "out of bounds"),
         ("tail", "out of bounds"),
-        ("stale", "unknown address view"),
+        ("stale", "outside active datastack"),
         ("link-bounds", "unknown bounded component link"),
-        ("link-stale", "unknown address view"),
+        ("link-stale", "unknown bounded component link"),
         ("position-count", "sequence initialized bounds mismatch"),
         ("position-derived", "no growth authority"),
     ] {

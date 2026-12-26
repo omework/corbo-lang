@@ -1,27 +1,23 @@
 #include "internal.hpp"
 #include <tuple>
-struct Slot {
-  uint64_t start, end, usable, rewind, pins;
-  bool live;
-  const uint8_t* external = nullptr;
-};
-struct View {
-  uint64_t slot, start, size, alignment;
-};
 struct CorboStack {
   std::mutex lock;
   uint8_t *base;
-  uint64_t id, capacity, mapped, page, cursor = 0, committed = 0;
-  std::unordered_map<uint64_t, Slot> slots;
-  std::unordered_map<uint64_t, View> views;
-  std::vector<uint64_t> order;
+  const uint64_t id = corbo::identity();
+  uint64_t capacity, mapped, page, cursor = 0, committed = 0;
+  uint64_t serial = 0, live = 0, mark = 0, floor = 0;
+  // Only dead intervals waiting for a later release. No interior reuse.
+  std::map<uint64_t, uint64_t> deferred;
+  // Only explicit task pins and original sequence growth authority survive
+  // across runtime operations. Ordinary roots and views have no entry.
+  struct Lease { uint64_t pins = 0; bool growing = false; };
+  std::map<uint64_t, Lease> leases;
   // Reservation, absolute byte position and concrete target. Ordinary
   // definitive inline values never allocate a record here.
   std::map<std::tuple<uint64_t,uint64_t,uint64_t>,CorboOperand> bindings;
   // Current bounds use the ordinary binding table; only original growth
   // authority is additional metadata, never another mutable copy of current.
   std::map<std::pair<uint64_t,uint64_t>,CorboBinding> growth_limits;
-  std::vector<std::pair<uint64_t, uint64_t>> marks;
   /* Sparse, coalesced accessible page ranges. Never a bitmap of virtual
    * capacity. */
   std::map<uint64_t, uint64_t> pages;
@@ -30,32 +26,38 @@ struct CorboStack {
 namespace {
 using namespace corbo;
 CorboStack* static_storage() {
-  static CorboStack* storage=[] {auto* s=new CorboStack{};s->id=identity();return s;}();
-  return storage;
+  static CorboStack literals{};
+  return &literals;
 }
 CorboStack* storage(CorboStack* s,CorboAddress a) {
-  auto* literals=static_storage();return a.stack==literals->id?literals:s;
+  if (s && a.stack == s->id) return s;
+  auto* literals = static_storage();
+  if (a.stack != literals->id) fail("foreign datastack address");
+  return literals;
 }
 const uint8_t* base(CorboStack* s,CorboAddress a) {
-  auto &slot=s->slots.at(a.slot);return slot.external?slot.external:s->base;
+  return s == static_storage() ? reinterpret_cast<const uint8_t*>(a.slot) : s->base;
 }
-View &view(CorboStack *s, CorboAddress a) {
-  if (!s || a.stack != s->id)
+void validate(CorboStack *s, CorboAddress a) {
+  if (!s || a.stack != s->id || !a.slot)
     fail("foreign datastack address");
-  auto v = s->views.find(a.view);
-  if (v == s->views.end() || v->second.slot != a.slot)
-    fail("unknown address view");
-  auto slot = s->slots.find(a.slot);
-  if (slot == s->slots.end() || !slot->second.live)
-    fail("dead allocation");
-  return v->second;
+  if (a.start > a.end || !power2(a.alignment))
+    fail("invalid bounded address");
+  if (s == static_storage()) return;
+  if (a.rewind > a.start || a.rewind >= s->cursor || a.end > s->cursor)
+    fail("address outside active datastack");
+  if (!s->deferred.empty()) {
+    auto next = s->deferred.upper_bound(a.rewind);
+    if (next != s->deferred.begin() && std::prev(next)->second > a.rewind)
+      fail("released storage");
+  }
 }
 uint64_t check(CorboStack *s, CorboAddress a, uint64_t offset, uint64_t size,
                uint64_t alignment) {
-  auto &v = view(s, a);
-  if (add(offset, size) > v.size)
+  validate(s, a);
+  if (add(offset, size) > a.end - a.start)
     fail("address out of bounds");
-  auto at = add(v.start, offset);
+  auto at = a.start + offset;
   if (!power2(alignment) || (uintptr_t(base(s,a)) + at) % alignment)
     fail("misaligned address");
   return at;
@@ -70,6 +72,8 @@ void committed(CorboStack *s, uint64_t start, uint64_t end) {
     if (previous->second >= lo)
       it = previous;
   }
+  if (it != s->pages.end() && it->first <= lo && hi <= it->second)
+    return;
   std::vector<std::pair<uint64_t, uint64_t>> gaps;
   for (auto scan = it; scan != s->pages.end() && scan->first <= hi; ++scan) {
     if (scan->first > at)
@@ -128,7 +132,6 @@ extern "C" uint32_t corbo_runtime_abi_version() noexcept try {
 }
 extern "C" CorboStack *corbo_stack_open(uint64_t capacity) noexcept try {
   auto s = new CorboStack{};
-  s->id = corbo::identity();
   s->page = corbo::page_size();
   s->capacity = capacity ? capacity : corbo::default_capacity();
   s->mapped = corbo::add(corbo::aligned(s->capacity, s->page),
@@ -143,9 +146,8 @@ extern "C" void corbo_stack_close(CorboStack *s) noexcept try {
     return;
   {
     std::lock_guard<std::mutex> guard(s->lock);
-    for (auto &slot : s->slots)
-      if (slot.second.live)
-        corbo::fail("closing live datastack");
+    if (s->live)
+      corbo::fail("closing live datastack");
     corbo::unmap(s->base, s->mapped);
   }
   delete s;
@@ -166,12 +168,11 @@ extern "C" CorboAddress corbo_stack_reserve(CorboStack *s, uint64_t size,
     corbo::fail("datastack capacity exceeded");
   if (tail)
     decommitted(s, usable, end);
-  auto slot = corbo::identity(), v = corbo::identity();
-  s->slots.emplace(slot, Slot{start, end, usable, s->cursor, 0, true});
-  s->views.emplace(v, View{slot, start, size, alignment});
-  s->order.push_back(slot);
+  const auto rewind = s->cursor;
+  s->serial = corbo::add(s->serial, 1);
+  ++s->live;
   s->cursor = end;
-  return {s->id, slot, v};
+  return {s->id, s->serial, start, usable, alignment, rewind, end};
 } catch (...) {
   corbo::fail("native runtime exception");
 }
@@ -180,9 +181,11 @@ extern "C" CorboAddress corbo_address_derive(CorboStack *s, CorboAddress a,
                                              uint64_t alignment) noexcept try {
   s=storage(s,a);
   std::lock_guard<std::mutex> guard(s->lock);
-  auto at = check(s, a, offset, size, alignment), v = corbo::identity();
-  s->views.emplace(v, View{a.slot, at, size, alignment});
-  return {s->id, a.slot, v};
+  const auto at = check(s, a, offset, size, alignment);
+  // A result binding can be re-derived at its exact original extent. Once
+  // narrowed, no descendant can recover whole-reservation release authority.
+  const auto top = offset == 0 && size == a.end - a.start ? a.top : 0;
+  return {a.stack, a.slot, at, at + size, alignment, a.rewind, top};
 } catch (...) {
   corbo::fail("native runtime exception");
 }
@@ -190,8 +193,8 @@ extern "C" CorboAddressInfo corbo_address_info(CorboStack *s,
                                                CorboAddress a) noexcept try {
   s=storage(s,a);
   std::lock_guard<std::mutex> guard(s->lock);
-  auto &v = view(s, a);
-  return {v.start, v.size, v.alignment};
+  validate(s, a);
+  return {a.start, a.end - a.start, a.alignment};
 } catch (...) {
   corbo::fail("native runtime exception");
 }
@@ -210,7 +213,7 @@ extern "C" void *corbo_address_access(CorboStack *s, CorboAddress a,
   s=storage(s,a);
   std::lock_guard<std::mutex> guard(s->lock);
   auto at = check(s, a, offset, size, alignment);
-  if(s->slots.at(a.slot).external)corbo::fail("write access to immutable static storage");
+  if(s==static_storage())corbo::fail("write access to immutable static storage");
   committed(s, at, corbo::add(at, size));
   return s->base + at;
 } catch (...) {
@@ -230,9 +233,9 @@ extern "C" uint64_t corbo_address_export(CorboStack *s, CorboAddress a) noexcept
     try {
   s=storage(s,a);
   std::lock_guard<std::mutex> guard(s->lock);
-  auto v = view(s, a);
-  auto word = uint64_t(uintptr_t(base(s,a) + v.start));
-  s->links[{word, v.size, v.alignment}] = a;
+  validate(s, a);
+  auto word = uint64_t(uintptr_t(base(s,a) + a.start));
+  s->links[{word, a.end - a.start, a.alignment}] = a;
   return word;
 } catch (...) {
   corbo::fail("native runtime exception");
@@ -260,15 +263,14 @@ extern "C" CorboAddress corbo_address_static(const void* data,uint64_t size,uint
   auto* s=static_storage();std::lock_guard<std::mutex> guard(s->lock);
   auto key=std::make_tuple(uint64_t(uintptr_t(data)),size,alignment);
   auto previous=s->links.find(key);if(previous!=s->links.end())return previous->second;
-  auto slot=identity(),v=identity();
-  s->slots.emplace(slot,Slot{0,size,size,0,0,true,static_cast<const uint8_t*>(data)});
-  s->views.emplace(v,View{slot,0,size,alignment});
-  CorboAddress address{s->id,slot,v};s->links.emplace(key,address);return address;
+  CorboAddress address{s->id,uint64_t(uintptr_t(data)),0,size,alignment,0,0};
+  s->links.emplace(key,address);
+  return address;
 } catch (...) {corbo::fail("native runtime exception");}
 extern "C" const void* corbo_address_read(CorboStack* s,CorboAddress a,uint64_t offset,uint64_t size,uint64_t alignment) noexcept try {
   s=storage(s,a);std::lock_guard<std::mutex> guard(s->lock);
   auto at=check(s,a,offset,size,alignment);
-  if(!s->slots.at(a.slot).external)committed(s,at,corbo::add(at,size));
+  if(s!=static_storage())committed(s,at,corbo::add(at,size));
   return base(s,a)+at;
 } catch (...) {corbo::fail("native runtime exception");}
 
@@ -278,23 +280,23 @@ static uint64_t cell_position(CorboStack* s,CorboAddress a,CorboCell cell) {
 
 extern "C" void corbo_cell_set(CorboStack* s,CorboAddress a,CorboCell cell,CorboOperand source) noexcept try {
   if(source.is_constant) {
-    if(source.stack || source.address.stack || source.address.slot || source.address.view || source.definitive)
+    if(source.stack || !corbo::empty_address(source.address) || source.definitive)
       corbo::fail("invalid constant operand");
   } else if(source.stack || source.address.stack) {
     source.stack=storage(source.stack,source.address);
     corbo_address_check(source.stack,source.address,0,cell.size,cell.align);
-  } else if(!cell.key || source.address.slot || source.address.view) {
+  } else if(!cell.key || !corbo::empty_address(source.address)) {
     corbo::fail("invalid component binding");
   }
   s=storage(s,a);
   std::lock_guard<std::mutex> guard(s->lock);
   const auto at=cell_position(s,a,cell);
-  if(s->slots.at(a.slot).external)corbo::fail("static binding mutation");
+  if(s==static_storage())corbo::fail("static binding mutation");
   // Only an exact view of this live slot can be reconstructed from its
   // parent. A matching numerical pointer alone cannot establish that.
   if(cell.key && source.stack==s && source.address.slot==a.slot) {
-    const auto& original=view(s,source.address);
-    if(original.start==at && original.size==cell.size) {
+    const auto& original=source.address;
+    if(original.start==at && original.end-at==cell.size) {
       source.stack=nullptr;
       source.address={};
     }
@@ -334,7 +336,7 @@ extern "C" CorboBinding corbo_component_binding(CorboStack* s,CorboAddress a,uin
 }
 extern "C" void corbo_component_clear(CorboStack* s,CorboAddress a,uint64_t link) noexcept try {
   s=storage(s,a);std::lock_guard<std::mutex> guard(s->lock);auto at=check(s,a,link,8,8);
-  if(s->slots.at(a.slot).external)corbo::fail("static component mutation");
+  if(s==static_storage())corbo::fail("static component mutation");
   s->bindings.erase({a.slot,at,0});s->growth_limits.erase({a.slot,at});
 } catch (...) {corbo::fail("native runtime exception");}
 namespace corbo {
@@ -345,8 +347,8 @@ void *pointer(CorboStack *s, CorboAddress a) {
 extern "C" void corbo_address_pin(CorboStack *s, CorboAddress a) noexcept try {
   s=storage(s,a);
   std::lock_guard<std::mutex> guard(s->lock);
-  view(s, a);
-  auto &pins = s->slots.at(a.slot).pins;
+  validate(s, a);
+  auto &pins = s->leases[a.slot].pins;
   pins = corbo::add(pins, 1);
 } catch (...) {
   corbo::fail("native runtime exception");
@@ -355,111 +357,121 @@ extern "C" void corbo_address_unpin(CorboStack *s, CorboAddress a) noexcept
     try {
   s=storage(s,a);
   std::lock_guard<std::mutex> guard(s->lock);
-  view(s, a);
-  auto &pins = s->slots.at(a.slot).pins;
-  if (!pins)
+  validate(s, a);
+  auto lease = s->leases.find(a.slot);
+  if (lease == s->leases.end() || !lease->second.pins)
     corbo::fail("unbalanced address unpin");
-  --pins;
+  if (!--lease->second.pins && !lease->second.growing)
+    s->leases.erase(lease);
 } catch (...) {
   corbo::fail("native runtime exception");
 }
-extern "C" void corbo_stack_release(CorboStack *s, CorboAddress a) noexcept
-    try {
+namespace {
+// A mark can split a dead suffix. Leave the protected part until reset.
+void trim(CorboStack *s) {
+  if (s->deferred.empty() || s->cursor == s->floor) return;
+  auto last = std::prev(s->deferred.end());
+  if (last->second != s->cursor) return;
+  s->cursor = std::max(last->first, s->floor);
+  if (last->first == s->cursor) s->deferred.erase(last);
+  else last->second = s->cursor;
+}
+
+void retire(CorboStack *s, uint64_t begin, uint64_t end) {
+  if (end == s->cursor && begin >= s->floor) {
+    s->cursor = begin;
+    trim(s);
+    return;
+  }
+  // Coalesce both neighbours so a suffix collapse always takes one step.
+  auto next = s->deferred.lower_bound(begin);
+  if (next != s->deferred.end() && next->first == end) {
+    end = next->second;
+    next = s->deferred.erase(next);
+  }
+  if (next != s->deferred.begin() && std::prev(next)->second == begin)
+    std::prev(next)->second = end;
+  else
+    s->deferred.emplace_hint(next, begin, end);
+}
+}
+
+extern "C" void corbo_stack_release(CorboStack *s, CorboAddress a) noexcept try {
   std::lock_guard<std::mutex> guard(s->lock);
-  auto &v = view(s, a);
-  auto &slot = s->slots.at(a.slot);
-  if(slot.external)corbo::fail("release of immutable static storage");
-  if (v.start != slot.start || v.size != slot.usable - slot.start)
+  validate(s, a);
+  if (!a.top || a.top > s->cursor || a.end > a.top || !s->live)
     corbo::fail("release requires whole reservation");
-  if (slot.pins)
-    corbo::fail("release of pinned storage");
-  slot.live = false;
-  auto binding=s->bindings.lower_bound({a.slot,0,0});
-  while(binding!=s->bindings.end() && std::get<0>(binding->first)==a.slot)binding=s->bindings.erase(binding);
-  auto growth=s->growth_limits.lower_bound({a.slot,0});
-  while(growth!=s->growth_limits.end() && growth->first.first==a.slot)growth=s->growth_limits.erase(growth);
-  while (!s->order.empty() && !s->slots.at(s->order.back()).live) {
-    auto id = s->order.back();
-    auto rewind = s->slots.at(id).rewind;
-    if (!s->marks.empty() && rewind < s->marks.back().second)
-      break;
-    s->cursor = rewind;
-    s->order.pop_back();
-    s->slots.erase(id);
+  auto lease = s->leases.find(a.slot);
+  if (lease != s->leases.end()) {
+    if (lease->second.pins) corbo::fail("release of pinned storage");
+    s->leases.erase(lease);
   }
-  for (auto it = s->views.begin(); it != s->views.end();) {
-    if (it->second.slot == a.slot)
-      it = s->views.erase(it);
-    else
-      ++it;
+  auto binding = s->bindings.lower_bound({a.slot,0,0});
+  while (binding != s->bindings.end() && std::get<0>(binding->first) == a.slot)
+    binding = s->bindings.erase(binding);
+  auto growth = s->growth_limits.lower_bound({a.slot,0});
+  while (growth != s->growth_limits.end() && growth->first.first == a.slot)
+    growth = s->growth_limits.erase(growth);
+  // Only explicit one-word exports need revocation. An empty view at end
+  // may share its numerical address with the next root.
+  if (!s->links.empty()) {
+    auto link = s->links.lower_bound({uintptr_t(s->base) + a.start, 0, 0});
+    while (link != s->links.end() && std::get<0>(link->first) <= uintptr_t(s->base) + a.end) {
+      if (link->second.slot == a.slot) link = s->links.erase(link);
+      else ++link;
+    }
   }
+  --s->live;
+  retire(s, a.rewind, a.top);
 } catch (...) {
   corbo::fail("native runtime exception");
 }
 extern "C" CorboMark corbo_stack_mark(CorboStack *s) noexcept try {
   std::lock_guard<std::mutex> guard(s->lock);
-  auto id = corbo::identity();
-  s->marks.push_back({id, s->cursor});
-  return {s->id, id};
+  CorboMark mark{s->id, corbo::identity(), s->mark, s->floor};
+  s->mark = mark.id;
+  s->floor = s->cursor;
+  return mark;
 } catch (...) {
   corbo::fail("native runtime exception");
 }
 extern "C" void corbo_stack_reset(CorboStack *s, CorboMark mark) noexcept try {
   std::lock_guard<std::mutex> guard(s->lock);
-  if (mark.stack != s->id || s->marks.empty() ||
-      s->marks.back().first != mark.id)
+  if (mark.stack != s->id || !mark.id || s->mark != mark.id || mark.parent_floor > s->floor)
     corbo::fail("foreign or out-of-order mark");
-  auto at = s->marks.back().second;
-  if (at > s->cursor)
-    corbo::fail("forward cursor reset");
-  for (auto &entry : s->slots)
-    if (entry.second.live && entry.second.end > at)
-      corbo::fail("reset across live storage");
-  s->order.erase(std::remove_if(s->order.begin(), s->order.end(),
-                                [&](uint64_t id) {
-                                  if (s->slots.at(id).start >= at) {
-                                    s->slots.erase(id);
-                                    return true;
-                                  }
-                                  return false;
-                                }),
-                 s->order.end());
-  s->cursor = at;
-  s->marks.pop_back();
+  if (s->cursor != s->floor)
+    corbo::fail("reset across live storage");
+  s->mark = mark.parent_id;
+  s->floor = mark.parent_floor;
+  trim(s);
 } catch (...) {
   corbo::fail("native runtime exception");
 }
 extern "C" uint64_t corbo_stack_reclaim(CorboStack *s) noexcept try {
   std::lock_guard<std::mutex> guard(s->lock);
-  auto at = s->cursor;
-  for (auto &entry : s->slots)
-    if (entry.second.live)
-      at = std::max(at, entry.second.end);
-  return decommitted(s, at, s->mapped - s->page);
+  return decommitted(s, s->cursor, s->mapped - s->page);
 } catch (...) {
   corbo::fail("native runtime exception");
 }
 extern "C" CorboStackInfo corbo_stack_info(CorboStack *s) noexcept try {
   std::lock_guard<std::mutex> guard(s->lock);
-  uint64_t live = 0;
-  for (auto &entry : s->slots)
-    live += entry.second.live;
-  return {s->capacity, s->cursor, s->page, s->committed, live};
+  return {s->capacity, s->cursor, s->page, s->committed, s->live};
 } catch (...) {
   corbo::fail("native runtime exception");
 }
 
 extern "C" CorboBinding corbo_address_binding(CorboStack* s,CorboAddress a) noexcept try {
-  s=storage(s,a);std::lock_guard<std::mutex> guard(s->lock);view(s,a);return {s,a};
+  s=storage(s,a);std::lock_guard<std::mutex> guard(s->lock);validate(s,a);return {s,a};
 } catch (...) {corbo::fail("native runtime exception");}
 
 namespace {
 bool absent(CorboBinding value) {
-  return !value.stack && !value.address.stack && !value.address.slot && !value.address.view;
+  return !value.stack && corbo::empty_address(value.address);
 }
 bool same(CorboBinding a, CorboBinding b) {
   return a.stack==b.stack && a.address.stack==b.address.stack &&
-      a.address.slot==b.address.slot && a.address.view==b.address.view;
+      a.address.slot==b.address.slot && a.address.start==b.address.start &&
+      a.address.end==b.address.end && a.address.alignment==b.address.alignment;
 }
 CorboPositionBinding checked_position(CorboPositionBinding value) {
   value.current=corbo_address_binding(value.current.stack,value.current.address);
@@ -470,11 +482,8 @@ CorboPositionBinding checked_position(CorboPositionBinding value) {
   if(value.current.stack!=value.growth_limit.stack ||
       value.current.address.slot!=value.growth_limit.address.slot ||
       c.offset!=g.offset || c.size>g.size)fail("position bounds do not match growth limit");
-  {
-    std::lock_guard<std::mutex> guard(value.growth_limit.stack->lock);
-    if(value.growth_limit.stack->slots.at(value.growth_limit.address.slot).external)
-      fail("immutable position growth limit");
-  }
+  if (value.growth_limit.stack == static_storage())
+    fail("immutable position growth limit");
   return value;
 }
 }
@@ -482,9 +491,13 @@ CorboPositionBinding checked_position(CorboPositionBinding value) {
 extern "C" void corbo_position_binding_set(CorboStack* s,CorboAddress holder,
     uint64_t link,CorboPositionBinding value) noexcept try {
   value=checked_position(value);
+  if (auto* data = value.growth_limit.stack) {
+    std::lock_guard<std::mutex> guard(data->lock);
+    data->leases[value.growth_limit.address.slot].growing = true;
+  }
   s=storage(s,holder);std::lock_guard<std::mutex> guard(s->lock);
   auto at=check(s,holder,link,8,8);
-  if(s->slots.at(holder.slot).external)fail("static position mutation");
+  if(s==static_storage())fail("static position mutation");
   s->bindings[{holder.slot,at,0}]=CorboOperand{value.current.stack,value.current.address,0,0,0};
   if(absent(value.growth_limit))s->growth_limits.erase({holder.slot,at});
   else s->growth_limits[{holder.slot,at}]=value.growth_limit;
@@ -500,6 +513,12 @@ extern "C" CorboPositionBinding corbo_position_binding(CorboStack* s,
     result.current=CorboBinding{current->second.stack,current->second.address};
     auto growth=s->growth_limits.find({holder.slot,at});
     if(growth!=s->growth_limits.end())result.growth_limit=growth->second;
+  }
+  if (auto* data = result.growth_limit.stack) {
+    std::lock_guard<std::mutex> guard(data->lock);
+    auto lease = data->leases.find(result.growth_limit.address.slot);
+    if (lease == data->leases.end() || !lease->second.growing)
+      fail("released growth authority");
   }
   return checked_position(result);
 } catch (...) {corbo::fail("native runtime exception");}

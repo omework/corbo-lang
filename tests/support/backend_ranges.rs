@@ -45,7 +45,8 @@ static void observe_binding(CorboStack* s,CorboAddress holder,uint64_t link,Corb
     auto storage=corbo_address_info(original.stack,original.address);
     if(incoming.offset==storage.offset && incoming.size==0){{
       assert(!corbo_position_binding(s,holder,link).growth_limit.stack);++derived;
-      assert(corbo_position_binding(original_holder.stack,original_holder.address,original_link).growth_limit.address.view==original.address.view);
+      auto limit=corbo_position_binding(original_holder.stack,original_holder.address,original_link).growth_limit.address;
+      assert(limit.slot==original.address.slot && limit.start==original.address.start && limit.end==original.address.end);
     }}
   }}
 }}
@@ -309,7 +310,7 @@ int main(int argc,char** argv) noexcept {{
                 String::from_utf8_lossy(&output.stderr).contains(if mode == "negative" {
                     "negative"
                 } else if mode == "stale" {
-                    "unknown address view"
+                    "unknown bounded component link"
                 } else {
                     "out of bounds"
                 }),

@@ -75,6 +75,25 @@ static void memory() {
   corbo_stack_release(s, item);
   CHECK(corbo_stack_info(s).cursor == 32);
   corbo_stack_reset(s, mark);
+  CHECK(corbo_stack_info(s).cursor == 0);
+
+  // The merged dead interval crosses both marks. Neither can pop through
+  // its parent, even with alignment padding and forbidden tails.
+  auto first = corbo_stack_reserve(s, 3, 1, 0);
+  auto outer = corbo_stack_mark(s);
+  auto second = corbo_stack_reserve(s, 5, 16, 3);
+  auto inner = corbo_stack_mark(s);
+  auto third = corbo_stack_reserve(s, 2, 8, 0);
+  auto fourth = corbo_stack_reserve(s, 1, 1, 0);
+  corbo_stack_release(s, third);
+  corbo_stack_release(s, first);
+  corbo_stack_release(s, second);
+  corbo_stack_release(s, fourth);
+  CHECK(corbo_stack_info(s).cursor == 24);
+  corbo_stack_reset(s, inner);
+  CHECK(corbo_stack_info(s).cursor == 3);
+  corbo_stack_reset(s, outer);
+  CHECK(corbo_stack_info(s).cursor == 0);
   corbo_stack_close(s);
 }
 static void component_operands() {
@@ -133,7 +152,8 @@ static void positions() {
   corbo_position_binding_set(host,derived,0,{{data,narrowed},{}});
   CHECK(!corbo_position_binding(host,derived,0).growth_limit.stack);
   auto ordinary=corbo_component_binding(host,holder,0,8,8);
-  CHECK(ordinary.stack==data && ordinary.address.view==p.current.address.view);
+  CHECK(ordinary.stack==data && ordinary.address.slot==p.current.address.slot &&
+        ordinary.address.start==p.current.address.start && ordinary.address.end==p.current.address.end);
   auto next=corbo_position_prepare(host,holder,0,16,8);
   std::memset(corbo_address_access(data,next.address,0,16,8),7,16);
   p=corbo_position_commit(host,holder,0,next);
@@ -635,6 +655,14 @@ static void fatal(const char *which) {
     corbo_stack_release(s, a);
     corbo_address_access(s, a, 0, 1, 1);
   }
+  if (!std::strcmp(which, "dead-interior")) {
+    auto part = corbo_address_derive(s, a, 1, 2, 1);
+    corbo_stack_reserve(s, 8, 8, 0);
+    corbo_stack_release(s, a);
+    corbo_address_check(s, part, 0, 1, 1);
+  }
+  if (!std::strcmp(which, "release-view"))
+    corbo_stack_release(s, corbo_address_derive(s, a, 0, page - 1, page));
   if (!std::strcmp(which, "foreign")) {
     auto other = corbo_stack_open(4096);
     corbo_address_check(other, a, 0, 1, 1);

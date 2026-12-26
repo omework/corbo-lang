@@ -126,6 +126,8 @@ fn invalid_memory_and_task_operations_fail_in_isolated_processes() {
         "alignment",
         "widen",
         "stale",
+        "dead-interior",
+        "release-view",
         "foreign",
         "live-reset",
         "mark-order",

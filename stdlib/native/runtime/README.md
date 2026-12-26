@@ -11,7 +11,7 @@ ctest --test-dir build/runtime --output-on-failure
 ```
 
 Include `corbo/runtime.h` and link `corbo_runtime` plus the platform thread/C++
-libraries. CMake propagates the required linkage. ABI version is currently **4**;
+libraries. CMake propagates the required linkage. ABI version is currently **5**;
 this is independent of the sibling project's runtime ABI. Public runtime records
 are opaque capabilities and callback metadata, not language object layouts.
 
@@ -37,6 +37,15 @@ runtime diagnostics before they can unwind into generated code.
 pointer independently of backing; it never commits pages. Only actual checked
 access requests backing for its span. See
 [backend contracts](../../../docs/stages/55-backend-optimizations.md).
+
+Runtime ABI 5 passes the half-open byte bounds and alignment directly in
+`CorboAddress`. A whole reservation carries the cursor offsets needed for
+release. Each caller keeps the enclosing boundary in its `CorboMark`.
+There is no registration of ordinary slots, views or scopes. Explicit links,
+pins, growth authority, deferred dead intervals and page state remain sparse.
+Checked code relies on compiler-proved lifetimes. Unchecked callers must
+discard addresses at release even if the same bytes are immediately reused.
+Rebuild all native consumers for the new record sizes.
 
 [ABI 4](../../../docs/stages/56-composite-backend.md) removes the extra address
 word from ordinary components. Rebuild generated C++ and the runtime together.
@@ -93,7 +102,7 @@ metadata. **The whole constant model remains provisional and to be challenged.**
 
 Component cells also preserve immediate immutable operands using `CorboOperand`,
 the same bounded-or-immediate native record used by task results.
-`CorboTaskResult` is an alias with the unchanged ABI 2 layout. Constants have no
+`CorboTaskResult` is an alias for the current native operand record. Constants have no
 ownership address, definitive disposition or payload reservation. Ordinary
 bindings retain their exact source capability; replacement/clear/release removes
 old metadata. See [Stage 62](../../../docs/stages/62-backend-execution-gaps.md).

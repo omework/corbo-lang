@@ -35,6 +35,24 @@ int main(int argc, char **argv) {
   if(argc>1 && std::string(argv[1])=="static-write")corbo_address_access(s,middle,0,1,1);
   if(argc>1 && std::string(argv[1])=="static-bounds")corbo_address_read(s,middle,0,3,1);
   auto page = corbo_stack_info(s).page_size;
+  // No registration, heap allocation or commitment for nested marks, LIFO
+  // reservations or the same number of derived views as the decoder scratch.
+  fail_allocation = true;
+  auto outer_mark = corbo_stack_mark(s);
+  auto scratch = corbo_stack_reserve(s, 131072, 8, 0);
+  auto inner = corbo_stack_mark(s);
+  for (uint64_t i = 0; i < 131072; ++i) {
+    auto byte = corbo_address_derive(s, scratch, i, 1, 1);
+    assert(byte.start == scratch.start + i && byte.end == byte.start + 1);
+    auto temp = corbo_stack_reserve(s, 8, 8, 0);
+    corbo_stack_release(s, temp);
+  }
+  corbo_stack_reset(s, inner);
+  corbo_stack_release(s, scratch);
+  corbo_stack_reset(s, outer_mark);
+  fail_allocation = false;
+  assert(corbo_stack_info(s).cursor == initial.cursor);
+  assert(corbo_stack_info(s).committed_bytes == initial.committed_bytes);
   Ref root;
   reserve(s, root, page * 3, 8, page);
   auto *reserved = corbo_address_pointer(s, root.address, 0, page * 3, 8);
