@@ -98,9 +98,32 @@ impl EvolvingInsertion {
 }
 
 impl Engine<'_> {
+    /// A narrowed acquisition cannot change the extent of its source.
+    pub(super) fn require_original_prefix(
+        &self,
+        state: &mut EvolvingScopeState,
+        receiver: &OwnershipPosition,
+    ) -> Result<(), ValidationError> {
+        let derived = state
+            .position(receiver)
+            .unwrap()
+            .bounds
+            .clone()
+            .predicate(&mut state.guards, |b| b.derived)
+            .map_err(guard_error)?;
+        let conflict = state
+            .guards
+            .and(state.reachable(), derived)
+            .map_err(guard_error)?;
+        if !state.guards.is_false(conflict).map_err(guard_error)? {
+            return Err(ValidationError::Bounds(BoundsError::OutOfBounds));
+        }
+        Ok(())
+    }
+
     /// The runtime prefix is a single ownership fact. No loop iteration
     /// leaves an independent holder for an inline, definitively owned item.
-    pub(super) fn extend_prefix(
+    pub(super) fn resize_prefix(
         &self,
         state: &mut EvolvingScopeState,
         receiver: &OwnershipPosition,
@@ -114,7 +137,7 @@ impl Engine<'_> {
             .map_err(guard_error)?;
         if !state.guards.is_false(mixed).map_err(guard_error)? {
             return Err(ValidationError::ImplementationGap(
-                "cannot extend the prefix after a separately retained suffix".into(),
+                "cannot resize the prefix after a separately retained suffix".into(),
             ));
         }
         state

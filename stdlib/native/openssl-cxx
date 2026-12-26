@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Explicit provider toolchain. Other std clients need no OpenSSL dependency.
+set -eu
+case " $* " in
+    *" --version "*) exec "${CORBO_CXX:-c++}" "$@" ;;
+    *" -c "*) exec "${CORBO_CXX:-c++}" "$@" $(pkg-config --cflags openssl) ;;
+    *) exec "${CORBO_CXX:-c++}" "$@" $(pkg-config --libs openssl) ;;
+esac

@@ -1,0 +1,3 @@
+use std::runtime::block_on;
+async fn task() i64 { yield; return 42; }
+fn main() i64 { return block_on(task); }

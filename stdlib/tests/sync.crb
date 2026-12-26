@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::sync::Mutex;
+use std::sync::channel::{Channel,ChannelError};
+use std::{Option,Result};
+fn main() i64 {
+    match Channel<i64>::open(0) { Result::Err(ChannelError::InvalidCapacity)=>{}, _=>{return 1;} }
+    let sender=Channel<i64>::open(2)?.return(2);
+    let receiver=sender.endpoint();
+    sender.send(40)?.return(3);
+    sender.send(2)?.return(4);
+    sender.close();
+    match sender.send(1) {Result::Err(ChannelError::Closed)=>{},_=>{return 5;}}
+    let a=receiver.recv()?.return(6);
+    let b=receiver.recv()?.return(7);
+    match receiver.recv() {Option::None=>{},_=>{return 8;}}
+    let mutex=Mutex<i64>::create(a);
+    let peer=mutex.endpoint();
+    {
+        let guard=mutex.lock();
+        let value=guard.get()+b;
+        guard.set(value);
+    }
+    let next=peer.lock();
+    return next.get();
+}

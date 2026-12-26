@@ -2139,6 +2139,7 @@ impl<'a> Pass<'a> {
             cancellations,
             regions,
             sequence_insertions,
+            item_regions: HashMap::new(),
             owned_bindings: vec![],
             reservation_dependencies: BTreeMap::new(),
             allocation_contexts: self.region_policies.clone(),

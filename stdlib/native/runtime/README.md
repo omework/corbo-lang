@@ -27,8 +27,8 @@ async configuration, scheduler replacement, platform evidence and integration
 boundaries. [Stage 53](../../../docs/stages/53-scalar-backend.md) emits synchronous
 scalar programs. [Stage 61](../../../docs/stages/61-backend-completion.md) emits async
 creation, poll/resume, await and typed cleanup callbacks through the same pipeline.
-Native fixtures drive generated callbacks while std executor source APIs remain
-separate work.
+Native fixtures and the std executor drive generated callbacks. See
+[Stage 115](../../../docs/stages/115-stdlib-completion.md) for source clients.
 
 The native C ABI is non-throwing in C++. Allocating/runtime operations retain
 internal exception handlers and convert uncaught native failures to fatal
@@ -77,7 +77,7 @@ foreign, nonadjacent or excessive spans. Ordinary rebind/clear/release removes
 growth authority. The source sequence descriptor remains two words. These
 resources do not infer ownership or extend lifetimes. See
 [Stage 72](../../../docs/stages/72-native-growing-bounds.md) for native/source tests
-and the separate unfinished executable append boundary.
+and [Stage 114](../../../docs/stages/114-storage-providers.md) for executable append.
 
 ABI 2 makes `corbo_task_take`, `join` and `block_on` return a
 `CorboTaskResult` bounded binding. Its output record is native metadata, not a
@@ -107,3 +107,25 @@ ownership address, definitive disposition or payload reservation. Ordinary
 bindings retain their exact source capability; replacement/clear/release removes
 old metadata. See [Stage 62](../../../docs/stages/62-backend-execution-gaps.md).
 The whole constant model remains **provisional and to be challenged**.
+
+## Standard library integration
+
+[Stage 115](../../../docs/stages/115-stdlib-completion.md) documents the
+current executor, synchronization and sequence clients. The runtime exposes
+the following additions to ABI 5.
+
+- `corbo_memory_stats()` samples process-wide virtual capacity, committed
+  pages and occupied bytes independently. For a growing region the contribution
+  to occupied is the published prefix. Untouched capacity and guards add zero.
+- `corbo_reserve_item_region` attaches a separate bounded reservation to a
+  prepared parent slot. The original backing lease owns the child list.
+  `corbo_position_shrink` retires the suffix after generated finalization.
+  It clears exactly the removed slots' metadata before any subsequent reuse.
+  Normal scalar items add no per-item runtime record.
+- `corbo_offload_next` requests blocking dispatch for the next fresh send
+  child. Completion wakes its registered parent. Dropping the child waits for
+  its last poll before releasing caller-owned storage. Completed default
+  blocking workers are joined during subsequent dispatch or shutdown.
+- The C++ header `corbo/sync.hpp` implements the synchronization resources
+  shared by explicit std endpoints. They do not change Corbo object layout.
+  The C ABI remains available through `corbo/runtime.h` alone.

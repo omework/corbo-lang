@@ -15,7 +15,6 @@ use crate::{
     memory::{AllocationKind, BodyMemoryPlan, MemoryEvent, ReservationKind, SitePlacement},
     numeric_validator::NumericLiteralValue,
     ownership::{AssignmentEffect, BodyOwnership, FlowInstruction as F, ValueInit as V},
-    program::OperatingSystem,
     types::{OperatorKind, Type, TypeId},
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -60,15 +59,6 @@ impl Backend {
             )]
         })?;
         let memory = program.memory().unwrap();
-        if memory.target.os == OperatingSystem::Windows {
-            return Err(vec![error(
-                program.root_node(),
-                None,
-                BackendErrorKind::Unsupported(
-                    "native backend currently requires a Unix GCC/Clang target".into(),
-                ),
-            )]);
-        }
         let symbol = program
             .symbols()
             .lookup(
@@ -152,6 +142,19 @@ impl Backend {
                     continue;
                 }
                 for instruction in &block.instructions {
+                    if let F::SequenceQuery {
+                        kind: crate::types::SequenceQueryKind::DiscardLast(element),
+                        ..
+                    } = &instruction.instruction
+                    {
+                        include_finalizers(
+                            ownership,
+                            *element,
+                            &mut finalizer_types,
+                            &mut keys,
+                            &mut queue,
+                        );
+                    }
                     let value_type = match &instruction.instruction {
                         F::Bind {
                             value: V::Fresh(shape),
@@ -883,6 +886,8 @@ impl Lowerer<'_> {
                             target: *output,
                             site: required(AllocationKind::Create)?,
                             stride: cell.size,
+                            alignment: cell.align,
+                            region_capacity: self.allocation_context(point),
                         });
                     }
                     F::CaptureRegion { source, selection } => {

@@ -18,9 +18,9 @@ native runtime and std integration have their own documented contracts.
 ## Compiler pipeline checklist
 
 Checked items are implemented and tested through their documented stages. The
-backend completion checklist is covered through native binary generation. Std
-APIs and external dependency integration remain separate work; see the
-[verification scope](docs/stages/62-backend-execution-gaps.md).
+[backend checklist](docs/stages/62-backend-execution-gaps.md) covers native
+binary generation. [Std integration](docs/stages/115-stdlib-completion.md)
+tracks the platform and external dependency checks separately.
 
 ### 1. Grammar and lexical analysis
 
@@ -86,7 +86,7 @@ APIs and external dependency integration remain separate work; see the
 - [x] Emit indirect callable invocation and captured descriptors.
 - [x] Emit async state machines, suspension/resumption and await callbacks.
 - [x] Emit partial descriptors and method-selected component reads/assignments.
-- [x] Emit stored sequence descriptors, backing and element finalization; std initialization APIs are deferred.
+- [x] Emit stored sequence descriptors, backing and element finalization for provider construction.
 - [x] Emit string literals and builtin str storage using the selected byte-storage model.
 - [x] Execute recursive finalization contracts requiring recursive cleanup callbacks.
 - [x] Preserve branch-dependent storage lifetimes using saved lexical reservations and caller-supplied slots.
@@ -95,17 +95,16 @@ APIs and external dependency integration remain separate work; see the
 - [x] Preserve constant operands across capture, suspension and await.
 
 The native runtime, async validation and generated state machines are tested.
-Native executor harnesses drive source-generated callbacks; public std executor
-bindings are deferred. See [Stages 52–62](docs/stages/README.md) for exact contracts
+Native harnesses and the public std executor drive source-generated callbacks. See [Stages 52–62](docs/stages/README.md) for exact contracts
 and tested boundaries.
 
-### 7. Standard library migration — in progress
+### 7. Standard library migration
 
 The reference std in `../corbo-lang` contains 107 files covering collections,
 allocation, iteration, text, encoding, compression, cryptography, I/O, networking,
 environment, time, synchronization and runtime interfaces. The rewrite lives in
 [stdlib/](stdlib/README.md); the [file ledger](stdlib/MIGRATION.md) tracks its full
-scope and unresolved native interface decisions.
+scope and [decisions for review](docs/stages/115-stdlib-completion.md).
 
 - [x] Inventory all reference modules and preserve provenance/third-party notices.
 - [x] Port min_i64, text error enums and Duration; verify imports through native execution.
@@ -195,9 +194,9 @@ scope and unresolved native interface decisions.
 - [x] Check file, socket, random and clock clients for Windows and emit Linux C++ on both architectures.
 - [x] Run clock, entropy, file, socket and readiness clients on Linux x86_64 and aarch64 with [the Linux runner](stdlib/tests/linux.sh).
 - [x] Exercise P-256 scalar validation and sampling, unencrypted SEC1 and PKCS#8 key import and X.509 DER input binding.
-- [ ] Verify the complete P-256 signing, verification and agreement paths.
+- [x] Verify the complete P-256 signing, verification and agreement paths.
 - [x] Round-trip X.509 DER and PEM, check path bounds and usage, and verify both scalar step choices and the RFC 6979 sample nonce.
-- [ ] Verify certificate signatures and trust paths through the public API.
+- [x] Verify certificate signatures and trust paths through the public API.
 - [x] Check Zstandard frame scanning, XXH64, bit readers, FSE tables and Huffman literal sections independently of block coding.
 - [x] Verify Zstandard frame coding with full workspaces and check table reuse and overlapping matches.
 - [x] Test portable AES, GHASH, detached authentication, TLS record framing, protected closure and transcript snapshots.
@@ -208,16 +207,18 @@ scope and unresolved native interface decisions.
 - [x] Verify TLS hello framing, traffic keys and Finished messages.
 - [x] Reassemble a fragmented TLS hello and retain a coalesced message across protected reads.
 - [x] Verify bidirectional TLS application records, empty records and authenticated shutdown with private test inputs on TCP.
-- [ ] Execute an authenticated TLS session between client and server.
-- [x] Test one-shot kqueue and epoll readiness on macOS and Linux. Task wake integration remains pending.
+- [x] Exercise authenticated TLS client and server through std’s optional OpenSSL provider.
+- [x] Wake awaiting parents after one-shot readiness on macOS and Linux.
 - [x] Check P-256 SPKI and DER integer framing and unkeyed BLAKE2b against known bytes.
 - [x] Check DNS labels, single-label wildcards, DER time intervals and certificate extensions.
 - [x] Test UTF-8 split boundaries and empty pieces with the private byte cursor.
-- [ ] Complete the remaining collection and String APIs, including pop and repeated insertion with separate nested reservations.
-- [ ] Implement std Pool/A facilities and their resource contracts.
-- [ ] Expose the std executor/thread APIs over the native runtime.
-- [ ] Port encoding, compression, crypto, I/O, networking and platform modules.
-- [ ] Parse the entire standard library and validate its complete pipeline integration.
+- [x] Complete the remaining collection and String APIs, including pop and repeated insertion with separate nested reservations.
+- [x] Implement std Pool/A facilities and their resource contracts.
+- [x] Expose the std executor/thread APIs over the native runtime.
+- [x] Port encoding, compression, crypto, I/O, networking and platform modules.
+- [x] Exercise process arguments, initialized payload counters, bounded channels, mutex guards, async I/O and worker cancellation.
+- [x] Verify Windows x86-64 socket cancellation and default file operations with MinGW and Wine. Native Windows ACL checks remain platform-specific.
+- [x] Import every installed source module through C++ emission and execute representative native clients.
 
 The constant ownership/materialization policy remains **provisional, to be challenged**.
 
@@ -266,8 +267,8 @@ build behavior is covered by [native build tests](tests/packages.rs).
 
 The backend completion work, including callable execution, async state machines
 and the four reproduced execution gaps, is covered by source-driven native tests.
-Std container/allocation/executor APIs and external dependency contracts remain
-separate integration work. The constant model remains provisional.
+The [std guide](stdlib/README.md) covers containers, allocation, executor
+bindings and the optional TLS dependency. The constant model remains provisional.
 
 Build the standalone native runtime with the [runtime guide](stdlib/native/runtime/README.md).
 

@@ -532,7 +532,11 @@ fn unique_method_keys_reuse_the_frozen_receiver_and_nested_sequence() {
     );
 }
 
-const VECTOR: &str = include_str!("../../stdlib/src/collections.crb");
+const VECTOR: &str = concat!(
+    include_str!("../../stdlib/src/option.crb"),
+    "\n",
+    include_str!("../../stdlib/src/collections.crb")
+);
 
 #[test]
 fn storage_provider_scalar_loop_preserves_sources_and_restitution() {
@@ -706,4 +710,31 @@ fn storage_provider_preserves_an_individually_scoped_item_receipt() {
         ),
         42,
     );
+}
+
+#[test]
+fn repeated_provider_slots_have_independent_regions_and_cleanup() {
+    let source = format!(
+        "{VECTOR}\n{}",
+        r#"
+        #(datastack:region_size=4K)
+        struct Item {
+            data:[u8];
+            new(n:read u8) {let value=n;self.data.push(value);}
+            fn clean(self) {if self.data[0]==1 {mark(1);} else {mark(2);}}
+        }
+        fn main() i64 {
+            let v=Vector<Item>::new();
+            let n:u8=1;
+            while n<3 {v.push(n);n+=1;}
+            {let s:=v.index(0);if s.data[0]!=1 {return 1;}}
+            {let s:=v.index(1);if s.data[0]!=2 {return 2;}}
+            v.clear();
+            v.push(1);
+            return 42;
+        }"#
+    );
+    let output = run_program(traced_program(&source), false);
+    assert_eq!(output.status.code(), Some(42), "{output:?}");
+    assert_eq!(output.stdout, [2, 1, 1]);
 }

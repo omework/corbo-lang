@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The connection owns both the socket and the provider session. The session
+//! is released before normal field cleanup closes the underlying descriptor.
+use std::net::tcp;
+use std::{Handle,Result};
+
+pub enum TlsError { Handshake, Closed, Read, Write, Shutdown }
+
+pub struct Connection {
+    stream: Handle<tcp::Connection>;
+    session: usize;
+
+    new(socket: retain Handle<tcp::Connection>, session: read usize)
+    #(return: socket) {
+        self.stream = socket;
+        self.session = session;
+    }
+
+    fn clean(self) {
+        let handle = self.session;
+        unchecked {
+            @c++(includes={"openssl/ssl.h"}) {
+                SSL_free(reinterpret_cast<SSL*>(${handle}));
+            }
+        }
+    }
+
+    pub fn close(self) Result<(),TlsError> {
+        let handle = self.session;
+        if handle == 0 {return Result::Ok(());}
+        self.session = 0;
+        let ok = false;
+        unchecked {
+            @c++(includes={"openssl/ssl.h"}) {
+                SSL* ssl = reinterpret_cast<SSL*>(${handle});
+                ${ok} = SSL_shutdown(ssl) >= 0;
+                SSL_free(ssl);
+            }
+        }
+        if !ok {return Result::Err(TlsError::Shutdown);}
+        return Result::Ok(());
+    }
+
+    pub fn read(self, buffer:[u8]) Result<usize,TlsError> {
+        let handle = self.session;
+        if handle == 0 {return Result::Err(TlsError::Closed);}
+        let length = buffer.len();
+        if length == 0 {return Result::Ok(0);}
+        let count:usize = 0;
+        let ok = false;
+        unchecked {
+            let start = addrof(buffer[0]);
+            @c++(includes={"openssl/ssl.h","openssl/err.h"}) {
+                auto* ssl = reinterpret_cast<SSL*>(${handle});
+                size_t n = 0;
+                ERR_clear_error();
+                const int rc = SSL_read_ex(ssl,${start},${length},&n);
+                ${ok} = rc == 1 || SSL_get_error(ssl,rc) == SSL_ERROR_ZERO_RETURN;
+                ${count} = n;
+            }
+        }
+        if !ok {return Result::Err(TlsError::Read);}
+        return Result::Ok(count);
+    }
+
+    pub fn write(self, buffer:read [u8]) Result<usize,TlsError> {
+        let handle = self.session;
+        if handle == 0 {return Result::Err(TlsError::Closed);}
+        let length = buffer.len();
+        if length == 0 {return Result::Ok(0);}
+        let count:usize = 0;
+        let ok = false;
+        unchecked {
+            let start = addrof(buffer[0]);
+            @c++(includes={"openssl/ssl.h","openssl/err.h"}) {
+                size_t n = 0;
+                ERR_clear_error();
+                ${ok} = SSL_write_ex(reinterpret_cast<SSL*>(${handle}),${start},${length},&n)==1;
+                ${count} = n;
+            }
+        }
+        if !ok {return Result::Err(TlsError::Write);}
+        return Result::Ok(count);
+    }
+}

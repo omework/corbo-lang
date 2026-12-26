@@ -4069,3 +4069,86 @@ the input correspondence for a field inside that result. Output binding now
 walks the exact component suffix back to the selected root and checks the
 guarded selection witness. The padded struct regression modifies a field,
 restores the item and checks destruction order.
+
+## STD-062 — Repeated items reused a nested backing reservation
+
+A constructor containing a byte sequence needs a fresh backing reservation
+for every live item. The prepared slot now owns its child reservations via
+the original backing lease. The planner records capacity and constructor
+identity. Shrinking drops the removed suffix's metadata and attachments.
+The existing guard still rejects external identities that cannot be
+summarized. See vector_nested, vector_string and the runtime nested test.
+
+## STD-063 — Removal could invalidate an active item
+
+The shared sequence operation discard_last checks exclusive access to an
+original prefix and finalizes an item before shrinking. The vector tests
+cover empty and repeated pop, reverse cleanup and reuse. Rejections cover
+a read receiver, a range, a live item and a permanent object move. A scalar
+pop copies. Object duplication explicitly invokes clone. The pool checks
+capacity before construction and restores the slot when a scoped A ends.
+
+## STD-064 — Old text and mapper interfaces depended on references
+
+The std string now owns a byte buffer. Slices use read-restricted ranges
+and split owns an explicit input snapshot. Tests cover UTF-8 boundaries,
+source reuse, short destinations, write rejection and unchanged content on
+overflow. Into supplies the mapper result type. A scoped capture uses Handle
+so the iterator cannot outlive the mapper. Changed API decisions are in
+[Stage 115](stages/115-stdlib-completion.md).
+
+## STD-065 — No process inputs or initialized-payload accounting
+
+Generated startup now supplies the original argument list. Std checks
+UTF-8, indices and buffer length. The runtime samples virtual, committed
+and occupied bytes separately. It accounts for backing publication, prefix
+changes, nested reservations and release. A 64 KiB backing with three live
+bytes adds three payload bytes. The process client and runtime counter tests
+verify the two boundaries.
+
+## STD-066 — Blocking calls stalled async execution
+
+The executor constructs a typed future and consumes its result in scope.
+The backend matches deferred attachments to the saved frame holder. The
+runtime registers a waiting parent or observes completion under the same
+lock. Only a fresh send child can move to a blocking worker. Started work
+keeps its frame until completion even if its parent abandons the result.
+Finished worker handles are reaped at subsequent dispatch and shutdown.
+The runtime stress test abandons 32 active children, checks cleanup exactly
+once and verifies that the frame storage is gone before reuse.
+
+## STD-067 — Shared synchronization and worker lifetime
+
+A guard can end on a different worker. Std uses a logical gate with short
+native critical sections. Endpoints and guards own the synchronization
+resource until their final cleanup. Tests cover FIFO order, channel closure,
+a full queue, transfer to a joined worker, async exchange and contended
+updates through one gate. Current endpoints carry integer payloads.
+
+## STD-068 — Positive trust and live TLS lacked executable coverage
+
+The TLS Certificate input includes additional framing beyond the signed
+DER. Derive each fixture size from the actual bytes staged for that input
+to avoid rejecting a valid handshake before authentication. Both direct
+trust and server_key pass. The extended clients also exercise key export,
+agreement, signing and verification. The optional OpenSSL provider handles
+live negotiation. The localhost test includes wrong-host and untrusted-root
+rejection and both endpoint roles.
+
+## STD-069 — Windows stopped before emission and socket completion
+
+Emit the 64-bit target guard, include Winsock first and link import libraries
+after consumers. Keep the completion port with its socket, drain timed-out
+receives and verify a later successful receive. An explicit file creation
+permission is a read input. The default-mode client also builds without a
+payload to restore. Wine returns ERROR_NOT_SUPPORTED for the requested
+protected DACL. The implementation preserves that failure. Native Windows
+is required for the two explicit-permission integration checks.
+
+## STD-070 — Import inventory exceeded unrelated compilation limits
+
+One artificial importer combined every module and exceeded the send schema
+guard. Missing region configuration also prevented planning. Import in
+bounded batches with distinct names and explicit capacity. Validate each
+target through C++ emission and run concrete clients separately. Neither
+the analysis guard nor the required pipeline was relaxed.

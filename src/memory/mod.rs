@@ -409,6 +409,9 @@ pub struct BodyMemoryPlan {
     pub regions: Vec<BackingRegion>,
     pub sequence_insertions: Vec<SequenceInsertion>,
     pub owned_bindings: Vec<OwnedReservationBinding>,
+    /// A provider invocation creates these child regions at its prepared
+    /// slot. They follow that slot through shrink or whole-region release.
+    pub item_regions: HashMap<(NodeId, BodyKey, ReservationId), AddressSize>,
     /// Creation dependencies for independent auxiliary resources. Their saved
     /// scope/result lifetime is separate from the creating root's release.
     pub reservation_dependencies: BTreeMap<ReservationId, ReservationId>,

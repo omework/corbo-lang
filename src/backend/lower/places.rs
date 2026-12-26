@@ -364,6 +364,43 @@ impl Lowerer<'_> {
         let mut output = vec![];
         for (index, id) in self.requirements(callee).into_iter().enumerate() {
             let required = &callee.reservations[id];
+            if let Some(size) = self
+                .plan
+                .item_regions
+                .get(&(invocation, key.clone(), required.id))
+            {
+                let slot = self
+                    .sequence_slots
+                    .borrow()
+                    .get(&invocation)
+                    .ok_or_else(|| self.gap("missing prepared parent slot"))?
+                    .1;
+                let size = match size {
+                    crate::memory::AddressSize::Known(n) => CallbackSize::Fixed(*n),
+                    crate::memory::AddressSize::Capacity(crate::memory::RegionCapacity::Fixed(
+                        s,
+                    )) => CallbackSize::Fixed(s.bytes),
+                    crate::memory::AddressSize::Capacity(
+                        crate::memory::RegionCapacity::Inherited { fallback },
+                    ) => CallbackSize::CallerCapacity {
+                        fallback: fallback.map(|s| s.bytes),
+                    },
+                };
+                output.push((
+                    index,
+                    Location {
+                        base: LocationBase::ItemRegion {
+                            slot,
+                            size,
+                            tail: required.forbidden_tail,
+                        },
+                        offset: 0,
+                        extent: Extent::Bound,
+                        alignment: required.alignment,
+                    },
+                ));
+                continue;
+            }
             let origin = |plan: &BodyMemoryPlan, r: &crate::memory::Reservation| match &r.kind {
                 ReservationKind::Linked { source } | ReservationKind::Returned { source } => {
                     (**source).clone()
@@ -382,6 +419,14 @@ impl Lowerer<'_> {
                 .iter()
                 .filter(|call| call.node == invocation && call.callee == *key)
                 .filter_map(|call| call.destination.as_ref())
+                // A lazy invocation owns its attachments at frame creation.
+                // Its eventual result is a separate caller reservation.
+                .chain(self.plan.deferred_results.iter().filter_map(|deferred| {
+                    (deferred.created
+                        && deferred.body == *key
+                        && self.plan.sites[deferred.site.0].key.node == invocation)
+                        .then_some(&deferred.holder)
+                }))
                 .collect();
             let supplied: BTreeSet<_> = self
                 .plan

@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Endpoints synchronize access to an integer. A guard can be finalized on
+//! any worker and holds the resource alive until it releases the gate.
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+pub struct Mutex {
+    raw:usize;
+    new(handle:read usize) {self.raw=handle;}
+
+    pub fn create(initial: read T) Mutex<T> {
+        let handle:usize=0;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                ${handle}=reinterpret_cast<uintptr_t>(new corbo_sync::Gate(static_cast<uint64_t>(${initial})));
+            }
+        }
+        return Mutex<T>::new(handle);
+    }
+
+    pub fn endpoint(self:read) Mutex<T> {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->retain();
+            }
+        }
+        return Mutex<T>::new(handle);
+    }
+
+    pub fn lock(self) MutexGuard<T> {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->acquire();
+            }
+        }
+        return MutexGuard<T>::new(handle);
+    }
+
+    fn clean(self) {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->release();
+            }
+        }
+    }
+}
+
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+pub struct MutexGuard {
+    raw:usize;
+    new(handle: read usize) {self.raw=handle;}
+
+    pub fn get(self:read) T {
+        let handle=self.raw;
+        let value:T=0;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                const auto bits=reinterpret_cast<corbo_sync::Gate*>(${handle})->value;
+                memcpy(&${value},&bits,sizeof(${value}));
+            }
+        }
+        return value;
+    }
+
+    pub fn set(self, value:read T) {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->value=static_cast<uint64_t>(${value});
+            }
+        }
+    }
+
+    fn clean(self) {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->leave();
+            }
+        }
+    }
+}

@@ -35,6 +35,10 @@ typedef struct {
 typedef struct {
   uint64_t capacity, cursor, page_size, committed_bytes, live_slots;
 } CorboStackInfo;
+typedef struct {
+  uint64_t reserved, committed, occupied;
+} CorboMemoryStats;
+CorboMemoryStats corbo_memory_stats(void) CORBO_NOEXCEPT;
 uint32_t corbo_runtime_abi_version(void) CORBO_NOEXCEPT;
 /* Zero selects available memory per online CPU; no payload is committed here.
  */
@@ -78,6 +82,13 @@ CorboBinding corbo_position_prepare(CorboStack *, CorboAddress holder,
 CorboPositionBinding corbo_position_commit(CorboStack *, CorboAddress holder,
                                            uint64_t link,
                                            CorboBinding prepared) CORBO_NOEXCEPT;
+/* Allocate backing on the prepared slot's home stack. It is reclaimed
+ * with the slot after item finalization. */
+CorboAddress corbo_reserve_item_region(CorboStack *, CorboAddress slot,
+    uint64_t size, uint64_t alignment, uint64_t tail) CORBO_NOEXCEPT;
+/* Shorten a finalized suffix without releasing or changing the backing slot. */
+CorboPositionBinding corbo_position_shrink(CorboStack *, CorboAddress holder,
+                                           uint64_t link, uint64_t bytes) CORBO_NOEXCEPT;
 /* Native transport for an already validated operand, used by component cells
  * and task results. Constants have no ownership address or payload reservation. */
 typedef struct {
@@ -203,6 +214,9 @@ void corbo_task_block_on(CorboTask, CorboTaskResult *result)
 uint32_t corbo_task_join(CorboTask, CorboTaskResult *result) CORBO_NOEXCEPT;
 /* The caller supplies only native binding metadata, not language value storage.
    On success its backing must remain valid after frame/workspace cleanup. */
+/* Request dedicated dispatch of the immediately awaited send child.
+   The request belongs to this task and is consumed at the first poll. */
+void corbo_offload_next(CorboContext *) CORBO_NOEXCEPT;
 /* Direct child execution stays on the parent's poll thread. */
 CorboPoll corbo_task_poll_child(CorboTask child,
                                 CorboContext *parent) CORBO_NOEXCEPT;

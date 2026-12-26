@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Async operations use the existing owner. Await returns the same
+//! acquisition, with all I/O performed by a dedicated blocking worker.
+use std::Result;
+use std::net::tcp;
+use std::net::tcp::{Listener,Connection};
+use std::net::ipv4::SocketAddr;
+use std::net::SocketError;
+use std::Option;
+
+pub async fn write(socket: Connection, buffer: read [u8]) Result<usize,SocketError> {
+    unchecked { @c++ { corbo_offload_next(control->current); } }
+    return work_write(socket,buffer).await;
+}
+
+async fn work_write(socket: Connection, buffer: read [u8]) Result<usize,SocketError> {
+    return socket.write(buffer);
+}
+
+pub async fn read(socket: Connection, buffer: [u8]) Result<usize,SocketError> {
+    unchecked { @c++ { corbo_offload_next(control->current); } }
+    return work_read(socket,buffer).await;
+}
+
+async fn work_read(socket: Connection, buffer: [u8]) Result<usize,SocketError> {
+    return socket.receive_ready(buffer);
+}
+
+pub fn bind(address: read SocketAddr, backlog: read Option<i32>) Result<Listener,SocketError> {
+    return Listener::bind(address,backlog);
+}
+
+pub async fn accept(socket: Listener) Result<Connection,SocketError> {
+    unchecked { @c++ { corbo_offload_next(control->current); } }
+    return work_accept(socket).await;
+}
+
+async fn work_accept(socket: Listener) Result<Connection,SocketError> {
+    return socket.accept();
+}
+
+pub async fn connect(address: read SocketAddr) Result<Connection,SocketError> {
+    unchecked { @c++ { corbo_offload_next(control->current); } }
+    return work_connect(address).await;
+}
+
+async fn work_connect(address: read SocketAddr) Result<Connection,SocketError> {
+    return tcp::connect(address);
+}

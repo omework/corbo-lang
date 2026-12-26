@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::{Vector,Option};
+#(datastack:region_size=1K)
+fn main() i64 {
+    let v=Vector<i64>::new();
+    let capacity=v.capacity();
+    match v.pop() {Option::None=>{},_=>{return 1;}}
+    let i:i64=0;
+    while i<5 {v.push(i);i+=1;}
+    match v.pop() {Option::Some(4)=>{},_=>{return 2;}}
+    if v.len()!=4 || v.index(3)!=3 {return 3;}
+    v.clear();
+    if !v.is_empty() || v.capacity()!=capacity {return 4;}
+    v.push(42);
+    match v.pop() {Option::Some(n)=>{return n;},_=>{return 5;}}
+}

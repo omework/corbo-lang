@@ -1,0 +1,8 @@
+use std::Vector;
+#(datastack:region_size=1K)
+struct Item {pub new() {}}
+fn main() {
+    let v=Vector<Item>::new();
+    v.push();
+    v.pop();
+}

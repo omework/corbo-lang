@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! A split owns its UTF-8 input snapshot. Each result temporarily acquires
+//! just the selected bytes. Empty and trailing pieces are preserved.
+use std::Option;
+
+struct Input: storage<u8>(data) {
+    data: [u8];
+    new() {}
+    alias append = new;
+    system fn offset(self) usize { return self.data.len(); }
+
+    fn fill(self, text: read str) {
+        let n = byte_len(text);
+        let i: usize = 0;
+        while i < n {
+            let b = byte_at(text,i);
+            self.append(b);
+            i += 1;
+        }
+    }
+}
+
+pub struct Split {
+    text: Input;
+    delimiter: Input;
+    cursor: SplitCursor;
+
+    pub new(text: read str, separator: read str) {
+        self.text = Input::new();
+        self.delimiter = Input::new();
+        self.cursor = SplitCursor::new();
+        self.text.fill(text);
+        self.delimiter.fill(separator);
+    }
+
+    pub fn next(self) Option<[u8]>
+    #(return: self.text.data) {
+        let (found,start,end) = self.cursor.step(self.text.data,self.delimiter.data);
+        if !found {return Option::None;}
+        return Option::Some(self.text.data[start..end]);
+    }
+}
+
+pub fn split(text: read str, separator: read str) Split {
+    return Split::new(text,separator);
+}
+
+/// Split initialized bytes with a UTF-8 delimiter. The input is copied
+/// explicitly so the iterator does not mask the caller's storage.
+pub fn split_bytes(bytes:read [u8], separator:read str) Split {
+    let parts=Split::new("",separator);
+    let at:usize=0;
+    while at<bytes.len() {
+        let byte=bytes[at];
+        parts.text.append(byte);
+        at+=1;
+    }
+    return parts;
+}

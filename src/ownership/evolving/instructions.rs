@@ -418,7 +418,7 @@ impl Engine<'_> {
                         .map_err(guard_error)?
                     {
                         state.set_reachable(under).map_err(invalid)?;
-                        engine.extend_prefix(state, receiver.as_ref().unwrap())?;
+                        engine.resize_prefix(state, receiver.as_ref().unwrap())?;
                     }
                     state.set_reachable(when).map_err(invalid)?;
                 }
@@ -438,7 +438,7 @@ impl Engine<'_> {
                         })?;
                         state.require_owned_field(field, &items, under)?;
                         state.set_reachable(under).map_err(invalid)?;
-                        engine.extend_prefix(state, receiver)?;
+                        engine.resize_prefix(state, receiver)?;
                     }
                     state.set_reachable(when).map_err(invalid)?;
                     let mut moved =
@@ -484,20 +484,10 @@ impl Engine<'_> {
                         .map_err(guard_error)?
                     {
                         let receiver = receiver.as_ref().unwrap();
-                        let derived = state
-                            .position(receiver)
-                            .unwrap()
-                            .bounds
-                            .clone()
-                            .predicate(&mut state.guards, |b| b.derived)
-                            .map_err(guard_error)?;
-                        let conflict = state.guards.and(under, derived).map_err(guard_error)?;
-                        if !state.guards.is_false(conflict).map_err(guard_error)? {
-                            return Err(ValidationError::Bounds(BoundsError::OutOfBounds));
-                        }
+                        state.set_reachable(under).map_err(invalid)?;
+                        engine.require_original_prefix(state, receiver)?;
                         if scalar.is_some() {
-                            state.set_reachable(under).map_err(invalid)?;
-                            engine.extend_prefix(state, receiver)?;
+                            engine.resize_prefix(state, receiver)?;
                         }
                     }
                     state.set_reachable(when).map_err(invalid)?;
@@ -514,18 +504,34 @@ impl Engine<'_> {
                     output,
                     origin,
                     shape,
-                    ..
+                    kind,
                 } => {
+                    let discard = matches!(kind, crate::types::SequenceQueryKind::DiscardLast(_));
                     result.actions.extend(
                         engine
                             .operand_operations_evolving(state, source, |_, source| {
                                 Ok(Operation::AccessOperand {
                                     source: source.clone(),
-                                    write: false,
+                                    write: discard,
                                 })
                             })?
                             .actions,
                     );
+                    if discard {
+                        let regions = engine.owned_regions_evolving(state, source)?;
+                        let positions = engine.resolve_evolving_regions(state, &regions, true)?;
+                        let when = state.reachable();
+                        for (under, receiver) in positions
+                            .guarded_values(&mut state.guards, when)
+                            .map_err(guard_error)?
+                        {
+                            state.set_reachable(under).map_err(invalid)?;
+                            let receiver = receiver.as_ref().unwrap();
+                            engine.require_original_prefix(state, receiver)?;
+                            engine.resize_prefix(state, receiver)?;
+                        }
+                        state.set_reachable(when).map_err(invalid)?;
+                    }
                     let made = engine.bind_value_evolving(
                         state,
                         *output,

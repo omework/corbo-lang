@@ -57,6 +57,10 @@ pub(super) fn build(
             include_str!("../../stdlib/native/runtime/include/corbo/runtime.h"),
         ),
         (
+            include.join("sync.hpp"),
+            include_str!("../../stdlib/native/runtime/include/corbo/sync.hpp"),
+        ),
+        (
             src.join("internal.hpp"),
             include_str!("../../stdlib/native/runtime/src/internal.hpp"),
         ),
@@ -77,9 +81,8 @@ pub(super) fn build(
     for (file, text) in files {
         std::fs::write(&file, text).map_err(|e| PackageError::io(&file, e))?;
     }
-    let executable = work
-        .0
-        .join(format!("program{}", std::env::consts::EXE_SUFFIX));
+    let windows = target.os == crate::program::OperatingSystem::Windows;
+    let executable = work.0.join(if windows { "program.exe" } else { "program" });
     let compiler = cxx
         .map(|s| s.to_owned())
         .or_else(|| std::env::var_os("CXX"))
@@ -163,6 +166,10 @@ pub(super) fn build(
             .args(&objects)
             .arg("-o")
             .arg(&executable);
+        if windows {
+            // Import libraries must follow their consumers for MinGW.
+            command.args(["-lws2_32", "-lbcrypt", "-ladvapi32"]);
+        }
         if let Some(sdk) = sdk {
             command.arg("-isysroot").arg(sdk);
         }

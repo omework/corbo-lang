@@ -1,11 +1,11 @@
 # Corbo standard library
 
-The standard library is being rewritten from `../corbo-lang/stdlib` for the
-current Corbo syntax, Zero Ref ownership model and shared compiler pipeline.
-[The migration ledger](MIGRATION.md) covers all 107 reference source files and
-records the remaining interface decisions. This is not yet a complete std.
+The Corbo rewrite uses ordinary Zero Ref ownership, bounded storage and
+the shared compiler pipeline. [The migration ledger](MIGRATION.md) covers
+107 reference files. [Review decisions](../docs/stages/115-stdlib-completion.md)
+describe the changed contracts and platform limits.
 
-The implemented APIs are:
+## Installed APIs
 
 | Module | API | Behavior |
 | --- | --- | --- |
@@ -27,8 +27,19 @@ The implemented APIs are:
 | `std::net::ipv4` | `Addr`, `SocketAddr`, `from_parts` | Network-order octet packing, numeric endpoints and decimal SocketAddr::parse |
 | `std::net` | `SocketError`, `Datagram`, `datagram` | OS error codes, receive byte counts and decoded sender metadata |
 | `std::sys::unix::native` | `stats`, `seek`, `close`, `sync_all`, `unsupported_permissions` | POSIX descriptor metadata, checked offsets/handles, close and sync contracts |
-| `std::iter` | iter, Iter, Filter, Map, Reduce | Scoped input, same-type mapping, empty reduction and collection into a retaining sink |
-| `std::Vector<T>` | new, len, capacity, is_empty, push, index | In-place construction through `v.new(...)` and `v.push(...)`, including loops over self-contained items |
+| `std::iter` | iter, Iter, Filter, Map, Into, Reduce | Scoped input, type-changing maps, scoped captures, empty reduction and collection |
+| `std::Vector<T>` | new, len, capacity, is_empty, push, index, pop, pop_clone, clear | In-place loop construction, independent scalar buffers and explicit object cloning |
+| `std::collections` | HashMap, Pool, PoolError, A | Scalar values and collision chains, stable typed slots, Full before insertion and scoped reacquisition |
+| `std` | String, BoundedString, BoundedStringError | Region-backed UTF-8 bytes, checked slicing, bounded replacement and split |
+| `std::text` | split, Split, byte_len, byte_at | Owned input snapshot, empty and trailing pieces, byte access |
+| `std::runtime` | block_on, block_on_with | Drive an async status callable from synchronous main |
+| `std::thread` | run, run_with | Joined worker with retained send inputs |
+| `std::sync`, `std::sync::channel` | Mutex, MutexGuard, Channel | Integer payloads, endpoints, guard cleanup and FIFO close with draining |
+| `std::sync::asyn` | lock, channel | Await acquisition, send and receive |
+| `std::io::asyn`, `std::time::asyn` | file operations, Timer, sleep | Blocking work dispatched to a dedicated worker |
+| `std::net::asyn` | tcp, udp | Loopback-tested async socket adapters |
+| `std::env`, `std::runtime::metrics` | args, memory_stats | Checked UTF-8 argument reads and managed byte counters |
+| `std::net::tls::openssl` | connect, accept, Connection | TLS 1.3, explicit trust and identity checks, scoped sockets |
 | `std::encoding` | hex, binary, base64, der, pem | Caller-owned initialized output and explicit errors |
 | `std::compression::gzip`, `std::compression::zstd` | Encoder, Decoder | Caller-owned staging and scratch through handles. See [streaming contracts](../docs/stages/110-stdlib-streams-and-keys.md). |
 | `std::compression::zstd` | compress, decompress, compress_with_dictionary, decompress_with_dictionary, Params | Caller-owned initialized workspace of 36,864 u64 words for compression and 131,072 bytes for decoding |
@@ -36,7 +47,7 @@ The implemented APIs are:
 | `std::crypto::aes` | cbc_encrypt_padded, cbc_decrypt_padded | AES-256-CBC, checked key and IV lengths, PKCS#7 padding |
 | `std::crypto::pkcs8` | encrypt_der, decrypt_der, encrypt_pem, decrypt_pem | PBES2 with caller-bounded iteration count on input |
 | `std::crypto::aes` | AES128GCM, AES256GCM, Tag | Detached authentication with initialized output and target-enabled AES and GHASH |
-| `std::net::tls` | Certificate::from_message, context_range, der_range, extensions_range, server_key | Checked framing and server path rejection. Successful trust path unverified. [Session I/O](../docs/stages/113-blocking-sockets.md) tested with private inputs only |
+| `std::net::tls` | Certificate::from_message, context_range, der_range, extensions_range, server_key | Checked framing, signed trust acceptance and rejection. [Session I/O](../docs/stages/113-blocking-sockets.md) tested with private inputs only |
 | `std::net::tls::keys` | Transcript, HKDF, traffic_secret, verify_finished | TLS 1.3 SHA-256 schedule through record keys and Finished |
 | `std::net::tls::record` | encode_plaintext, decode_plaintext, read_record, write_record, RecordCipher | Bounded blocking streams and protected records with sticky failure |
 | `std::crypto::sha256` | Sha256, digest, Digest, hmac, hmac_parts, hkdf_extract, hkdf_expand | Portable and target-enabled streaming, snapshots and bounded output |
@@ -45,14 +56,14 @@ The implemented APIs are:
 | `std::crypto::pbkdf2` | derive_sha256 | HMAC-SHA-256 output into initialized bytes |
 | `std::crypto::sha3` | digest224/256/384/512, shake128/256 | SHA-3 streams and extendable output |
 | `std::crypto::md5` | Md5, digest | Legacy checksum interoperability only |
-| `std::crypto::random` | fill | OS entropy on Unix |
-| `std::crypto::argon2id` | Params, derive | Caller supplies initialized blocks of 128 u64 words each. The small test is very slow. |
+| `std::crypto::random` | fill | OS entropy on Unix and Windows |
+| `std::crypto::argon2id` | Params, derive | Caller supplies initialized blocks of 128 u64 words each. The standard fixture uses eight blocks. |
 | `std::crypto::rsa` | public/private DER and PEM import and export | Parse and wrap canonical PKCS#1 syntax. Key arithmetic is outside this API |
-| `std::crypto::p256` | spki_point_offset, PublicKey, SigningKey, EphemeralKey | Public DER and PEM, scalar sampling, unencrypted SEC1 and PKCS#8 imports. Full signature and agreement operations are experimental and unverified. |
-| `std::crypto::x509` | Certificate, PublicKey, validate_server_chain, validate_server_path | Parse v3, import SEC1, round-trip DER and PEM, reject invalid paths. Successful signed chains remain unverified. |
+| `std::crypto::p256` | spki_point_offset, PublicKey, SigningKey, EphemeralKey | Public DER and PEM, scalar sampling, unencrypted SEC1 and PKCS#8 import and export. Extended tests cover signatures and agreement. |
+| `std::crypto::x509` | Certificate, PublicKey, validate_server_chain, validate_server_path | Parse v3, import SEC1, round-trip DER and PEM, validate signed paths and reject invalid paths. |
 | `std::crypto::x509` | valid_dns_name | DNS syntax only |
 | `std::sys::unix` | File | Open, read, write, positioned operations, metadata, sync, truncate, rename and delete |
-| `std::sys::net` | PlatformSocket | Unix TCP and UDP with automatic cleanup, Windows checked only |
+| `std::sys::net` | PlatformSocket | TCP and UDP with automatic cleanup, Unix readiness and Windows completion ports |
 
 Use the source directory explicitly while working from this checkout:
 
@@ -75,7 +86,10 @@ fn main() i64 {
 Ordinary argument acquisitions and restitution apply. Scalar assignments copy;
 there is no user Copy trait, reference type or mut qualifier. Duration conversion
 overflow is a fatal checked-arithmetic failure. Clock native execution is tested
-on the development macOS target and in x86_64 and aarch64 Linux containers. Windows file, socket, clock and entropy sources pass check for both supported target spellings. Windows native emission remains unavailable. Timer/sleep use the shared finite repeated-result placement
+on the development macOS target and in x86_64 and aarch64 Linux containers. The Windows
+x86-64 compatibility run uses MinGW and Wine. File creation with explicit
+permissions requires a filesystem that can preserve the requested DACL.
+Default file creation is checked separately. Timer/sleep use the shared finite repeated-result placement
 proof, with native success and injected clock-failure coverage.
 Primitive `[T]` queries `len(self: read) usize` and `capacity(self: read) usize`
 are available. A derived range reports only its narrowed capacity.
@@ -84,7 +98,12 @@ region. For example, `points.push(x, y)` invokes the constructor of Point.
 For a scalar, `v.push(n)` copies the value and keeps n available.
 Raw sequence push and items with independent attachments still require
 finite insertion evidence.
-String, the remaining collection APIs and executor bindings are pending.
+Use `v.pop()` for scalars and `v.pop_clone()` for values with an explicit
+clone method. [Nested buffers](tests/vector_string.crb) keep their own regions.
+[Pool access](tests/pool.crb) uses a scoped A. Call `pool.next_slot()` before
+construction to handle a full pool without a fatal capacity failure.
+[String slices](tests/text_owned.crb) temporarily acquire byte ranges.
+Splitting copies the input to an owned iterator snapshot.
 
 ## Buffered streams
 
@@ -125,30 +144,34 @@ python3 stdlib/tests/run.py http http_input http_fixed http_chunk http_outcomes 
 python3 stdlib/tests/run.py public_file public_file_errors
 python3 stdlib/tests/run.py tcp udp buffered_tcp socket_errors platform_error tls_tcp session_tcp
 python3 stdlib/tests/socket_cleanup.py
-python3 stdlib/tests/targets.py
+python3 stdlib/tests/run.py --compiler target/release/corboc-rs --extended
+python3 stdlib/tests/inventory.py target/release/corboc-rs
+python3 stdlib/tests/targets.py target/release/corboc-rs
+python3 stdlib/tests/provider.py target/release/corboc-rs
 sh stdlib/tests/linux.sh
 ```
 
-The `--extended` option adds four P-256 clients. They can also be named directly.
-`scalar`, `agreement`, `sign` and `ecdsa`. These can take hours. Set
-`--run-timeout SECONDS` to choose a native time limit per client. Build
-and execution have separate deadlines. A timeout counts as a failure.
-Keep the full vectors separate from the nonce, key input and bit-step
-checks when reporting results.
+The extended set adds scalar multiplication, agreement, signing, verification,
+signed certificate trust and the TLS certificate message. Use `--run-timeout`
+to change each executable's deadline. A build or execution timeout fails
+the client. The private helpers and public API clients have separate names.
 
-The Linux script requires Docker with support for the selected architectures.
-Pass `amd64` or `arm64` to run a single architecture. It builds the frozen
-compiler offline inside the container, mounts inputs read-only and tests
-loopback with external networking disabled.
+The inventory loads every applicable source module in small batches. The
+targets script emits C++ for 78 concrete Windows and Linux combinations.
+The Linux runner needs Docker and supports `amd64` and `arm64`. It builds
+offline and runs loopback in an isolated container.
 
-The targets script checks the platform, GCM and SHA-256 clients for Windows and
-emits C++ for Linux on x86_64 and aarch64. The main runner executes native
-clients on macOS and accepts individual client names. Allow extra time for
-Argon2id. Its eight-block test took over ten minutes on the development host. The split case checks UTF-8 piece boundaries on initialized bytes. It covers
-the private cursor only. The reactor case checks the private readiness queue. The hello case checks handshake framing. Each runs in a fresh temporary
-directory. Socket clients need local loopback access. The zstd case
-checks private framing, checksum and table helpers. The fse, huffman and literals cases check Zstandard entropy and literal decoding. The identity and extensions cases exercise private X.509 helpers. See [Stage 107](../docs/stages/107-stdlib-migration.md)
-for test limits and [the ledger](MIGRATION.md) for missing APIs.
+The Windows runner uses the normal build command. On a native machine run
+`python3 stdlib/tests/windows.py target/release/corboc-rs.exe`. For compatibility
+testing add `--cxx /absolute/path/to/mingw-wrapper --wine /path/to/wine64`.
+Use a POSIX-thread MinGW toolchain with runtime DLLs available or link them
+statically in the wrapper. The Wine set excludes the two strict ACL clients.
+
+The provider runner needs OpenSSL, pkg-config, Python ssl and local loopback.
+It creates temporary test credentials and checks both endpoints against an
+independent peer. Build applications using this provider with
+`--cxx "$PWD/stdlib/native/openssl-cxx"`. Set CORBO_CXX to select the underlying
+compiler. Clients without that provider have no additional link requirement.
 
 Errors are ordinary declared types. `?` propagates compatible failures; changes
 of error type are written explicitly. Cumulative std::Error absorption and implicit

@@ -4,12 +4,15 @@ use std::Result;
 use std::Option;
 use std::net::SocketError;
 use std::net::ipv4::{SocketAddr,from_parts};
-use std::sys::net::{PlatformSocket,SocketSetup};
+use std::sys::net::{PlatformSocket,SocketSetup,socket_descriptor};
 
 pub struct Connection {
     inner: PlatformSocket;
     local: SocketAddr;
     remote: SocketAddr;
+
+    /// The socket stays owned by the connection throughout a native call.
+    pub fn descriptor(self: read) u64 { return socket_descriptor(self.inner); }
 
     new(inner: retain PlatformSocket, local: retain SocketAddr, remote: retain SocketAddr)
     #(return: (inner,local,remote)) {
@@ -33,6 +36,10 @@ pub struct Connection {
     pub fn write(self, buffer: read [u8]) Result<usize,SocketError> {
         if buffer.len() == 0 { return Result::Ok(0); }
         return self.inner.send(buffer);
+    }
+
+    pub fn receive_ready(self, buffer:[u8]) Result<usize,SocketError> {
+        return self.inner.receive_ready(buffer);
     }
 
     pub fn read(self, buffer: [u8]) Result<usize,SocketError> {

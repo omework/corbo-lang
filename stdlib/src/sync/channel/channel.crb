@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Bounded FIFO. Each endpoint owns a claim on the same native resource.
+//! Scalar messages have no destruction or restitution obligations.
+use std::{Option,Result};
+pub enum ChannelError { InvalidCapacity, Closed }
+
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+pub struct Channel {
+    raw: usize;
+    new(handle:read usize) { self.raw=handle; }
+
+    pub fn open(capacity:read usize) Result<Channel<T>,ChannelError> {
+        if capacity==0 {return Result::Err(ChannelError::InvalidCapacity);}
+        let handle:usize=0;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                ${handle}=reinterpret_cast<uintptr_t>(new corbo_sync::Channel(${capacity}));
+            }
+        }
+        return Result::Ok(Channel<T>::new(handle));
+    }
+
+    pub fn endpoint(self:read) Channel<T> {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Channel*>(${handle})->retain();
+            }
+        }
+        return Channel<T>::new(handle);
+    }
+
+    pub fn send(self, value: read T) Result<(),ChannelError> {
+        let handle=self.raw;
+        let ok=false;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                ${ok}=reinterpret_cast<corbo_sync::Channel*>(${handle})->send(static_cast<uint64_t>(${value}));
+            }
+        }
+        if !ok {return Result::Err(ChannelError::Closed);}
+        return Result::Ok(());
+    }
+
+    pub fn recv(self) Option<T> {
+        let handle=self.raw;
+        let ok=false;
+        let value:T=0;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                uint64_t bits=0;
+                ${ok}=reinterpret_cast<corbo_sync::Channel*>(${handle})->receive(bits);
+                memcpy(&${value},&bits,sizeof(${value}));
+            }
+        }
+        if !ok {return Option::None;}
+        return Option::Some(value);
+    }
+
+    pub fn close(self) {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Channel*>(${handle})->close();
+            }
+        }
+    }
+
+    fn clean(self) {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Channel*>(${handle})->release();
+            }
+        }
+    }
+}

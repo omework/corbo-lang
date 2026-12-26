@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Construct once in the pool and reacquire a slot after its previous A ends.
+use std::Result;
+
+pub enum PoolError { Full }
+
+#(type:T)
+pub struct Pool: storage<T>(slots) {
+    slots: [T];
+    pub new() {}
+    alias insert = new;
+
+    system fn offset(self) usize {
+        if T::SIZE == 0 {return self.slots.len();}
+        return self.slots.len()*T::SIZE;
+    }
+
+    pub fn len(self: read) usize {return self.slots.len();}
+    pub fn capacity(self: read) usize {return self.slots.capacity();}
+
+    /// Check capacity before constructing an object with arbitrary arguments.
+    pub fn next_slot(self: read) Result<usize,PoolError> {
+        let n = self.slots.len();
+        if n == self.slots.capacity() {return Result::Err(PoolError::Full);}
+        return Result::Ok(n);
+    }
+
+    pub fn clear(self) {
+        while self.slots.len() > 0 { self.slots.discard_last(); }
+    }
+
+    pub fn index(self, i: read usize) T
+    #(return: partial self.slots in scope(i: unique)) {
+        return self.slots[i];
+    }
+}
+
+#(type:T)
+pub struct A: scoped !send {
+    address: Address<T>;
+    pub new(value:T)
+    #(return: value) {
+        unchecked { self.address = addrof(value); }
+    }
+    pub fn deref(self) T
+    #(return: self) {
+        unchecked { return valueof<T>(self.address); }
+    }
+}

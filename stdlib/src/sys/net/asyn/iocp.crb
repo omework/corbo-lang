@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+#(if: target.os == "windows")
+use std::sys::net::receive_until;
+
+/// A timeout requests cancellation. A racing successful completion wins.
+pub async fn receive_timeout(socket:PlatformSocket, buffer:[u8], milliseconds:read u32) Result<usize,SocketError> {
+    unchecked { @c++ { corbo_offload_next(control->current); } }
+    return timed_read(socket,buffer,milliseconds).await;
+}
+
+async fn timed_read(socket:PlatformSocket, buffer:[u8], milliseconds:read u32) Result<usize,SocketError> {
+    return receive_until(socket,buffer,milliseconds);
+}
+#(endif)

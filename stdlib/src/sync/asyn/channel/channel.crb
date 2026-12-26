@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Async endpoints use the same FIFO and close contract as blocking endpoints.
+use std::sync::channel::{Channel,ChannelError};
+use std::{Option,Result};
+
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+pub async fn send(output: Channel<T>, value: read T) Result<(),ChannelError> {
+    unchecked { @c++ { corbo_offload_next(control->current); } }
+    return write_item(output,value).await;
+}
+
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+async fn write_item(output: Channel<T>, value: read T) Result<(),ChannelError> {
+    return output.send(value);
+}
+
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+pub async fn recv(input: Channel<T>) Option<T> {
+    unchecked { @c++ { corbo_offload_next(control->current); } }
+    return read_item(input).await;
+}
+
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+async fn read_item(input: Channel<T>) Option<T> {
+    return input.recv();
+}

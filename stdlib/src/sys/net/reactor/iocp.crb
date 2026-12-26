@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+#(if: target.os == "windows")
+// One completion port per active asynchronous socket. Socket ownership
+// excludes concurrent submissions, so a completion has one exact consumer.
+pub fn attach(fd: read u64) usize {
+    let port:usize=0;
+    unchecked {
+        @c++(includes={"winsock2.h","windows.h"}) {
+            ${port}=reinterpret_cast<uintptr_t>(CreateIoCompletionPort(
+                reinterpret_cast<HANDLE>(${fd}),nullptr,1,1));
+        }
+    }
+    return port;
+}
+
+pub fn release(port:read usize) {
+    unchecked {
+        @c++(includes={"winsock2.h","windows.h"}) {
+            if (${port}) CloseHandle(reinterpret_cast<HANDLE>(${port}));
+        }
+    }
+}
+
+// Cancellation also completes. Drain before the OVERLAPPED or buffer dies.
+pub fn receive(port:read usize, fd:read u64, bytes:[u8], timeout:read u32) (i64,usize) {
+    let size=bytes.len();
+    if size==0 {return (0,0);}
+    let count:usize=0;
+    let status:i64=0;
+    unchecked {
+        let start=addrof(bytes[0]);
+        @c++(includes={"winsock2.h","windows.h","stdlib.h"}) {
+            HANDLE queue=reinterpret_cast<HANDLE>(${port});
+            SOCKET socket=static_cast<SOCKET>(${fd});
+            OVERLAPPED op{};
+            DWORD flags=0, transferred=0;
+            WSABUF buf{static_cast<ULONG>(${size}>MAXDWORD ? MAXDWORD : ${size}),
+                       static_cast<char*>(${start})};
+            const int rc=WSARecv(socket,&buf,1,nullptr,&flags,&op,nullptr);
+            const int err=rc==SOCKET_ERROR ? WSAGetLastError() : 0;
+            if (err && err!=WSA_IO_PENDING) ${status}=-err;
+            else {
+                ULONG_PTR key=0;
+                OVERLAPPED* done=nullptr;
+                BOOL ok=GetQueuedCompletionStatus(queue,&transferred,&key,&done,${timeout});
+                if (!done) {
+                    CancelIoEx(reinterpret_cast<HANDLE>(socket),&op);
+                    ok=GetQueuedCompletionStatus(queue,&transferred,&key,&done,INFINITE);
+                }
+                if (done!=&op || key!=1) abort();
+                if (ok) ${count}=transferred;
+                else ${status}= -static_cast<int64_t>(GetLastError());
+            }
+        }
+    }
+    return (status,count);
+}
+#(endif)

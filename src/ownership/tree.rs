@@ -25,19 +25,24 @@ impl ValueShape {
                 .any(|child| child.contains_address(types))
     }
 
-    /// Dynamic prefixes can summarize inline values. An external binding,
-    /// nested region or scoped limit still needs the individual item record.
+    /// A definitive scalar buffer has no outstanding inputs. Its backing
+    /// is instantiated per prepared slot. Other external identities still
+    /// require the individual item record.
     pub(super) fn requires_item_identity(&self, types: &crate::types::TypeTable) -> bool {
         self.opaque
             || types.is_scoped(self.ty)
-            || matches!(
-                types.get(self.ty),
+            || match types.get(self.ty) {
+                Some(crate::types::Type::Sequence(item)) => {
+                    !matches!(types.get(*item), Some(crate::types::Type::Builtin(kind))
+                        if *kind != crate::ast::BuiltinTypeKind::Str)
+                }
                 Some(
-                    crate::types::Type::Sequence(_)
-                        | crate::types::Type::Future(_)
-                        | crate::types::Type::Callable(_)
-                )
-            )
+                    crate::types::Type::Future(_)
+                    | crate::types::Type::Address(_)
+                    | crate::types::Type::Callable(_),
+                ) => true,
+                _ => false,
+            }
             || self
                 .children
                 .values()

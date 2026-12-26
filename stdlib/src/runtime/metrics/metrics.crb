@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Independent process-wide samples of Corbo-managed byte counts.
+pub struct MemoryStats {
+    virtual_bytes: usize;
+    backed_bytes: usize;
+    payload_bytes: usize;
+
+    new(v: read usize, b: read usize, p: read usize) {
+        self.virtual_bytes = v;
+        self.backed_bytes = b;
+        self.payload_bytes = p;
+    }
+
+    pub fn reserved(self: read) usize { let n = self.virtual_bytes; return n; }
+    pub fn committed(self: read) usize { let n = self.backed_bytes; return n; }
+    pub fn occupied(self: read) usize { let n = self.payload_bytes; return n; }
+}
+
+pub fn memory_stats() MemoryStats {
+    let v: usize = 0;
+    let b: usize = 0;
+    let p: usize = 0;
+    unchecked {
+        @c++ {
+            const auto stats = corbo_memory_stats();
+            ${v} = stats.reserved;
+            ${b} = stats.committed;
+            ${p} = stats.occupied;
+        }
+    }
+    return MemoryStats::new(v,b,p);
+}

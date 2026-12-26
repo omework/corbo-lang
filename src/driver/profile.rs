@@ -72,6 +72,13 @@ impl OptimizationOptions {
         if target != host && toolchain == Toolchain::Clang {
             common.push(format!("--target={}", triple(target)));
         }
+        if target.os == O::Windows {
+            common.extend([
+                "-DNOMINMAX".into(),
+                "-DWIN32_LEAN_AND_MEAN".into(),
+                "-D_WIN32_WINNT=0x0602".into(),
+            ]);
+        }
         let mut generated = common.clone();
         generated.push("-fno-exceptions".into());
         // Runtime containers/thread launch and foreign callbacks retain internal

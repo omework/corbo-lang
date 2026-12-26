@@ -116,3 +116,20 @@ fn queue_wait(queue: read i64) usize {
     return token;
 }
 #(endif)
+
+#(if: target.os == "macos" || target.os == "linux")
+// Called on a blocking worker. Completion of that child wakes its parent.
+pub fn wait_one(socket:read u64, interests:read u64) i64 {
+    let queue=queue_create();
+    if queue < 0 {return queue;}
+    let status=queue_watch(queue,socket,interests,4);
+    if status==0 {
+        let event=queue_wait(queue);
+        if event==0 {status= -5;}
+    }
+    unchecked {
+        @c++(includes={"unistd.h"}) { ::close(static_cast<int>(${queue})); }
+    }
+    return status;
+}
+#(endif)

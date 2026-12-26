@@ -41,6 +41,6 @@ fn main() i64 {
     name.data.push(111); name.data.push(115); name.data.push(116);
     let n = child.load(97)?.return(1);
     let m = anchor.load(98)?.return(2);
-    if n != 364 || m != 366 { return 3; }
+    if n != LEAF_SIZE || m != 366 { return 3; }
     return check_path_fixture(child.data[0..n],anchor.data[0..m],name.data);
 }

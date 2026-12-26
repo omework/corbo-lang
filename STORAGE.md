@@ -155,9 +155,13 @@ records between insertions. Indexing still creates a checked acquisition
 of the selected element. A live conflicting acquisition prevents another
 insertion. Cleanup visits the actual initialized items in reverse order.
 
-An item can itself own a separate region or carry a scoped address receipt.
-Those resources still need individual lifetime evidence. A repeated site
-that would reuse one such resource for multiple live items is rejected.
+An item may contain a separately reserved scalar buffer. Each prepared
+slot receives its own bounded child region. The parent records that child's
+reservation and byte offset. Removing the item finalizes it before releasing
+the child and retiring the slot metadata. This permits repeated construction
+without sharing one backing reservation among live items. Scoped receipts
+and other outstanding external identities still require individual evidence.
+See [Stage 115](docs/stages/115-stdlib-completion.md) for the review decisions.
 The existing raw sequence operation `[T].push(value)` retains its own
 contract. The [raw sequence reproducer](docs/reproducers/std-freeze/clients/repeat.crb)
 and the [Vector loop](stdlib/tests/vector.crb) exercise different operations.

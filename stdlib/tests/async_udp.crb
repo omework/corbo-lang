@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::Result;
+use std::runtime::block_on;
+use std::net::asyn::udp;
+use std::net::ipv4::from_parts;
+use std::net::SocketError;
+
+#(datastack:region_size=1K)
+struct Bytes { data:[u8]; new(){} }
+async fn exchange() Result<i64,SocketError> {
+    let server=udp::bind(from_parts(2130706433,0))?;
+    let target=server.addr();
+    let client=udp::connect(target).await?;
+    let bytes=Bytes::new(); bytes.data.push(77);
+    let sent=udp::send(client,bytes.data).await?;
+    if sent!=1 {return Result::Ok(2);}
+    bytes.data[0]=0;
+    let packet=udp::recv_from(server,bytes.data).await?;
+    if packet.count()!=1 || bytes.data[0]!=77 {return Result::Ok(3);}
+    let sender=packet.sender();
+    let local=client.addr();
+    if sender.port()!=local.port() {return Result::Ok(4);}
+    let reply=udp::send_to(server,bytes.data[0..0],sender).await?;
+    if reply!=0 {return Result::Ok(5);}
+    let count=udp::recv(client,bytes.data).await?;
+    if count!=0 {return Result::Ok(6);}
+    let last=udp::send(client,bytes.data).await?;
+    if last!=1 {return Result::Ok(8);}
+    match udp::recv_from(server,bytes.data[0..0]).await {
+        Result::Err(SocketError::DatagramTooLarge)=>{return Result::Ok(42);},
+        _=>{return Result::Ok(7);}
+    }
+}
+async fn application() i64 {
+    match exchange().await {Result::Ok(code)=>{return code;},_=>{return 1;}}
+}
+
+fn main() i64 { return block_on(application); }

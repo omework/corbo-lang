@@ -65,14 +65,20 @@ SINGLE_SOURCE = {"net/tls", "crypto/p256", "crypto/x509"}
 
 
 def test_source(work, key):
-    if key in {"cert_policy", "cert_trust"}:
+    if key in {"cert_policy", "cert_trust", "tls_trust"}:
         fixtures = STD / "tests/fixtures/x509"
         for path, name in [("leaf.pem", "a"), ("root.pem", "b")]:
             der = ssl.PEM_cert_to_DER_cert((fixtures / path).read_text())
+            if key == "tls_trust" and name == "a":
+                entry = len(der).to_bytes(3, "big") + der + bytes(2)
+                body = bytes(1) + len(entry).to_bytes(3, "big") + entry
+                der = bytes([11]) + len(body).to_bytes(3, "big") + body
+            if name == "a":
+                leaf_size = len(der)
             (work / name).write_bytes(der)
             (work / name).chmod(0o600)
         source = work / "checks.crb"
-        source.write_bytes((fixtures / "input.crb").read_bytes() + b"\n" + CLIENTS[key].read_bytes())
+        source.write_bytes(CLIENTS[key].read_bytes() + b"\n" + (fixtures / "input.crb").read_bytes().replace(b"LEAF_SIZE", str(leaf_size).encode()))
         return source
     if key not in INTERNAL:
         return CLIENTS[key]
@@ -94,10 +100,18 @@ def test_source(work, key):
 
 # Each scalar multiplication runs all 256 bit transitions. Keep
 # these additional vectors selectable without changing the existing suite.
-EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust"}
+EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust", "tls_trust"}
 
 
 NEGATIVE = {
+    "string": [("string_write", "ReadOnly(")],
+    "vector_pop": [
+        ("discard_read", "ReadOnly("),
+        ("discard_view", "Bounds(OutOfBounds)"),
+        ("pop_alias", "Unavailable("),
+        ("pop_move", "PartialRetain("),
+    ],
+    "pool": [("pool_conflict", "DanglingTarget(")],
     "session_tcp": [("session_private", '"new" is private to its defining module')],
     "buffered_reader": [
         ("buffered_masked", "Inactive("),
@@ -155,10 +169,16 @@ def run(compiler, key, run_timeout=None, cpu=None):
             timeout = 1200
         if key in EXTENDED:
             timeout = 14400
-        result = subprocess.run([binary], cwd=work, timeout=run_timeout or timeout)
+        arguments = [binary, "A"] if key == "process" else [binary]
+        result = subprocess.run(arguments, cwd=work, timeout=run_timeout or timeout,
+                                stdout=subprocess.PIPE if key == "vector_cleanup" else None)
+        if key == "vector_cleanup" and result.stdout != b"3 3 2 1 4 ":
+            raise RuntimeError(f"wrong item cleanup order {result.stdout!r}")
         if result.returncode != 42:
             raise RuntimeError(f"expected exit 42, got {result.returncode}")
-        if key in {"files", "buffered_file", "public_file", "public_file_errors"} and ((work / "a").exists() or (work / "b").exists()):
+        if key == "file_default" and (work / "file-default").exists():
+            raise RuntimeError("default mode test left a file behind")
+        if key in {"files", "async_file", "buffered_file", "public_file", "public_file_errors"} and ((work / "a").exists() or (work / "b").exists()):
             raise RuntimeError("file cleanup failed")
 
 

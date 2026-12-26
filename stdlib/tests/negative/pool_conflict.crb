@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::collections::Pool;
+use std::collections;
+#(datastack:region_size=4K)
+struct Counter {
+    n:i64;
+    new(n:read i64) {self.n=n;}
+    pub fn bump(self) {self.n = self.n + 1;}
+    pub fn value(self: read) i64 {return self.n+0;}
+}
+fn main() i64 {
+    let pool=Pool<Counter>::new();
+    pool.insert(40);
+    pool.insert(10);
+    {
+        let a=collections::A<Counter>::new(pool.index(0));
+        let conflict=collections::A<Counter>::new(pool.index(0));
+        a.bump();
+    }
+    {
+        let b=collections::A<Counter>::new(pool.index(1));
+        if b.value()!=10 {return 1;}
+    }
+    let c=collections::A<Counter>::new(pool.index(0));
+    c.bump();
+    return c.value();
+}

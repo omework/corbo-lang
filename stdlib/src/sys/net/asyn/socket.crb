@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The operation keeps the socket and buffer acquired through completion.
+use std::Result;
+use std::net::SocketError;
+use std::sys::net::PlatformSocket;
+
+pub async fn receive(socket: PlatformSocket, buffer:[u8]) Result<usize,SocketError> {
+    unchecked { @c++ { corbo_offload_next(control->current); } }
+    return read_one(socket,buffer).await;
+}
+
+async fn read_one(socket: PlatformSocket, buffer:[u8]) Result<usize,SocketError> {
+    return socket.receive_ready(buffer);
+}

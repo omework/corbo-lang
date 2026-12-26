@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::{String,BoundedString,BoundedStringError,Result};
+#(datastack:region_size=4K)
+fn main() i64 {
+    let s = String::new();
+    if !s.is_empty() { return 1; }
+    s.push_str("abc");
+    s.push_str("é");
+    if s.byte_len() != 5 { return 2; }
+    { let bytes = s.as_bytes(); if bytes[4] != 169 { return 3; } }
+    s.clear();
+    s.push_str("ok");
+    if s.len() != 2 { return 4; }
+    let b = BoundedString::new(4);
+    match b.set("hi") { Result::Ok(_) => {}, _ => {return 5;} }
+    match b.set("hello") { Result::Err(BoundedStringError::TooLong) => {}, _ => {return 6;} }
+    if b.len() != 2 { return 7; }
+    match b.set("x") { Result::Ok(_) => {}, _ => {return 8;} }
+    let last = b.as_bytes(); if last[0] != 120 { return 9; }
+    return 42;
+}

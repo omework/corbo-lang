@@ -31,6 +31,33 @@ pub struct Vector: storage<T>(data) {
         return self.data.len() == 0;
     }
 
+    /// Scalar assignment copies the result. The original slot is then retired.
+    pub fn pop(self) Option<T> {
+        let n = self.data.len();
+        if n == 0 {return Option::None;}
+        let item = self.data[n-1];
+        self.data.discard_last();
+        return Option::Some(item);
+    }
+
+    /// Objects are duplicated only by their explicit clone implementation.
+    pub fn pop_clone(self) Option<T> {
+        let n = self.data.len();
+        if n == 0 {return Option::None;}
+        let item = self.clone_at(n-1);
+        self.data.discard_last();
+        return Option::Some(item);
+    }
+
+    fn clone_at(self, i: read usize) T {
+        let last := self.data[i];
+        return last.clone();
+    }
+
+    pub fn clear(self) {
+        while self.data.len() > 0 { self.data.discard_last(); }
+    }
+
     pub fn index(self, i: read usize) T
     #(return: partial self.data in scope(i: unique)) {
         return self.data[i];

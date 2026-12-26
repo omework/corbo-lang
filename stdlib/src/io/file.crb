@@ -21,7 +21,7 @@ pub struct File {
         return open_file(path,mode,4294967295);
     }
 
-    pub fn create(path: read str, mode: read i64, perm: FilePerm) Result<File,FileError> {
+    pub fn create(path: read str, mode: read i64, perm: read FilePerm) Result<File,FileError> {
         let bits: u32 = 4294967295;
         match perm {
             FilePerm::DefaultMode => {},
@@ -107,7 +107,7 @@ pub struct File {
         return open_file(path,mode,4294967295);
     }
 
-    pub fn create(path: read str, mode: read i64, perm: FilePerm) Result<File,FileError> {
+    pub fn create(path: read str, mode: read i64, perm: read FilePerm) Result<File,FileError> {
         let bits: u32 = 4294967295;
         match perm {
             FilePerm::DefaultMode => {},
@@ -227,6 +227,12 @@ fn fits_offset(offset: read u64, size: read usize) bool {
     let count: u64 = 0;
     unchecked { @c++ { ${count} = ${size}; } }
     return count <= 9223372036854775807-offset;
+}
+
+/// Explicit permission bits for callers that already decoded FilePerm.
+pub fn create_with_mode(path: read str, mode: read i64, bits: read u32) Result<File,FileError> {
+    if bits > 511 { return Result::Err(FileError::InvalidOptions); }
+    return open_file(path,mode | 16,bits);
 }
 
 fn open_file(path: read str, mode: read i64, perm: read u32) Result<File,FileError> {

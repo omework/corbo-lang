@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Lazy monotonic timers. Blocking sleeps run outside the polling thread.
+use std::Result;
+use std::time::{Duration,Instant,Error};
+use std::time;
+
+async fn pause(deadline: read Instant) Result<(),Error> {
+    let remaining = deadline.remaining()?;
+    return time::sleep(remaining);
+}
+
+pub struct Timer {
+    deadline: Instant;
+
+    new(deadline: retain Instant)
+    #(return: deadline) { self.deadline = deadline; }
+
+    pub fn after(duration: read Duration) Result<Timer,Error> {
+        let now = Instant::now()?;
+        return Result::Ok(Timer::new(now.after(duration)));
+    }
+
+    pub fn at(deadline: retain Instant) Timer
+    #(return: deadline) { return Timer::new(deadline); }
+
+    pub async fn wait(self: read) Result<(),Error> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return pause(self.deadline).await;
+    }
+}
+
+pub async fn sleep(duration: read Duration) Result<(),Error> {
+    let timer = Timer::after(duration)?;
+    return timer.wait().await;
+}

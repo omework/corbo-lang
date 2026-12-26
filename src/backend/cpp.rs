@@ -107,7 +107,7 @@ pub(super) fn emit(info: &BackendInfo) -> String {
     let os = match info.target.os {
         crate::program::OperatingSystem::Macos => "defined(__APPLE__)",
         crate::program::OperatingSystem::Linux => "defined(__linux__)",
-        _ => "0",
+        crate::program::OperatingSystem::Windows => "defined(_WIN64)",
     };
     let arch = match info.target.arch {
         crate::program::Architecture::Aarch64 => "defined(__aarch64__)",
@@ -424,7 +424,7 @@ pub(super) fn emit(info: &BackendInfo) -> String {
     for r in f.requirement_resources.iter().rev() {
         writeln!(out, "  release(stack,attached[{}]);", r.id).unwrap();
     }
-    writeln!(out,"  release(stack,result);{async_stop}\n  return bits;\n}}\n#ifndef CORBO_NO_MAIN\nint main() noexcept {{\n  CorboStack* stack=corbo_stack_open({}ULL);\n  uint64_t result=corbo_entry(stack);\n  if(corbo_stack_info(stack).live_slots) corbo_generated::fail(\"live storage at program exit\");\n  corbo_stack_reclaim(stack); corbo_stack_close(stack);\n  return static_cast<int>(result & 255ULL);\n}}\n#endif",info.runtime.datastack_capacity).unwrap();
+    writeln!(out,"  release(stack,result);{async_stop}\n  return bits;\n}}\n#ifndef CORBO_NO_MAIN\nint main(int argc, char** argv) noexcept {{\n  corbo_generated::process_argc=argc; corbo_generated::process_argv=argv;\n  CorboStack* stack=corbo_stack_open({}ULL);\n  uint64_t result=corbo_entry(stack);\n  if(corbo_stack_info(stack).live_slots) corbo_generated::fail(\"live storage at program exit\");\n  corbo_stack_reclaim(stack); corbo_stack_close(stack);\n  return static_cast<int>(result & 255ULL);\n}}\n#endif",info.runtime.datastack_capacity).unwrap();
     out
 }
 
@@ -553,6 +553,19 @@ fn bind(out: &mut String, target: &Place, source: &str) {
 
 fn location(p: &Location) -> String {
     let base = match &p.base {
+        LocationBase::ItemRegion { slot, size, tail } => {
+            let bytes = match size {
+                CallbackSize::Fixed(n) => format!("{n}ULL"),
+                CallbackSize::CallerCapacity { fallback } => format!(
+                    "callback_capacity(allocation_context,{}ULL)",
+                    fallback.unwrap_or(0)
+                ),
+            };
+            format!(
+                "reserve_item_region(v[{}],{bytes},{}ULL,{tail}ULL)",
+                slot.0, p.alignment
+            )
+        }
         LocationBase::Prepared(slot) => format!("v[{}]", slot.0),
         LocationBase::Resource(i) => format!("resource[{i}]"),
         LocationBase::Input(s) => format!("a{}", s.0),
@@ -801,7 +814,22 @@ fn emit_instruction(
             target,
             site,
             stride,
+            alignment,
+            region_capacity,
         } => {
+            if let crate::types::SequenceQueryKind::DiscardLast(element) = query {
+                writeln!(out,r#"  {{Ref descriptor={};auto count=sequence_query(stack,descriptor,{stride}ULL,false);
+    if(!count || count>UINT64_MAX/{stride}ULL)fail("empty or invalid sequence discard");
+    auto* home=descriptor.home?descriptor.home:stack;
+    auto bounds=corbo_position_binding(home,descriptor.address,0);
+    if(!bounds.growth_limit.stack || corbo_address_info(bounds.current.stack,bounds.current.address).size!=count*{stride}ULL)fail("invalid discard authority");
+    Ref last=sequence_cell(stack,descriptor,count-1,{stride}ULL,{alignment}ULL);
+    last.definitive=true;
+    finalize_{}(stack,last,{});
+    corbo_position_shrink(home,descriptor.address,0,{stride}ULL);
+    store(stack,view(stack,descriptor,8,8,8),K{{64,0}},count-1);
+  }}"#,place(source),element.index(),allocation_context(region_capacity)).unwrap();
+            }
             let capacity = matches!(query, crate::types::SequenceQueryKind::Capacity);
             writeln!(out, "  v[{}]={};store(stack,v[{}],K{{64,0}},sequence_query(stack,{},{}ULL,{capacity}));", target.0, allocation(f, *site), target.0, place(source), stride).unwrap();
         }

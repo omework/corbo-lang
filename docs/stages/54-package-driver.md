@@ -187,8 +187,13 @@ known installed-SDK format incompatibility, not ordinary compiler/code errors.
 
 The default package artifact is `PACKAGE/build/[bin.name or package.name]`, even
 when called from elsewhere. Standalone files default to `FILE_PARENT/build/STEM`.
-Windows filename policy adds `.exe`, but native backend emission currently
-supports only the existing macOS/Linux x86_64/aarch64 scalar slice. `-o` is relative
+Windows filename policy adds `.exe`. Emission supports macOS, Linux and
+Windows on x86_64 and aarch64. The Windows build uses a GNU-compatible
+64-bit toolchain, includes Winsock before Windows headers, and links
+ws2_32, bcrypt and advapi32 after the objects. The driver also supplies
+the std synchronization header to native builds. Cross builds need an
+explicit target compiler. See [Stage 115](115-stdlib-completion.md) for
+execution coverage. `-o` is relative
 to the invoking working directory and requires an existing parent directory.
 
 The driver emits and compiles in a fresh hidden workspace beside the destination.
@@ -363,8 +368,8 @@ The completed run passed 1,002 unit tests, 15 integration tests and 2 doctests.
 
 Native execution and watch integration are exercised on macOS ARM64. Existing
 Rust/native regression suites are also run; these checks do not claim new Linux,
-Windows or interactive-PTY execution evidence. Aggregate/async emission and std
-runtime bindings retain Stage 53's explicit limitations. Constant ownership and
+Windows or interactive-PTY execution evidence. The later [std integration results](115-stdlib-completion.md) supersede
+this historical execution matrix. Constant ownership and
 materialization policy remain **provisional, to be challenged**.
 
 See [backend guarantees and build profiles](55-backend-optimizations.md) for

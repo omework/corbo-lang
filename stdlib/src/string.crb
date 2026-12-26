@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! An owned UTF-8 string. Only complete text can enter the public API.
+use std::text::{byte_len,byte_at,Split,SliceError,split_bytes};
+
+struct TextBuffer: storage<u8>(bytes) {
+    bytes: [u8];
+    new() {}
+    alias append = new;
+    system fn offset(self) usize { return self.bytes.len(); }
+}
+
+pub struct String {
+    buffer: TextBuffer;
+
+    pub new() {
+        self.buffer = TextBuffer::new();
+    }
+
+    pub fn len(self: read) usize { let n = self.buffer.bytes.len(); return n; }
+    pub fn byte_len(self: read) usize { let n = self.buffer.bytes.len(); return n; }
+    pub fn is_empty(self: read) bool { return self.buffer.bytes.len() == 0; }
+    pub fn capacity(self: read) usize { return self.buffer.bytes.capacity(); }
+
+    pub fn as_bytes(self: read) [u8]
+    #(return: self.buffer.bytes) {
+        let n = self.buffer.bytes.len();
+        return self.buffer.bytes[0..n];
+    }
+
+    pub fn clear(self) {
+        while self.buffer.bytes.len() > 0 { self.buffer.bytes.discard_last(); }
+    }
+
+    pub fn push_str(self, text: read str) {
+        let n = byte_len(text);
+        let i: usize = 0;
+        while i < n {
+            let b = byte_at(text,i);
+            self.buffer.append(b);
+            i += 1;
+        }
+    }
+
+    pub fn split(self:read, separator:read str) Split {
+        return split_bytes(self.buffer.bytes,separator);
+    }
+
+    /// Byte offsets must fall on UTF-8 scalar boundaries.
+    pub fn slice(self:read, start:read usize, end:read usize) Result<[u8],SliceError>
+    #(return: self.buffer.bytes) {
+        if start>end || end>self.buffer.bytes.len() {return Result::Err(SliceError::OutOfBounds);}
+        if start<self.buffer.bytes.len() {
+            if (self.buffer.bytes[start] & 192)==128 {return Result::Err(SliceError::NotCharBoundary);}
+        }
+        if end<self.buffer.bytes.len() {
+            if (self.buffer.bytes[end] & 192)==128 {return Result::Err(SliceError::NotCharBoundary);}
+        }
+        return Result::Ok(self.buffer.bytes[start..end]);
+    }
+
+}
+
+pub enum BoundedStringError { TooLong }
+
+// The bound belongs to this instance and cannot exceed its creation region.
+pub struct BoundedString {
+    text: String;
+    limit: usize;
+
+    pub new(limit: read usize) {
+        self.text = String::new();
+        self.limit = limit;
+        if self.limit > self.text.capacity() { self.limit = self.text.capacity(); }
+    }
+
+    pub fn len(self: read) usize { return self.text.len(); }
+    pub fn capacity(self: read) usize { let n = self.limit; return n; }
+
+    pub fn try_from(limit:read usize, text:read str) Result<BoundedString,BoundedStringError> {
+        let result=BoundedString::new(limit);
+        result.set(text)?;
+        return Result::Ok(result);
+    }
+
+    pub fn set(self, input: read str) Result<(),BoundedStringError> {
+        if byte_len(input) > self.limit { return Result::Err(BoundedStringError::TooLong); }
+        self.text.clear();
+        self.text.push_str(input);
+        return Result::Ok(());
+    }
+
+    pub fn as_bytes(self: read) [u8]
+    #(return: self.text.buffer.bytes) {
+        return self.text.as_bytes();
+    }
+}

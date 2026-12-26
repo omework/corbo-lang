@@ -521,6 +521,35 @@ pub(super) fn instantiate(
                                 return Err(MemoryErrorKind::RegionCapacityRequired(node));
                             };
                         }
+                        if let StorageBase::Prepared(invocation) = holder.place.base
+                            && matches!(requirement.kind, ReservationKind::Backing { .. })
+                            && attachment_root(&callee.reservations, &requirement.place)
+                                == Some(StorageBase::Result)
+                        {
+                            // This is a creation recipe, never a single reused reservation
+                            // at the static call site. The parent is the actual backing
+                            // stack of the slot, including on an input or returned vector.
+                            if let AddressSize::Capacity(RegionCapacity::Inherited { fallback }) =
+                                size
+                            {
+                                let fallback = policies.at(program, node).or(fallback);
+                                if fallback.is_none() {
+                                    return Err(MemoryErrorKind::RegionCapacityRequired(node));
+                                }
+                                size =
+                                    AddressSize::Capacity(RegionCapacity::Inherited { fallback });
+                            }
+                            let key = (invocation, target.clone(), requirement.id);
+                            if let Some(previous) = plan.item_regions.insert(key, size.clone())
+                                && previous != size
+                            {
+                                return Err(MemoryErrorKind::IncompatiblePlacement(
+                                    "conflicting policies for a prepared item region".into(),
+                                ));
+                            }
+                            pending.retain(|r| r.id != requirement.id);
+                            continue;
+                        }
                         let (place, scope, point) = if let Some(anchor) = anchor {
                             let allocation = &plan.reservations[anchor.0];
                             (

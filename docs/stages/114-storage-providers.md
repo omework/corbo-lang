@@ -122,7 +122,9 @@ No special branch in the compiler recognizes the name Vector.
 
 ## Limits
 
-- A scoped receipt, separate growing field, callable, future or opaque
+- [Stage 115](115-stdlib-completion.md) extends the prefix to items with
+  their own independently reserved scalar buffers.
+- A scoped receipt, other growing field, callable, future or opaque
   component still uses individual evidence. The loop guard follows the
   storage across receiver restitution. It rejects unbounded growth of
   individual records, including a loop that would reuse a nested backing

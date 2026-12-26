@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::{Vector,Option};
+#(datastack:region_size=1K)
+struct Item {
+    value:i64;
+    new(n:read i64) {self.value=n;}
+    pub fn clone(self:read) Item {return Item::new(self.value);}
+    fn clean(self) {
+        let n=self.value;
+        unchecked { @c++(includes={"stdio.h"}) { printf("%lld ",static_cast<long long>(${n})); } }
+    }
+}
+fn main() i64 {
+    let v=Vector<Item>::new();
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    match v.pop_clone() {Option::Some(item)=>{if item.value!=3 {return 1;}},_=>{return 2;}}
+    v.clear();
+    v.push(4);
+    return 42;
+}

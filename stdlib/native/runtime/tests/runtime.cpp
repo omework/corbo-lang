@@ -1,4 +1,5 @@
 #include "corbo/runtime.h"
+#include "corbo/sync.hpp"
 #define CHECK(condition)                                                       \
   do {                                                                         \
     if (!(condition)) {                                                        \
@@ -121,7 +122,65 @@ struct Counts {
   std::atomic<int> polls{0}, takes{0}, drops{0}, reason{-1};
 };
 
+static void synchronization() {
+  corbo_sync::Channel queue(1);
+  CHECK(queue.send(5));
+  std::thread sender([&] { CHECK(!queue.send(7)); });
+  queue.close();
+  sender.join();
+  uint64_t value = 0;
+  CHECK(queue.receive(value) && value == 5);
+  CHECK(!queue.receive(value));
+
+  corbo_sync::Gate gate(0);
+  auto increment = [&] {
+    for (int i = 0; i < 1000; ++i) {
+      gate.acquire();
+      ++gate.value;
+      gate.leave();
+    }
+  };
+  std::thread worker(increment);
+  increment();
+  worker.join();
+  CHECK(gate.value == 2000);
+}
+
+static void nested_regions() {
+  const auto initial = corbo_memory_stats();
+  auto* s = corbo_stack_open(1u << 20);
+  auto holder = corbo_stack_reserve(s,16,8,0);
+  auto backing = corbo_stack_reserve(s,65536,8,16);
+  auto empty = corbo_address_derive(s,backing,0,0,8);
+  corbo_position_binding_set(s,holder,0,{{s,empty},{s,backing}});
+  auto first = corbo_position_prepare(s,holder,0,16,8);
+  auto a = corbo_reserve_item_region(s,first.address,65536,8,16);
+  auto prefix = corbo_address_derive(s,a,0,3,1);
+  corbo_position_binding_set(s,first.address,0,{{s,prefix},{s,a}});
+  corbo_position_commit(s,holder,0,first);
+  CHECK(corbo_memory_stats().occupied == initial.occupied+16+16+3);
+  auto second = corbo_position_prepare(s,holder,0,16,8);
+  auto b = corbo_reserve_item_region(s,second.address,4096,8,16);
+  CHECK(a.slot!=b.slot && a.end<b.start);
+  auto second_empty = corbo_address_derive(s,b,0,0,8);
+  corbo_position_binding_set(s,second.address,0,{{s,second_empty},{s,b}});
+  corbo_position_commit(s,holder,0,second);
+  corbo_position_shrink(s,holder,0,16);
+  CHECK(corbo_memory_stats().occupied == initial.occupied+16+16+3);
+  CHECK(corbo_position_binding(s,first.address,0).current.address.slot == a.slot);
+  auto reused = corbo_position_prepare(s,holder,0,16,8);
+  CHECK(!corbo_component_operand(s,reused.address,0,0,1).stack);
+  auto c = corbo_reserve_item_region(s,reused.address,4096,8,16);
+  CHECK(c.slot!=b.slot && c.start==b.start);
+  corbo_position_commit(s,holder,0,reused);
+  corbo_stack_release(s,backing);
+  corbo_stack_release(s,holder);
+  corbo_stack_close(s);
+  CHECK(corbo_memory_stats().occupied == initial.occupied);
+}
+
 static void positions() {
+  const auto baseline = corbo_memory_stats();
   auto* data=corbo_stack_open(1u<<20);
   auto* host=corbo_stack_open(1u<<20);
   auto page=corbo_stack_info(data).page_size;
@@ -131,6 +190,7 @@ static void positions() {
   auto before=corbo_stack_info(data);
   auto* pointer=corbo_address_pointer(data,capacity,0,0,1);
   corbo_position_binding_set(host,holder,0,{{data,empty},{data,capacity}});
+  CHECK(corbo_memory_stats().occupied == baseline.occupied+16);
   auto p=corbo_position_binding(host,holder,0);
   CHECK(p.current.stack==data && p.growth_limit.stack==data);
   CHECK(corbo_address_info(data,p.current.address).size==0);
@@ -143,6 +203,7 @@ static void positions() {
   *static_cast<uint64_t*>(corbo_address_access(cell.stack,cell.address,0,8,8))=42;
   p=corbo_position_commit(host,holder,0,cell);
   CHECK(corbo_stack_info(data).committed_bytes==page);
+  CHECK(corbo_memory_stats().occupied == baseline.occupied+24);
   CHECK(corbo_address_info(data,p.current.address).size==8);
   CHECK(corbo_address_info(data,empty).size==0); // Views themselves never widen.
   CHECK(corbo_address_pointer(data,p.current.address,0,0,1)==pointer);
@@ -190,6 +251,9 @@ static void positions() {
   CHECK(corbo_stack_info(data).cursor==before.cursor);
   corbo_stack_release(host,replacement);corbo_stack_release(data,sparse);
   corbo_stack_reclaim(data);corbo_stack_close(data);corbo_stack_close(host);
+  const auto end = corbo_memory_stats();
+  CHECK(end.reserved == baseline.reserved && end.committed == baseline.committed);
+  CHECK(end.occupied == baseline.occupied);
 }
 struct Frame {
   Counts *counts;
@@ -453,6 +517,35 @@ static CorboPoll discard_child(void *raw, CorboContext *ctx) {
   CHECK(corbo_task_poll_child(f->child, ctx) == CORBO_PENDING);
   return CORBO_READY;
 }
+static CorboPoll abandon_offload(void *raw, CorboContext *ctx) {
+  corbo_offload_next(ctx);
+  return discard_child(raw, ctx);
+}
+static void offload_lifetime() {
+  auto r = corbo_runtime_open(config(1));
+  auto s = corbo_stack_open(1u << 20);
+  auto out = corbo_stack_reserve(s, 8, 8, 0);
+  for (int i = 0; i < 32; ++i) {
+    Counts c, p;
+    blocking_entered = false;
+    unblock = false;
+    auto child = task(r, s, &c, blocking);
+    auto parent = task(r, s, &p, abandon_offload, false, child);
+    std::thread release([&] {
+      while (!blocking_entered.load() || !p.drops.load())
+        std::this_thread::yield();
+      CHECK(c.drops == 0);
+      unblock = true;
+    });
+    block_on_to(parent, s, out);
+    release.join();
+    CHECK(c.drops == 1 && c.reason == CORBO_DROP_ABANDONED);
+    CHECK(corbo_stack_info(s).live_slots == 1);
+  }
+  corbo_runtime_close(r);
+  corbo_stack_release(s, out);
+  corbo_stack_close(s);
+}
 static void suspended_destruction() {
   auto r = corbo_runtime_open(config());
   auto s = corbo_stack_open(1u << 20);
@@ -691,6 +784,13 @@ static void fatal(const char *which) {
     auto holder=corbo_stack_reserve(host,16,8,0);
     auto empty=corbo_address_derive(s,a,0,0,8);
     corbo_position_binding_set(host,holder,0,{{s,empty},{s,a}});
+    if(!std::strcmp(which,"position-underflow")) {
+      corbo_position_shrink(host,holder,0,1);
+    }
+    if(!std::strcmp(which,"position-wrong-slot")) {
+      auto wrong = corbo_address_derive(s,a,8,8,8);
+      corbo_reserve_item_region(s,wrong,128,8,0);
+    }
     if(!std::strcmp(which,"position-no-growth")) {
       corbo_position_binding_set(host,holder,0,{{s,empty},{}});
       corbo_position_prepare(host,holder,0,1,1);
@@ -813,9 +913,12 @@ int main(int argc, char **argv) {
   run("memory", memory);
   run("component-operands",component_operands);
   run("positions",positions);
+  run("nested-regions",nested_regions);
+  run("synchronization",synchronization);
   run("execution", execution);
   run("stable-result",stable_result_binding);
   run("blocking", blocking_isolation);
+  run("offload-lifetime", offload_lifetime);
   run("nested", nested);
   run("completion", completion_wait);
   run("suspended", suspended_destruction);

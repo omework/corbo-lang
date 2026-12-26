@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::runtime::block_on_with;
+use std::sync::asyn::{lock,channel};
+use std::sync::channel::Channel;
+use std::sync::Mutex;
+async fn exchange(queue:Channel<i64>) i64 {
+    channel::send(queue,42).await?.return(2);
+    let value=channel::recv(queue).await?.return(3);
+    return value;
+}
+async fn inspect(mutex:Mutex<i64>) i64 {
+    let guard=lock(mutex).await;
+    return guard.get();
+}
+fn main() i64 {
+    let queue:Channel<i64>=Channel<i64>::open(1)?.return(1);
+    let status=block_on_with(exchange,queue);
+    let mutex:Mutex<i64>=Mutex<i64>::create(status);
+    return block_on_with(inspect,mutex);
+}

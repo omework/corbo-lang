@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! A scoped worker. Join before returning so captures cannot outlive this call.
+use std::Result;
+pub enum LaunchError { Unavailable }
+
+#(type:F)
+async fn execute(action: retain send F) i64 {
+    let code: i64 = action();
+    return code;
+}
+
+#(type:F)
+pub fn run(action: retain send F) Result<i64,LaunchError> {
+    let pending = execute(action);
+    unchecked {
+        let frame=addrof(pending);
+        return launch(frame);
+    }
+}
+
+#(type:T)
+fn launch(frame:Address<T>) Result<i64,LaunchError> {
+    let status: i64 = 0;
+    let launched = false;
+    unchecked {
+        @c++(includes={"stdint.h","string.h"}) {
+            DeferredControl* child = nullptr;
+            memcpy(&child,${frame},sizeof(child));
+            ${launched} = corbo_task_spawn(child->task);
+            CorboTaskResult result{};
+            if (corbo_task_join(child->task,&result)) {
+                if (result.is_constant) memcpy(&${status},&result.constant,8);
+                else memcpy(&${status},corbo_address_read(result.stack,result.address,0,8,8),8);
+            } else { ${launched}=false; }
+        }
+    }
+    if !launched {return Result::Err(LaunchError::Unavailable);}
+    return Result::Ok(status);
+}
+
+#(type:T)
+#(type:F)
+async fn execute_with(action:retain send F, value:retain send T) i64 {
+    let code:i64=action(value);
+    return code;
+}
+
+#(type:T)
+#(type:F)
+pub fn run_with(action:retain send F, value:retain send T) Result<i64,LaunchError> {
+    let pending=execute_with(action,value);
+    unchecked {
+        let frame=addrof(pending);
+        return launch(frame);
+    }
+}

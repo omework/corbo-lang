@@ -136,6 +136,8 @@ fn invalid_memory_and_task_operations_fail_in_isolated_processes() {
         "double-drop",
         "live-shutdown",
         "late-scheduler",
+        "position-underflow",
+        "position-wrong-slot",
         "position-no-growth",
         "position-import-no-growth",
         "position-capacity",

@@ -149,6 +149,11 @@ impl Place {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LocationBase {
+    ItemRegion {
+        slot: SlotId,
+        size: CallbackSize,
+        tail: u64,
+    },
     Prepared(SlotId),
     Resource(usize),
     Input(SlotId),
@@ -258,6 +263,8 @@ pub enum Instruction {
         target: SlotId,
         site: SiteId,
         stride: u64,
+        alignment: u64,
+        region_capacity: AllocationContext,
     },
     SequenceElement {
         source: Place,

@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::sync::{Mutex,MutexGuard};
+
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+pub async fn lock(mutex: Mutex<T>) MutexGuard<T> {
+    unchecked { @c++ { corbo_offload_next(control->current); } }
+    return acquire(mutex).await;
+}
+
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+async fn acquire(mutex: Mutex<T>) MutexGuard<T> {
+    return mutex.lock();
+}

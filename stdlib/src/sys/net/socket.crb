@@ -8,16 +8,33 @@ use std::sys::unix::native::socket;
 use std::sys::win::native::socket;
 #(endif)
 use std::{Option,Result};
+use std::sys::net::reactor;
 use std::net::{SocketError,Datagram,datagram};
 use std::net::ipv4::{SocketAddr,from_parts};
+
+#(if: target.os == "windows")
+struct Completion {
+    port:usize;
+    new() {self.port=0;}
+    fn clean(self) {reactor::release(self.port);}
+}
+#(endif)
+#(if: target.os == "linux" || target.os == "macos")
+struct Completion { new() {} }
+#(endif)
 
 pub struct PlatformSocket {
     handle: u64;
 
-    new(handle: read u64) { self.handle = handle; }
+    port:Completion;
+    new(handle: read u64) {
+        self.handle = handle;
+        self.port = Completion::new();
+    }
 
     fn clean(self) {
         release_socket(self.handle);
+
     }
 
     pub fn accept(self) Result<PlatformSocket,SocketError> {
@@ -30,6 +47,18 @@ pub struct PlatformSocket {
         let setup = SocketSetup::new();
         let value = setup.endpoint(self,remote)?.return(Result::Err(setup.error()));
         return Result::Ok(value);
+    }
+
+    pub fn receive_ready(self, buffer:[u8]) Result<usize,SocketError> {
+        if buffer.len()==0 {return Result::Ok(0);}
+#(if: target.os == "windows")
+        return receive_until(self,buffer,4294967295);
+#(endif)
+#(if: target.os == "linux" || target.os == "macos")
+        let status=reactor::wait_one(self.handle,1);
+        if status!=0 {return Result::Err(socket_error(status));}
+        return self.receive(buffer);
+#(endif)
     }
 
     pub fn send(self, buffer: read [u8]) Result<usize,SocketError> {
@@ -209,3 +238,13 @@ pub fn datagram_result(status: read i64, count: read usize, peer: read u64) Resu
     unchecked { @c++ { ${size} = ${count}; } }
     return Result::Ok(datagram(size,peer));
 }
+
+#(if: target.os == "windows")
+pub fn receive_until(socket: PlatformSocket, buffer:[u8], timeout:read u32) Result<usize,SocketError> {
+    if socket.port.port==0 {socket.port.port=reactor::attach(socket.handle);}
+    if socket.port.port==0 {return Result::Err(SocketError::Os(-1));}
+    let (status,count)=reactor::receive(socket.port.port,socket.handle,buffer,timeout);
+    if status!=0 {return Result::Err(socket_error(status));}
+    return Result::Ok(count);
+}
+#(endif)

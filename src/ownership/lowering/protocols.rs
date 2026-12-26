@@ -12,6 +12,20 @@ impl Lowerer<'_> {
         };
         let mut cleanup = vec![];
         let source = self.method_receiver(field)?;
+        let discard = matches!(kind, crate::types::SequenceQueryKind::DiscardLast(_));
+        let kind = if discard {
+            let Some(Type::Sequence(element)) = self.types.get(source.ty).cloned() else {
+                return Err(gap("discard needs a concrete sequence"));
+            };
+            if self.shape(element)?.requires_item_identity(self.types) {
+                return Err(gap(
+                    "discard needs a self-contained item without attached storage",
+                ));
+            }
+            crate::types::SequenceQueryKind::DiscardLast(element)
+        } else {
+            kind
+        };
         if source.owned {
             cleanup.push(source.place.slot);
         }
@@ -20,7 +34,7 @@ impl Lowerer<'_> {
             source,
             ParameterContract {
                 retain: false,
-                read: true,
+                read: !discard,
                 send: false,
             },
         );

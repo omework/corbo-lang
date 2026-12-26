@@ -1,3 +1,14 @@
+#if defined(_WIN32)
+// The Windows SDK requires Winsock before windows.h and base types before bcrypt.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <windows.h>
+#endif
 #include <corbo/runtime.h>
 #include <cmath>
 #include <new>
@@ -13,6 +24,8 @@
 #endif
 static_assert(CORBO_RUNTIME_ABI_VERSION == 5, "incompatible datastack ABI");
 namespace corbo_generated {
+inline int process_argc = 0;
+inline char** process_argv = nullptr;
 using I = __int128;
 using W = unsigned __int128;
 struct K { unsigned bits; unsigned tag; }; // 0 unsigned, 1 signed, 2 float, 3 bool
@@ -50,6 +63,11 @@ inline void reserve(CorboStack* s,Ref& target,uint64_t size,uint64_t align,uint6
   if(target.valid) fail("overlapping dynamic allocation at one static site");
   auto address=corbo_stack_reserve(s,size,align,tail);
   target=Ref{address,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(s,address,0,size,align))};target.home=s;
+}
+inline Ref reserve_item_region(Ref slot,uint64_t size,uint64_t align,uint64_t tail) noexcept {
+  auto addr=corbo_reserve_item_region(slot.home,slot.address,size,align,tail);
+  Ref child{addr,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(slot.home,addr,0,size,align))};
+  child.home=slot.home;return child;
 }
 inline Ref remaining_view(CorboStack* s,Ref parent,uint64_t offset,uint64_t alignment) noexcept {
   if(!parent.valid || parent.immediate)fail("missing bounded storage binding");
