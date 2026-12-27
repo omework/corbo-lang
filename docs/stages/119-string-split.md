@@ -57,7 +57,7 @@ snapshot contract and share the same scanner.
 ```sh
 cargo test --test packages scoped_handles
 cargo build
-python3 stdlib/tests/run.py --compiler target/debug/corboc-rs string_split split split_public text_owned string_range string pool
+python3 stdlib/tests/run.py --compiler target/debug/corboc string_split split split_public text_owned string_range string pool
 ```
 
 The [factory](../reproducers/std-string-split/factory.crb) isolates the rule

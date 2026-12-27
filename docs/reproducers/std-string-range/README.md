@@ -1,6 +1,6 @@
 # Installing an interval in a field violates CORE-07
 
-Run `target/debug/corboc-rs check docs/reproducers/std-string-range/descriptor.crb`.
+Run `target/debug/corboc check docs/reproducers/std-string-range/descriptor.crb`.
 The assignment to `part.buffer.bytes` must fail with CORE-07. It would leave a
 temporary possession inside an ordinary stored field.
 

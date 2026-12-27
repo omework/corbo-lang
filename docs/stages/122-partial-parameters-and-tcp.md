@@ -63,10 +63,10 @@ required.
 ```sh
 cargo test --locked --offline
 cargo build --release --locked --offline
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs partial tcp_split
-python3 stdlib/tests/socket_cleanup.py --compiler target/release/corboc-rs
-python3 stdlib/tests/inventory.py target/release/corboc-rs --reference ../corbo-lang/stdlib/src
-python3 stdlib/tests/targets.py target/release/corboc-rs
+python3 stdlib/tests/run.py --compiler target/release/corboc partial tcp_split
+python3 stdlib/tests/socket_cleanup.py --compiler target/release/corboc
+python3 stdlib/tests/inventory.py target/release/corboc --reference ../corbo-lang/stdlib/src
+python3 stdlib/tests/targets.py target/release/corboc
 ```
 
 The native [exchange](../../stdlib/tests/tcp_split.crb) checks different

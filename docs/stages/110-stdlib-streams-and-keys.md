@@ -109,10 +109,10 @@ Run the clients through the normal build driver from the repository root.
 
 ```sh
 cargo build --offline --release
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs buffered_reader buffered_writer buffered_file async_buffered handle files
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs iter iter_owned
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs gzip_stream stream_limits zstd_stream
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs cert_key cert_point cert_der cert_pem path_rules identity x509 extensions
+python3 stdlib/tests/run.py --compiler target/release/corboc buffered_reader buffered_writer buffered_file async_buffered handle files
+python3 stdlib/tests/run.py --compiler target/release/corboc iter iter_owned
+python3 stdlib/tests/run.py --compiler target/release/corboc gzip_stream stream_limits zstd_stream
+python3 stdlib/tests/run.py --compiler target/release/corboc cert_key cert_point cert_der cert_pem path_rules identity x509 extensions
 ```
 
 The [Gzip](../../stdlib/tests/gzip_stream.crb) and

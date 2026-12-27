@@ -118,10 +118,10 @@ Run from the root of the checkout.
 
 ```sh
 cargo build --offline --release
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs cert_chain cert_issuer cert_policy tls_path key_errors cert_point certificate path_rules
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs record record_io protected protected_io flight
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs sha256 stream aes ghash gcm gcm256 cbc
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs --cpu native sha256 stream hmac hkdf aes ghash gcm gcm256 cbc
+python3 stdlib/tests/run.py --compiler target/release/corboc cert_chain cert_issuer cert_policy tls_path key_errors cert_point certificate path_rules
+python3 stdlib/tests/run.py --compiler target/release/corboc record record_io protected protected_io flight
+python3 stdlib/tests/run.py --compiler target/release/corboc sha256 stream aes ghash gcm gcm256 cbc
+python3 stdlib/tests/run.py --compiler target/release/corboc --cpu native sha256 stream hmac hkdf aes ghash gcm gcm256 cbc
 ```
 
 The macOS arm64 host ran the selected instructions. The macOS x86_64
@@ -141,7 +141,7 @@ scalar multiplications. Its native run is deferred.
 
 ```sh
 openssl verify -attime 1800000000 -CAfile stdlib/tests/fixtures/x509/root.pem -purpose sslserver -verify_hostname localhost stdlib/tests/fixtures/x509/leaf.pem
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs cert_trust
+python3 stdlib/tests/run.py --compiler target/release/corboc cert_trust
 ```
 
 See [STD-049 through STD-053](../ISSUES.md#std-049--dynamic-disjoint-ranges-for-issuer-verification).

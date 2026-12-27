@@ -7,10 +7,10 @@ cargo build
 d=$(mktemp -d)
 cases=docs/reproducers/std-freeze
 export CORBO_STDLIB_DIR="$PWD/stdlib/src"
-target/debug/corboc-rs build "$cases/clients/condition.crb" -o "$d/condition"
+target/debug/corboc build "$cases/clients/condition.crb" -o "$d/condition"
 "$d/condition"
 echo $?
-target/debug/corboc-rs build "$cases/clients/placement.crb" -o "$d/placement"
+target/debug/corboc build "$cases/clients/placement.crb" -o "$d/placement"
 ```
 
 The condition client should exit 42. On macOS arm64 it exited 1.
@@ -24,7 +24,7 @@ over a temporary std tree restores the original placement failure.
 cp -R stdlib/src "$d/std"
 cp -R "$cases/candidates/net/tcp" "$cases/candidates/net/udp" "$d/std/net/"
 for client in tcp udp; do
-    target/debug/corboc-rs build "$cases/clients/$client.crb" --stdlib-dir "$d/std" -o "$d/$client"
+    target/debug/corboc build "$cases/clients/$client.crb" --stdlib-dir "$d/std" -o "$d/$client"
 done
 ```
 
@@ -44,7 +44,7 @@ build time when investigating these.
 d=$(mktemp -d)
 cp -R stdlib/src "$d/std"
 patch -d "$d/std" -p0 < docs/reproducers/std-freeze/variants/pbkdf2-early.patch
-CORBO_TIMINGS=1 target/debug/corboc-rs build stdlib/tests/pbkdf2.crb --stdlib-dir "$d/std" -o "$d/probe"
+CORBO_TIMINGS=1 target/debug/corboc build stdlib/tests/pbkdf2.crb --stdlib-dir "$d/std" -o "$d/probe"
 ```
 
 | Variant | Client | Observation |
@@ -67,7 +67,7 @@ d=$(mktemp -d)
 cases=docs/reproducers/std-freeze
 cp -R stdlib/src "$d/std"
 cp "$cases/candidates/io/file.crb" "$d/std/io/"
-target/debug/corboc-rs check "$cases/clients/file.crb" --stdlib-dir "$d/std"
+target/debug/corboc check "$cases/clients/file.crb" --stdlib-dir "$d/std"
 ```
 
 The `Ok(file)` match arm acquires a temporary payload. Passing that value
@@ -89,7 +89,7 @@ ordinary package or single-file visibility (STD-037). For example, from the repo
 d=$(mktemp -d)
 cp -R stdlib "$d/stdlib"
 patch -d "$d/stdlib" -p0 < docs/reproducers/std-freeze/variants/certificate-result.patch
-python3 "$d/stdlib/tests/run.py" --compiler "$PWD/target/debug/corboc-rs" x509
+python3 "$d/stdlib/tests/run.py" --compiler "$PWD/target/debug/corboc" x509
 ```
 
 | Variant | Client | Observation |
@@ -118,7 +118,7 @@ mkdir -p "$d/checks/src"
 printf '[package]\nname = "checks"\n' > "$d/checks/package.toml"
 cp stdlib/src/net/tls/*.crb "$d/checks/src/"
 cp stdlib/tests/internal/finished.crb "$d/checks/src/main.crb"
-target/debug/corboc-rs build "$d/checks" --stdlib-dir "$PWD/stdlib/src" -o "$d/probe"
+target/debug/corboc build "$d/checks" --stdlib-dir "$PWD/stdlib/src" -o "$d/probe"
 ```
 
 ## Installing a public key from a variant payload
@@ -128,7 +128,7 @@ d=$(mktemp -d)
 cases=docs/reproducers/std-freeze
 cp -R stdlib/src "$d/std"
 cp "$cases/candidates/crypto/x509/key.crb" "$d/std/crypto/x509/"
-target/debug/corboc-rs check "$cases/clients/cert_key.crb" --stdlib-dir "$d/std"
+target/debug/corboc check "$cases/clients/cert_key.crb" --stdlib-dir "$d/std"
 ```
 
 The client uses a P-256 generator and a modified point. The wrapper fails
@@ -143,7 +143,7 @@ Use the scoped-handle compiler at 1431ae0 with the installed buffered adapters.
 
 ```sh
 d=$(mktemp -d)
-target/debug/corboc-rs emit-cpp docs/reproducers/std-freeze/clients/buffered_local.crb --stdlib-dir stdlib/src -o "$d/local.cpp"
+target/debug/corboc emit-cpp docs/reproducers/std-freeze/clients/buffered_local.crb --stdlib-dir stdlib/src -o "$d/local.cpp"
 ```
 
 Creating the reader in the async body reaches a missing linked requirement
@@ -157,7 +157,7 @@ These cases use the installed sources.
 
 ```sh
 for client in iter_capture iter_closure issuer_ranges; do
-    target/debug/corboc-rs check "docs/reproducers/std-freeze/clients/$client.crb" --stdlib-dir stdlib/src
+    target/debug/corboc check "docs/reproducers/std-freeze/clients/$client.crb" --stdlib-dir stdlib/src
 done
 ```
 
@@ -167,7 +167,7 @@ and [STD-049](../../ISSUES.md#std-049--dynamic-disjoint-ranges-for-issuer-verifi
 ## Nested optional handle holder
 
 ```sh
-target/release/corboc-rs check docs/reproducers/std-freeze/clients/nested_handle.crb --stdlib-dir stdlib/src
+target/release/corboc check docs/reproducers/std-freeze/clients/nested_handle.crb --stdlib-dir stdlib/src
 ```
 
 On 1431ae0 ownership rejects Result::Ok with DanglingTarget. This

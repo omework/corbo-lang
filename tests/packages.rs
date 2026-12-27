@@ -26,7 +26,7 @@ impl Temp {
         std::fs::write(p, text).unwrap();
     }
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_corboc-rs"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_corboc"));
         command
             .current_dir(&self.0)
             .env_remove("CORBO_STDLIB_DIR")
@@ -417,6 +417,29 @@ fn pipeline_timings_cover_native_units_and_linking_without_changing_execution() 
     }));
 }
 #[test]
+fn cli_and_generated_package_use_the_installed_binary_name() {
+    let t = Temp::new();
+    let version = t.run(&["--version"]);
+    assert!(version.status.success());
+    assert_eq!(
+        String::from_utf8(version.stdout).unwrap().trim(),
+        concat!("corboc ", env!("CARGO_PKG_VERSION"))
+    );
+
+    let help = t.run(&["--help"]);
+    assert!(help.status.success());
+    let usage = String::from_utf8(help.stdout).unwrap();
+    assert!(usage.starts_with("usage: corboc new NAME"));
+    assert!(!usage.contains("corboc-rs"));
+
+    success(t.run(&["new", "demo"]));
+    let readme = std::fs::read_to_string(t.0.join("demo/README.md")).unwrap();
+    for command in ["corboc check", "corboc check --watch", "corboc build"] {
+        assert!(readme.lines().any(|line| line == command));
+    }
+}
+
+#[test]
 fn new_check_and_legacy_emission_work_without_a_native_toolchain() {
     let t = Temp::new();
     success(t.run(&["new", "demo"]));
@@ -719,9 +742,9 @@ fn pinned_git_dependencies_are_cached_by_commit_and_checked_for_mutations() {
 #[test]
 fn installed_compiler_discovers_std_through_an_executable_alias() {
     let t = Temp::new();
-    let installed = t.0.join("install/bin/corboc-rs");
+    let installed = t.0.join("install/bin/corboc");
     std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_corboc-rs"), &installed).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_corboc"), &installed).unwrap();
     t.write(
         "install/share/corbo/stdlib/src/a.crb",
         "pub fn answer()i64{return 42;}",

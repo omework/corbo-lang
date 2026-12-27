@@ -239,7 +239,7 @@ def run(compiler, key, run_timeout=None, cpu=None):
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--compiler", type=Path, default=REPO / "target/debug/corboc-rs")
+    parser.add_argument("--compiler", type=Path, default=REPO / "target/debug/corboc")
     parser.add_argument("--cpu", help="pass a target CPU to each native build")
     parser.add_argument("--extended", action="store_true",
                         help="include full P-256 point, signing and verification vectors")

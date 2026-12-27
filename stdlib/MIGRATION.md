@@ -12,7 +12,7 @@ synchronization and runtime interfaces. Copying an old file or rewriting its
 signatures does not count as completion. A completed API must pass the shared
 source-to-binary pipeline and have meaningful behavior tests.
 
-Run `python3 stdlib/tests/inventory.py target/release/corboc-rs --reference ../corbo-lang/stdlib/src`
+Run `python3 stdlib/tests/inventory.py target/release/corboc --reference ../corbo-lang/stdlib/src`
 to compare each ledger path with the original library and verify the snapshot
 before checking installed modules. The sibling directory is optional for
 ordinary builds and tests.

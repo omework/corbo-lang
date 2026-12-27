@@ -52,7 +52,7 @@ Run the clients with loopback access. All addresses are local and the OS
 selects the initial ports.
 
 ```sh
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs --cpu native \
+python3 stdlib/tests/run.py --compiler target/release/corboc --cpu native \
     sockets platform_error tcp udp socket_errors buffered_tcp reactor
 ```
 
@@ -104,7 +104,7 @@ session_private client checks that another module cannot call the constructor.
 These tests do not establish a certificate chain or negotiate keys.
 
 ```sh
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs --cpu native \
+python3 stdlib/tests/run.py --compiler target/release/corboc --cpu native \
     tls_tcp session_tcp
 ```
 

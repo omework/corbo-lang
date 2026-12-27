@@ -12,8 +12,8 @@ Create a temporary std directory containing the repository's
 `encoding/hex/hex.crb`. Use it with the ordinary driver:
 
 ```sh
-corboc-rs check --stdlib-dir /tmp/hex-stdlib docs/reproducers/std-hex/isolated.crb
-corboc-rs build --stdlib-dir /tmp/hex-stdlib docs/reproducers/std-hex/client.crb -o /tmp/hex-client
+corboc check --stdlib-dir /tmp/hex-stdlib docs/reproducers/std-hex/isolated.crb
+corboc build --stdlib-dir /tmp/hex-stdlib docs/reproducers/std-hex/client.crb -o /tmp/hex-client
 /tmp/hex-client # exit code 42
 ```
 

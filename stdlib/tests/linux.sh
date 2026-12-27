@@ -21,7 +21,7 @@ for arch do
             rustc -V
             g++ --version | head -1
             cargo build --locked --offline --target-dir /tmp/probe
-            python3 stdlib/tests/run.py --compiler /tmp/probe/debug/corboc-rs \
+            python3 stdlib/tests/run.py --compiler /tmp/probe/debug/corboc \
                 clock random files public_file public_file_errors sockets reactor \
                 tcp tcp_split partial udp socket_errors platform_error buffered_tcp \
                 async_tcp async_udp async_timer async_file sync async_sync thread \

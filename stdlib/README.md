@@ -69,8 +69,8 @@ describe the changed contracts and platform limits.
 Use the source directory explicitly while working from this checkout:
 
 ```sh
-corboc-rs check --stdlib-dir stdlib/src example.crb
-corboc-rs build --stdlib-dir stdlib/src example.crb
+corboc check --stdlib-dir stdlib/src example.crb
+corboc build --stdlib-dir stdlib/src example.crb
 ```
 
 ```corbo
@@ -310,9 +310,9 @@ python3 stdlib/tests/run.py
 python3 stdlib/tests/run.py partial
 python3 stdlib/tests/run.py buffered_reader buffered_writer buffered_file async_buffered
 python3 stdlib/tests/run.py iter iter_map iter_capture iter_owned cert_key cert_point
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs gzip_stream stream_limits zstd_stream
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs record_io protected_io flight cert_chain cert_issuer cert_policy tls_path
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs --cpu native sha256 stream hmac hkdf aes ghash gcm gcm256 cbc
+python3 stdlib/tests/run.py --compiler target/release/corboc gzip_stream stream_limits zstd_stream
+python3 stdlib/tests/run.py --compiler target/release/corboc record_io protected_io flight cert_chain cert_issuer cert_policy tls_path
+python3 stdlib/tests/run.py --compiler target/release/corboc --cpu native sha256 stream hmac hkdf aes ghash gcm gcm256 cbc
 python3 stdlib/tests/run.py hex base64 bits pem
 python3 stdlib/tests/run.py private_scalar private_der private_pem key_errors nonce multiply_step
 python3 stdlib/tests/run.py cert_der cert_pem path_rules http_limits http_body http_errors finished
@@ -320,10 +320,10 @@ python3 stdlib/tests/run.py http http_input http_fixed http_chunk http_outcomes 
 python3 stdlib/tests/run.py public_file public_file_errors
 python3 stdlib/tests/run.py tcp tcp_split udp buffered_tcp socket_errors platform_error tls_tcp session_tcp
 python3 stdlib/tests/socket_cleanup.py
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs --extended
-python3 stdlib/tests/inventory.py target/release/corboc-rs
-python3 stdlib/tests/targets.py target/release/corboc-rs
-python3 stdlib/tests/provider.py target/release/corboc-rs
+python3 stdlib/tests/run.py --compiler target/release/corboc --extended
+python3 stdlib/tests/inventory.py target/release/corboc
+python3 stdlib/tests/targets.py target/release/corboc
+python3 stdlib/tests/provider.py target/release/corboc
 sh stdlib/tests/linux.sh
 ```
 
@@ -340,7 +340,7 @@ The Linux runner needs Docker and supports `amd64` and `arm64`. It builds
 offline and runs loopback in an isolated container.
 
 The Windows runner uses the normal build command. On a native machine run
-`python3 stdlib/tests/windows.py target/release/corboc-rs.exe`. For compatibility
+`python3 stdlib/tests/windows.py target/release/corboc.exe`. For compatibility
 testing add `--cxx /absolute/path/to/mingw-wrapper --wine /path/to/wine64`.
 Use a POSIX-thread MinGW toolchain with runtime DLLs available or link them
 statically in the wrapper. The Wine set excludes the two strict ACL clients.

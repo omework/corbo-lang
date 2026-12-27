@@ -72,7 +72,7 @@ own policy through the same storage and acquisition contracts.
 - `cargo test --test packages -- scoped_handles` checks native calls,
   escape prevention, disjointness, conflict, private construction,
   mutation and restitution.
-- `python3 stdlib/tests/run.py --compiler target/debug/corboc-rs pool pool_full pool_nested`
+- `python3 stdlib/tests/run.py --compiler target/debug/corboc pool pool_full pool_nested`
   compares the native address before and after reacquisition and exercises
   independent slots, full capacity, a nested String region and
   empty values. The pool cleanup trace is `31 10 42 77`. The first three

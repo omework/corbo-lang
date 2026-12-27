@@ -76,7 +76,7 @@ def parse_timings(text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compiler", type=Path, default=ROOT / "target/debug/corboc-rs")
+    parser.add_argument("--compiler", type=Path, default=ROOT / "target/debug/corboc")
     parser.add_argument("--output", type=Path, default=ROOT / "docs/measurements/80-hex-stage-times.json")
     parser.add_argument("--dump-stages", type=Path, help="Persist inspection outputs; reloading is deferred")
     parser.add_argument("--description", help="Describe the compiler change measured by this run")

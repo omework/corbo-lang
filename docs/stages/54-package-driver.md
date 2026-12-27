@@ -18,19 +18,19 @@ backend can emit every checked construct.
 
 ```sh
 cargo install --path .
-corboc-rs new demo
+corboc new demo
 cd demo
-corboc-rs check
-corboc-rs check --watch
-corboc-rs build
+corboc check
+corboc check --watch
+corboc build
 ./build/demo
 
-corboc-rs check path/to/package
-corboc-rs check path/to/package/src/module/file.crb --watch
-corboc-rs check standalone.corbo
-corboc-rs build standalone.corbo -o program
-corboc-rs build path/to/package -o program
-corboc-rs emit-cpp path/to/package -o program.cpp
+corboc check path/to/package
+corboc check path/to/package/src/module/file.crb --watch
+corboc check standalone.corbo
+corboc build standalone.corbo -o program
+corboc build path/to/package -o program
+corboc emit-cpp path/to/package -o program.cpp
 ```
 
 `new NAME` exclusively creates a new child directory containing `package.toml`,
@@ -256,7 +256,7 @@ including a watch iteration, gets its own directory. The active output directory
 is excluded from watch inputs without excluding the user's source directory.
 
 ```sh
-CORBO_TIMINGS=1 corboc-rs build main.crb -o main --dump-stages target/stage-results
+CORBO_TIMINGS=1 corboc build main.crb -o main --dump-stages target/stage-results
 ```
 
 `index.tsv` lists the actual stage, source path, file name and byte count. Its
@@ -289,7 +289,7 @@ timing records are written. It changes no stage order, semantic resource,
 validation, optimization or artifact-publication rule.
 
 ```sh
-CORBO_TIMINGS=1 corboc-rs build main.crb -o main
+CORBO_TIMINGS=1 corboc build main.crb -o main
 ```
 
 `corboc-timing` tab-separated records use this format:
@@ -322,7 +322,7 @@ These are elapsed times, including subprocess waits, not CPU-time samples.
 Set both timing variables for an aggregate breakdown of `memory.addresses`.
 
 ```sh
-CORBO_TIMINGS=1 CORBO_ADDRESS_TIMINGS=1 corboc-rs build main.crb -o main
+CORBO_TIMINGS=1 CORBO_ADDRESS_TIMINGS=1 corboc build main.crb -o main
 ```
 
 [AddressProfile](../../src/timing/addresses.rs) accumulates the duration

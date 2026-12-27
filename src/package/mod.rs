@@ -121,7 +121,7 @@ pub fn create(parent: &Path, name: &str) -> Result<PathBuf, PackageError> {
     write(
         &path.join("README.md"),
         &format!(
-            "# {name}\n\n```sh\ncorboc-rs check\ncorboc-rs check --watch\ncorboc-rs build\n./build/{name}\n```\n"
+            "# {name}\n\n```sh\ncorboc check\ncorboc check --watch\ncorboc build\n./build/{name}\n```\n"
         ),
     )?;
     Ok(path)

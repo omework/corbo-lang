@@ -479,7 +479,7 @@ fn cli_emits_only_after_successful_stage_publication() {
     let output = dir.join("main.cpp");
     std::fs::write(&input, "fn main()i64{return 42;}").unwrap();
     let invoke = || {
-        Command::new(env!("CARGO_BIN_EXE_corboc-rs"))
+        Command::new(env!("CARGO_BIN_EXE_corboc"))
             .arg("emit-cpp")
             .arg(&input)
             .arg("-o")

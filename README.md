@@ -25,9 +25,12 @@ cd corboc-rs
 cargo install --locked --path .
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 export CORBO_STDLIB_DIR="$PWD/stdlib/src"
+corboc --version
 ```
 
-Cargo installs the `corboc-rs` executable with its embedded native runtime.
+The Cargo package is `corboc-rs`. Its executable is **`corboc`** and includes
+the native runtime. If another compiler uses that name, check `command -v corboc`
+and put Cargo's bin directory first on your PATH.
 Keep the checkout for the Corbo library sources. To use them in new shells,
 save the `PATH` setting and the **absolute path** to `stdlib/src` in your
 shell profile. You can also pass `--stdlib-dir /absolute/path/to/stdlib/src`
@@ -37,10 +40,10 @@ Create and run an empty package to verify the installation.
 
 ```sh
 cd ..
-corboc-rs new demo
+corboc new demo
 cd demo
-corboc-rs check
-corboc-rs build
+corboc check
+corboc build
 ./build/demo
 ```
 
@@ -278,8 +281,8 @@ From inside the [demo package](#how-to-install), use `check --watch` to
 check each save until you press Ctrl+C. Build separately when ready.
 
 ```sh
-corboc-rs check --watch
-corboc-rs build
+corboc check --watch
+corboc build
 ./build/demo
 ```
 
@@ -313,7 +316,7 @@ The [calculator](examples/cmake/calculator/src/main.crb) includes
 own CMake target supplies the header path and links its arithmetic dependency.
 
 ```sh
-corboc-rs build examples/cmake/calculator
+corboc build examples/cmake/calculator
 examples/cmake/calculator/build/calculator
 echo $?  # 42
 ```
@@ -324,7 +327,7 @@ for Git pins, target selection, cache options and shared-library deployment.
 
 ## Native binaries
 
-`corboc-rs build example.corbo -o example` runs the compiler pipeline, generates
+`corboc build example.corbo -o example` runs the compiler pipeline, generates
 C++, and invokes the selected C++ toolchain to compile and link a native
 executable with the bundled runtime. The resulting program runs independently
 of the Rust compiler process. Corboc does not directly emit machine instructions.
@@ -353,7 +356,7 @@ Build the standalone native runtime with the [runtime guide](stdlib/native/runti
 
 ## Backend optimization configuration
 
-`corboc-rs build --profile release` (the default) uses `-O3` and LTO.
+`corboc build --profile release` (the default) uses `-O3` and LTO.
 `--profile debug` selects `-O0 -g`. The default CPU baseline is portable within
 the selected architecture; opt into local instructions with `--cpu native`,
 or configure `--target`, `--cpu` and `--tune` explicitly for deployment.

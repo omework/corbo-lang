@@ -118,7 +118,7 @@ framing is outside this API.
 ## Verification
 
 ```sh
-python3 stdlib/tests/run.py --compiler target/release/corboc-rs --cpu native \
+python3 stdlib/tests/run.py --compiler target/release/corboc --cpu native \
     http_limits http http_body http_errors http_input http_fixed http_chunk http_outcomes
 ```
 

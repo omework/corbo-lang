@@ -284,7 +284,7 @@ its original owner. The final commands are:
 ```sh
 cargo test --lib --tests
 cargo test --doc
-cargo build --bin corboc-rs
+cargo build --bin corboc
 cargo test --test evolving
 cargo test --test packages conditional_acquisitions_preserve_all_four_native_source_choices_and_restitution -- --exact
 ```

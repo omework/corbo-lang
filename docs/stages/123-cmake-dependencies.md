@@ -9,7 +9,7 @@ compatible build generator on PATH, run the [calculator](../../examples/cmake/ca
 
 ```sh
 cargo build --locked
-target/debug/corboc-rs build examples/cmake/calculator
+target/debug/corboc build examples/cmake/calculator
 examples/cmake/calculator/build/calculator
 echo $?
 ```

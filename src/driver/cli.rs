@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "usage: corboc-rs new NAME\n       corboc-rs check [FILE|PACKAGE] [--watch] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc-rs build [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--cxx COMPILER] [--profile debug|release] [--cpu CPU] [--tune CPU] [--target OS-ARCH] [--dump-stages DIR]\n       corboc-rs emit-cpp [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]";
+const USAGE: &str = "usage: corboc new NAME\n       corboc check [FILE|PACKAGE] [--watch] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc build [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--cxx COMPILER] [--profile debug|release] [--cpu CPU] [--tune CPU] [--target OS-ARCH] [--dump-stages DIR]\n       corboc emit-cpp [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]";
 
 #[derive(Debug)]
 struct Options {
@@ -258,7 +258,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     }
 
     if args.len() == 1 && args[0] == "--version" {
-        println!("corboc-rs {}", env!("CARGO_PKG_VERSION"));
+        println!("corboc {}", env!("CARGO_PKG_VERSION"));
         return 0;
     }
 
