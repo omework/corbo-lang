@@ -2,8 +2,8 @@
 mod graph;
 mod manifest;
 mod sources;
-pub use graph::{Graph, LoadOptions, Package};
-pub use manifest::{Dependency, Manifest, binary_name, identifier};
+pub use graph::{Graph, LoadOptions, NativeProjects, Package};
+pub use manifest::{Dependency, Manifest, ProjectKind, ProjectOptions, binary_name, identifier};
 pub use sources::{LoadedProgram, SourceFile, SourceMap, load_sources};
 use std::{
     fmt,

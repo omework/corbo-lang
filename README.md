@@ -85,6 +85,7 @@ tracks the platform and external dependency checks separately.
 - [x] Build and link native executables from a single file or a package.
 - [x] Execute generated binaries in end-to-end tests, including their expected exit statuses.
 - [x] Provide package/dependency management and check-only watch mode.
+- [x] Build local and pinned Git [CMake libraries](docs/stages/123-cmake-dependencies.md) and call them from checked Corbo wrappers with explicit native blocks.
 - [x] Emit closures and function-value bindings, parameters and results.
 - [x] Emit indirect callable invocation and captured descriptors.
 - [x] Emit async state machines, suspension/resumption and await callbacks.
@@ -252,6 +253,32 @@ Files in a source directory share a module; `src/math/value.crb` belongs to
 C++ toolchain. Compatible STD sources can be selected with `--stdlib-dir` or
 `CORBO_STDLIB_DIR`. See the [package/driver technical documentation](docs/stages/54-package-driver.md)
 for manifests, source selection, watch behavior and implementation limits.
+
+### Calling a CMake library
+
+A dependency directory with a `CMakeLists.txt` can supply libraries to the
+generated C++ program. A Corbo manifest takes precedence if both exist.
+Omit `targets` for one library. For multiple libraries, select the CMake
+target names you need.
+
+```toml
+[dependencies]
+math = { path = "../awesome-math", targets = ["geometry"] }
+```
+
+The [calculator](examples/cmake/calculator/src/main.crb) includes
+`geometry/rectangle.hpp` in an `@c++` block inside `unchecked`. The library's
+own CMake target supplies the header path and links its arithmetic dependency.
+
+```sh
+corboc-rs build examples/cmake/calculator
+examples/cmake/calculator/build/calculator
+echo $?  # 42
+```
+
+Only `build` executes CMake. Use trusted sources with CMake 3.21+ and a
+compatible C/C++ toolchain. See [Stage 123](docs/stages/123-cmake-dependencies.md)
+for Git pins, target selection, cache options and shared-library deployment.
 
 ## Native binaries and next milestone
 

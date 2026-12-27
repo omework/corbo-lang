@@ -1,0 +1,5 @@
+[package]
+name = "calculator"
+
+[dependencies]
+math = { path = "../awesome-math", targets = ["geometry"] }

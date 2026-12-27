@@ -220,6 +220,7 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
                 native::build(
                     &output,
                     &cpp,
+                    &checked.graph,
                     options.cxx.as_deref(),
                     &options.optimization,
                     checked.loaded.program.target().unwrap(),

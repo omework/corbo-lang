@@ -111,7 +111,10 @@ fn scan(path: &Path, depth: usize, out: &mut Snapshot, excluded: &BTreeSet<PathB
             Ok(ty)
                 if ty.is_file()
                     && (crate::package::is_source(&path)
-                        || matches!(name.as_ref(), "package.toml" | "corbo.lock")) =>
+                        || matches!(
+                            name.as_ref(),
+                            "package.toml" | "corbo.lock" | "CMakeLists.txt"
+                        )) =>
             {
                 read(&path, out)
             }

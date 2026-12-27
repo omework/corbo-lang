@@ -6,11 +6,28 @@ pub enum Dependency {
     Path(String),
     Git { url: String, rev: String },
 }
+/// Source resolution stays independent of the build system selected at that root.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProjectOptions {
+    pub build: Option<ProjectKind>,
+    pub subdir: Option<String>,
+    /// An omitted selection requires exactly one consumable library.
+    pub targets: Vec<String>,
+    pub cmake: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectKind {
+    Corbo,
+    CMake,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
     pub name: String,
     pub binary: Option<String>,
     pub dependencies: BTreeMap<String, Dependency>,
+    pub projects: BTreeMap<String, ProjectOptions>,
 }
 pub fn identifier(s: &str) -> bool {
     !s.is_empty()
@@ -26,71 +43,168 @@ pub fn binary_name(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
         && s.bytes().any(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
-fn pairs(text: &str) -> Result<BTreeMap<String, String>, String> {
-    let mut at = 0;
-    let b = text.as_bytes();
-    let mut result = BTreeMap::new();
-    let ws = |at: &mut usize| {
-        while *at < b.len() && b[*at].is_ascii_whitespace() {
-            *at += 1
+/// Cursor for the single-line manifest dialect. Commas and brackets in
+/// quoted paths and option values are data, never field separators.
+struct Fields<'a>(&'a str);
+
+impl<'a> Fields<'a> {
+    fn take(&mut self, prefix: char) -> bool {
+        self.0 = self.0.trim_start();
+        if let Some(rest) = self.0.strip_prefix(prefix) {
+            self.0 = rest;
+            return true;
         }
-    };
-    loop {
-        ws(&mut at);
-        if at == b.len() {
-            break;
+        false
+    }
+
+    fn expect(&mut self, prefix: char) -> Result<(), String> {
+        if self.take(prefix) {
+            Ok(())
+        } else {
+            Err(format!("expected '{prefix}'"))
         }
-        let start = at;
-        while at < b.len() && (b[at].is_ascii_alphanumeric() || b[at] == b'_') {
-            at += 1;
-        }
-        let key = &text[start..at];
+    }
+
+    fn key(&mut self) -> Result<&'a str, String> {
+        let input = self.0.trim_start();
+        let end = input
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .unwrap_or(input.len());
+        let (key, rest) = input.split_at(end);
         if !identifier(key) {
             return Err("expected a manifest key".into());
         }
-        ws(&mut at);
-        if b.get(at) != Some(&b'=') {
-            return Err("expected '='".into());
-        }
-        at += 1;
-        ws(&mut at);
-        let quote = *b.get(at).ok_or("expected quoted value")?;
-        if quote != b'\'' && quote != b'"' {
+        self.0 = rest;
+        self.expect('=')?;
+        Ok(key)
+    }
+
+    fn string(&mut self) -> Result<String, String> {
+        let quote = if self.take('"') {
+            '"'
+        } else if self.take('\'') {
+            '\''
+        } else {
             return Err("expected quoted value".into());
+        };
+        let (value, rest) = self
+            .0
+            .split_once(quote)
+            .ok_or("expected terminated string")?;
+        if value.is_empty()
+            || value
+                .bytes()
+                .any(|c| c < 32 || (quote == '"' && c == b'\\'))
+        {
+            return Err("expected nonempty string without control characters or escapes".into());
         }
-        at += 1;
-        let start = at;
-        while at < b.len() && b[at] != quote {
-            if b[at] < 32 || (quote == b'"' && b[at] == b'\\') {
-                return Err(
-                    "control characters and escaped strings are unsupported in manifests".into(),
-                );
+        self.0 = rest;
+        Ok(value.into())
+    }
+
+    fn targets(&mut self) -> Result<Vec<String>, String> {
+        self.expect('[')?;
+        let mut targets = Vec::new();
+        loop {
+            let name = self
+                .string()
+                .map_err(|_| "targets must be a nonempty array of quoted names")?;
+            if !name.split("::").all(|part| {
+                !part.is_empty()
+                    && part
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"_+-.".contains(&c))
+            }) || matches!(
+                name.as_str(),
+                "debug" | "optimized" | "general" | "PRIVATE" | "PUBLIC" | "INTERFACE"
+            ) {
+                return Err(format!("invalid CMake target {name:?}"));
             }
-            at += 1;
-        }
-        if at == b.len() || at == start {
-            return Err("expected a nonempty terminated string".into());
-        }
-        let value = text[start..at].to_string();
-        at += 1;
-        ws(&mut at);
-        if result.insert(key.to_string(), value).is_some() {
-            return Err(format!("duplicate key {key}"));
-        }
-        if at == b.len() {
-            break;
-        }
-        if b[at] != b',' {
-            return Err("expected ',' between properties".into());
-        }
-        at += 1;
-        ws(&mut at);
-        if at == b.len() {
-            return Err("trailing comma is unsupported".into());
+            if targets.contains(&name) {
+                return Err(format!("duplicate CMake target {name:?}"));
+            }
+            targets.push(name);
+            if self.take(']') {
+                return Ok(targets);
+            }
+            self.expect(',')?;
         }
     }
-    Ok(result)
+
+    fn cache_variables(&mut self) -> Result<BTreeMap<String, String>, String> {
+        self.expect('{')?;
+        let mut vars = BTreeMap::new();
+        loop {
+            let key = self.key()?;
+            if key.starts_with("CMAKE_") || key.starts_with("CORBO_") {
+                return Err(format!("{key} is reserved for the build toolchain"));
+            }
+            self.0 = self.0.trim_start();
+            let value = if let Some(rest) = self.0.strip_prefix("true") {
+                self.0 = rest;
+                "ON".to_string()
+            } else if let Some(rest) = self.0.strip_prefix("false") {
+                self.0 = rest;
+                "OFF".to_string()
+            } else {
+                self.string()?
+            };
+            if vars.insert(key.to_string(), value).is_some() {
+                return Err(format!("duplicate CMake variable {key}"));
+            }
+            if self.take('}') {
+                return Ok(vars);
+            }
+            self.expect(',')?;
+        }
+    }
 }
+
+fn pairs(
+    text: &str,
+    mut project: Option<&mut ProjectOptions>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut fields = Fields(text);
+    let mut result = BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new();
+    loop {
+        let key = fields.key()?;
+        if !seen.insert(key) {
+            return Err(format!("duplicate key {key}"));
+        }
+        match (key, project.as_deref_mut()) {
+            ("build", Some(options)) => {
+                options.build = Some(match fields.string()?.as_str() {
+                    "cmake" => ProjectKind::CMake,
+                    "corbo" => ProjectKind::Corbo,
+                    _ => return Err("build must be 'corbo' or 'cmake'".into()),
+                })
+            }
+            ("subdir", Some(options)) => {
+                let dir = fields.string()?;
+                if !Path::new(&dir).components().all(|part| {
+                    matches!(
+                        part,
+                        std::path::Component::Normal(_) | std::path::Component::CurDir
+                    )
+                }) {
+                    return Err("subdir must stay inside the dependency".into());
+                }
+                options.subdir = Some(dir);
+            }
+            ("targets", Some(options)) => options.targets = fields.targets()?,
+            ("cmake", Some(options)) => options.cmake = fields.cache_variables()?,
+            _ => {
+                result.insert(key.to_string(), fields.string()?);
+            }
+        }
+        if fields.0.trim().is_empty() {
+            return Ok(result);
+        }
+        fields.expect(',')?;
+    }
+}
+
 fn uncomment(text: &str) -> &str {
     let mut quote = None;
     for (i, c) in text.char_indices() {
@@ -113,6 +227,7 @@ impl Manifest {
             name: String::new(),
             binary: None,
             dependencies: BTreeMap::new(),
+            projects: BTreeMap::new(),
         };
         let mut section = "";
         let mut seen = std::collections::BTreeSet::new();
@@ -150,7 +265,11 @@ impl Manifest {
                     .strip_prefix('{')
                     .and_then(|s| s.strip_suffix('}'))
                     .ok_or_else(|| error("expected inline dependency table".into()))?;
-                let p = pairs(table).map_err(error)?;
+                let mut project = ProjectOptions::default();
+                let p = pairs(table, Some(&mut project)).map_err(error)?;
+                if project != ProjectOptions::default() {
+                    result.projects.insert(name.into(), project);
+                }
                 let dependency = if p.len() == 1 && p.contains_key("path") {
                     Dependency::Path(p["path"].clone())
                 } else if p.len() == 2 && p.contains_key("git") && p.contains_key("rev") {
@@ -178,7 +297,7 @@ impl Manifest {
                     return Err(error(format!("duplicate dependency {name}")));
                 }
             } else {
-                let p = pairs(line).map_err(error)?;
+                let p = pairs(line, None).map_err(error)?;
                 if p.len() != 1 || !p.contains_key("name") {
                     return Err(error(
                         "only name is supported in [package] and [bin]".into(),

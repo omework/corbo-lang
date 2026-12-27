@@ -2520,3 +2520,6 @@ mod primitive_extensions {
         }
     }
 }
+
+#[path = "packages/cmake.rs"]
+mod cmake;

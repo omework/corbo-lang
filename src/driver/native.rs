@@ -1,5 +1,6 @@
 //! Native artifact construction and atomic publication, using packaged runtime sources.
-use crate::package::PackageError;
+mod cmake;
+use crate::package::{Graph, PackageError};
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -40,6 +41,7 @@ pub(super) fn write_cpp(path: &Path, cpp: &str) -> Result<(), PackageError> {
 pub(super) fn build(
     path: &Path,
     cpp: &str,
+    graph: &Graph,
     cxx: Option<&std::ffi::OsStr>,
     optimization: &super::profile::OptimizationOptions,
     target: crate::program::Target,
@@ -47,39 +49,40 @@ pub(super) fn build(
     let setup_timing = crate::timing::Span::new("native.setup");
     let work = workspace(parent(path))?;
     let src = work.0.join("src");
-    let include = work.0.join("include/corbo");
-    std::fs::create_dir_all(&include)
-        .and_then(|_| std::fs::create_dir(&src))
-        .map_err(|e| PackageError::io(&work.0, e))?;
     let files = [
         (
-            include.join("runtime.h"),
+            "include/corbo/runtime.h",
             include_str!("../../stdlib/native/runtime/include/corbo/runtime.h"),
         ),
         (
-            include.join("sync.hpp"),
+            "include/corbo/sync.hpp",
             include_str!("../../stdlib/native/runtime/include/corbo/sync.hpp"),
         ),
         (
-            src.join("internal.hpp"),
+            "src/internal.hpp",
             include_str!("../../stdlib/native/runtime/src/internal.hpp"),
         ),
         (
-            src.join("platform.cpp"),
+            "src/platform.cpp",
             include_str!("../../stdlib/native/runtime/src/platform.cpp"),
         ),
         (
-            src.join("memory.cpp"),
+            "src/memory.cpp",
             include_str!("../../stdlib/native/runtime/src/memory.cpp"),
         ),
         (
-            src.join("async.cpp"),
+            "src/async.cpp",
             include_str!("../../stdlib/native/runtime/src/async.cpp"),
         ),
-        (work.0.join("program.cpp"), cpp),
+        ("program.cpp", cpp),
     ];
-    for (file, text) in files {
-        std::fs::write(&file, text).map_err(|e| PackageError::io(&file, e))?;
+    if graph.native.directories.is_empty() {
+        for (file, text) in files {
+            let path = work.0.join(file);
+            std::fs::create_dir_all(path.parent().unwrap())
+                .and_then(|_| std::fs::write(&path, text))
+                .map_err(|e| PackageError::io(&path, e))?;
+        }
     }
     let windows = target.os == crate::program::OperatingSystem::Windows;
     let executable = work.0.join(if windows { "program.exe" } else { "program" });
@@ -120,8 +123,26 @@ pub(super) fn build(
     let flags = optimization
         .flags(family, target, host)
         .map_err(|e| PackageError::new(path, e))?;
+    let consumer = if graph.native.directories.is_empty() {
+        None
+    } else {
+        let root = &graph.packages[&graph.root_name].root;
+        Some(cmake::Consumer {
+            projects: &graph.native,
+            root,
+            compiler: &compiler,
+            compiler_version: &version,
+            inputs: cmake::input_key(&graph.native, root, path, &files)?,
+            target,
+            profile: optimization.profile,
+            flags: &flags,
+        })
+    };
     drop(setup_timing);
     let compile = |sdk: Option<&Path>| -> Result<std::process::Output, PackageError> {
+        if let Some(consumer) = &consumer {
+            return consumer.compile(&files, &executable, sdk);
+        }
         let mut objects = vec![];
         for (index, source) in [
             work.0.join("program.cpp"),
@@ -218,8 +239,9 @@ pub(super) fn build(
         return Err(PackageError::new(
             path,
             format!(
-                "native C++ compilation failed ({}):\n{}",
+                "native C++ compilation failed ({}):\n{}{}",
                 output.status,
+                String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             ),
         ));

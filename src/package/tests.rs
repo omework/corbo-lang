@@ -243,3 +243,109 @@ fn namespace_discovery_keeps_import_contexts_separate() {
     )
     .unwrap();
 }
+
+#[test]
+fn cmake_manifest_preserves_order_and_rejects_ambiguous_properties() {
+    let parse = |extra: &str| {
+        Manifest::parse(
+            Path::new("package.toml"),
+            &format!("[package]\nname='app'\n[dependencies]\nmath={{path='a, b', {extra}}}"),
+        )
+    };
+    let m = parse("build='cmake', subdir='src/lib', targets=['math::geometry', \"a++\"], cmake={BUILD_TESTING=false, MODE='x,y#z'}").unwrap();
+    let options = &m.projects["math"];
+    assert_eq!(options.build, Some(ProjectKind::CMake));
+    assert_eq!(options.subdir.as_deref(), Some("src/lib"));
+    assert_eq!(options.targets, ["math::geometry", "a++"]);
+    assert_eq!(options.cmake["BUILD_TESTING"], "OFF");
+    assert_eq!(options.cmake["MODE"], "x,y#z");
+    for extra in [
+        "build='other'",
+        "targets=[]",
+        "targets='geometry'",
+        "targets=[geometry]",
+        "targets=['a','a']",
+        "targets=['a'], targets=['b']",
+        "targets=['a',]",
+        "targets=['a;b']",
+        "targets=['x)']",
+        "targets=['$ENV{CXX}']",
+        "subdir='../outside'",
+        "cmake={BAD_NAME=true,BAD_NAME=false}",
+        "cmake={CMAKE_CXX_COMPILER='other'}",
+        "cmake={CORBO_SOURCE_0='other'}",
+        "cmake={BUILD_TESTING=false,}",
+        "cmake={FOO=maybe}",
+        "unknown='key'",
+    ] {
+        assert!(parse(extra).is_err(), "{extra}");
+    }
+}
+
+#[test]
+fn cmake_detection_keeps_corbo_precedence_and_no_module_for_native_targets() {
+    let t = Temp::new();
+    let app = t.0.join("app");
+    let load = || Graph::load(&app, &t.options(), &mut |_| Ok(()));
+    t.write("app/src/main.crb", "fn main(){}");
+    t.write(
+        "app/package.toml",
+        "[package]\nname='app'\n[dependencies]\nmath={path='../mixed'}",
+    );
+    t.write("mixed/README.md", "empty");
+    assert!(
+        load()
+            .unwrap_err()
+            .message
+            .contains("no package.toml or CMakeLists.txt")
+    );
+    t.write(
+        "mixed/CMakeLists.txt",
+        "message(FATAL_ERROR \"never during check\")",
+    );
+    let mut tracker = Tracker::default();
+    let checked = driver::check(&app, &t.options(), &mut tracker).unwrap();
+    assert_eq!(checked.graph.native.directories.len(), 1);
+    assert!(checked.graph.packages["app"].dependencies.is_empty());
+    assert!(checked.loaded.program.module_id("math").is_none());
+    t.write("mixed/package.toml", "[package]\nname='math'");
+    t.write("mixed/src/math.crb", "pub fn add(){}");
+    assert_ne!(tracker.inputs.snapshot(), tracker.before);
+    let g = load().unwrap();
+    assert!(g.native.directories.is_empty());
+    assert!(g.packages["app"].dependencies.contains("math"));
+    t.write(
+        "app/package.toml",
+        "[package]\nname='app'\n[dependencies]\nmath={path='../mixed',targets=['geometry']}",
+    );
+    assert!(load().unwrap_err().message.contains("Corbo package"));
+    t.write("app/package.toml","[package]\nname='app'\n[dependencies]\nmath={path='../mixed',build='cmake',targets=['geometry']}");
+    let g = load().unwrap();
+    assert_eq!(
+        g.native.directories.values().next().unwrap()["app.math"],
+        ["geometry"]
+    );
+    assert!(!g.packages.contains_key("math"));
+    t.write("app/src/main.crb", "use math::add;fn main(){add();}");
+    assert!(driver::check(&app, &t.options(), &mut Tracker::default()).is_err());
+    t.write("mixed/package.toml", "invalid");
+    t.write(
+        "app/package.toml",
+        "[package]\nname='app'\n[dependencies]\nmath={path='../mixed'}",
+    );
+    assert!(load().unwrap_err().path.ends_with("mixed/package.toml"));
+}
+
+#[test]
+fn shared_cmake_projects_are_configured_once_with_consistent_settings() {
+    let t = Temp::new();
+    t.write("app/src/main.crb", "fn main(){}");
+    t.write("app/package.toml","[package]\nname='app'\n[dependencies]\na={path='../lib',targets=['one'],cmake={FAST=true}}\nb={path='../lib',targets=['two'],cmake={FAST=true}}");
+    t.write("lib/CMakeLists.txt", "project(lib)");
+    let load = || Graph::load(&t.0.join("app"), &t.options(), &mut |_| Ok(()));
+    let g = load().unwrap();
+    assert_eq!(g.native.directories.len(), 1);
+    assert_eq!(g.native.directories.values().next().unwrap().len(), 2);
+    t.write("app/package.toml","[package]\nname='app'\n[dependencies]\na={path='../lib',cmake={FAST=true}}\nb={path='../lib',cmake={FAST=false}}");
+    assert!(load().unwrap_err().message.contains("conflicting CMake"));
+}

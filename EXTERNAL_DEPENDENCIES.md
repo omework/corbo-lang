@@ -129,23 +129,27 @@ to obtain its build products.
 
 ### 4.1 Configuration in the Corbo manifest
 
-The exact syntax must follow the manifest schema that already exists
-in corboc. The following is illustrative, not a new finalized schema:
+The implemented syntax follows the existing single-line dependency
+table dialect. See [Stage 123](docs/stages/123-cmake-dependencies.md)
+and the [calculator example](examples/cmake/calculator/package.toml).
 
 ```toml
-[dependencies.mylib]
-git = "https://github.com/example/mylib.git"
-tag = "v1.0.0"
-build = "cmake"
-targets = ["mylib"]
-
-[dependencies.mylib.cmake]
-BUILD_SHARED_LIBS = false
-BUILD_TESTING = false
+[dependencies]
+math = { path = "../awesome-math", targets = ["geometry"] }
+codec = { git = "https://example.org/codec.git", rev = "0123456789abcdef0123456789abcdef01234567", subdir = "native", cmake = { BUILD_TESTING = false } }
 ```
 
-A local source directory uses the existing local dependency format
-instead of the Git source.
+Use a real full commit pin for a Git source. A Corbo manifest wins when
+both files exist. Select `build = "cmake"` explicitly to request the
+CMake project instead. The dependency key belongs to the Corbo manifest.
+It does not name a CMake library or a C++ namespace.
+
+**Target selection.** Use the sole consumable library automatically.
+If several exist, list the desired names in `targets`. An explicit list
+always takes precedence. Reject missing or unusable selections and
+projects without a consumable library. Allow visible aliases for those
+targets. CMake supplies the selected libraries' public requirements to
+the generated consumer. Calls use the ordinary `unchecked` native block.
 
 The manifest should be able to describe, when needed:
 
@@ -334,27 +338,34 @@ not duplicate their complete package resolution systems.
 
 ## 8. First implementation acceptance checklist
 
-- [ ] Existing native Corbo dependencies continue to work unchanged.
-- [ ] A Git dependency with CMakeLists.txt can be fetched and built.
-- [ ] A local CMake dependency can be built.
-- [ ] Native Corbo packages take precedence when both project kinds exist.
-- [ ] An explicit project subdirectory, build target and options work.
-- [ ] External build products are isolated from the dependency's sources.
-- [ ] A supported C library can be linked and called through a Corbo wrapper.
-- [ ] A supported C++ library can be linked and called through a Corbo wrapper.
-- [ ] Complete include paths, compile definitions and required link inputs
+[Stage 123](docs/stages/123-cmake-dependencies.md) records the verified
+scope. Local and pinned Git builds, configured targets and wrapper calls
+were exercised on macOS arm64. These checks cover the tested interfaces.
+Third-party ownership contracts still require individual review.
+
+- [x] Existing native Corbo dependencies continue to work unchanged.
+- [x] A Git dependency with CMakeLists.txt can be fetched and built.
+- [x] A local CMake dependency can be built.
+- [x] Native Corbo packages take precedence when both project kinds exist.
+- [x] An explicit project subdirectory, build target and options work.
+- [x] External build products are isolated from the dependency's sources.
+- [x] A supported C library can be linked and called through a Corbo wrapper.
+- [x] A supported C++ library can be linked and called through a Corbo wrapper.
+- [x] Complete include paths, compile definitions and required link inputs
       are carried into code generation or final build orchestration.
-- [ ] A Corbo application can use the wrapper without manually building
+- [x] A Corbo application can use the wrapper without manually building
       or linking the underlying library.
-- [ ] Successful native builds can be reused when their build inputs
+- [x] Successful native builds can be reused when their build inputs
       have not changed.
-- [ ] Changing the source revision, target or relevant options invalidates
+- [x] Changing the source revision, target or relevant options invalidates
       the affected build.
-- [ ] Missing tools, unsupported configurations and failed builds are
+- [x] Missing tools, unsupported configurations and failed builds are
       reported with actionable diagnostics.
-- [ ] The native wrapper preserves the external lifetime, cleanup and
-      relevant ownership contracts; successful linking is not mistaken
-      for proof of memory safety.
+- [x] The native wrapper preserves the external lifetime, cleanup and
+      relevant ownership contracts. In the calculator, both inputs are
+      read-only scalars, the result is independent and the library holds
+      no resources after the call. Linking provides no general proof of
+      external ownership safety.
 
 The objective of this stage is not universal C/C++ compatibility.
 It is an end-to-end, repeatable integration with useful external

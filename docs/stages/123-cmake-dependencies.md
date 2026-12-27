@@ -1,0 +1,169 @@
+# 123 — CMake libraries in Corbo packages
+
+[Package driver](54-package-driver.md) · [Native blocks](65-native-blocks.md) · [Dependency strategy](../../EXTERNAL_DEPENDENCIES.md)
+
+## Try a project with two libraries
+
+From the repository root with CMake 3.21+, a working C/C++ toolchain and a
+compatible build generator on PATH, run the [calculator](../../examples/cmake/calculator/src/main.crb).
+
+```sh
+cargo build --locked
+target/debug/corboc-rs build examples/cmake/calculator
+examples/cmake/calculator/build/calculator
+echo $?
+```
+
+The program exits with 42. The [manifest](../../examples/cmake/calculator/package.toml)
+declares one dependency.
+
+```toml
+[dependencies]
+math = { path = "../awesome-math", targets = ["geometry"] }
+```
+
+| Identifier | Meaning |
+| --- | --- |
+| `math` | Name in this Corbo package's manifest |
+| `../awesome-math` | Source directory relative to this manifest |
+| `AwesomeMath` | CMake project name |
+| `geometry` | Selected library target defined in [CMakeLists.txt](../../examples/cmake/awesome-math/CMakeLists.txt) |
+| `geometry/rectangle.hpp` | C++ header provided through the target's public include directory |
+| `geometry::area` | C++ function declared in that header |
+
+The caller writes an ordinary Corbo wrapper. The target's own link to
+`arithmetic` makes its implementation available to the final executable.
+
+```corbo
+fn area(width: read i64, height: read i64) i64 {
+    let result: i64 = 0;
+    unchecked {
+        @c++(includes={"geometry/rectangle.hpp"}) {
+            ${result} = geometry::area(${width}, ${height});
+        }
+    }
+    return result;
+}
+```
+
+The header and the C++ name come from the library. There is no `use math`
+or automatically generated Corbo API. A Corbo wrapper package can export
+`pub fn area` and declare the native dependency privately. Its clients use
+ordinary Corbo imports. All generated blocks share one program translation
+unit, so public native settings and headers must be compatible across wrappers.
+
+## Source selection
+
+The [manifest parser](../../src/package/manifest.rs) accepts single-line
+inline tables in the existing `[dependencies]` section. Each entry supplies
+either a local `path` or `git` and a full 40- or 64-digit commit `rev`.
+The Git example below uses an illustrative revision.
+
+```toml
+[dependencies]
+codec = { git = "https://example.org/codec.git", rev = "0123456789abcdef0123456789abcdef01234567", subdir = "native", targets = ["Codec::Reader", "Codec::Writer"] }
+images = { path = "../images", build = "cmake", cmake = { BUILD_TESTING = false, IMAGE_FORMAT = "png" } }
+```
+
+1. Resolve the source with the existing local or pinned Git resolver. An
+   optional `subdir` selects a directory inside that source. Absolute paths,
+   parent traversal and symlink escapes in this field fail.
+2. Prefer `package.toml`, even when `CMakeLists.txt` also exists. A bad
+   manifest fails. Explicit `build = "cmake"` selects CMake in a mixed tree.
+   Explicit `build = "corbo"` requires a Corbo manifest. Passing CMake options
+   alone cannot bypass a Corbo wrapper.
+3. Otherwise require a `CMakeLists.txt`. A native dependency contributes
+   build requirements to `Graph.native`. Only actual Corbo packages enter
+   the source and module maps. A selected file inside a package uses the
+   package graph too.
+4. The optional `cmake` table sets project cache variables. Values are
+   nonempty strings or booleans. Use strings for numbers. The driver owns
+   `CMAKE_*` and `CORBO_*`. Cache settings apply across the generated project.
+   Conflicting values for one key fail during package loading.
+
+## Selection at build time
+
+`check`, `check --watch` and `emit-cpp` resolve sources and validate manifest
+structure. They can populate the pinned Git cache. They never configure or
+build CMake projects. Changes to a local `CMakeLists.txt` trigger watch checks.
+Header availability, target names and link success are build-time checks.
+
+After normal IR and C++ emission, [the driver](../../src/driver/native/cmake.rs)
+generates a consumer with [this template](../../src/driver/native/consumer.cmake).
+Each canonical project directory is added once with a separate binary directory
+and `EXCLUDE_FROM_ALL`. Only the requested targets and their dependencies
+need to build. Each package's request is checked independently.
+
+- Enumerate the configured directory's [buildsystem targets](https://cmake.org/cmake/help/latest/prop_dir/BUILDSYSTEM_TARGETS.html)
+  and its subdirectories. Static, shared, object and interface libraries
+  qualify. An interface library can supply headers alone.
+- With no `targets`, select exactly one candidate. Zero is an error. For
+  several, list the candidates and require an explicit choice.
+- An explicit nonempty list selects each named target. A visible alias such
+  as `Math::Geo` must resolve to a candidate in that project. Aliases do
+  not add automatic candidates. Unknown names, another project's targets,
+  executables, module plugins and custom targets fail before linking.
+- Link through CMake's [target_link_libraries](https://cmake.org/cmake/help/latest/command/target_link_libraries.html).
+  CMake propagates public headers, definitions, compile features, options
+  and transitive link dependencies. Corboc never guesses artifact names.
+
+The runtime is a separate object target with its existing exception handlers.
+Generated Corbo C++ uses the normal profile, C++17 minimum and disabled native
+exceptions. The dependency owns its compile rules. No C++ exception may escape
+into the generated caller. Use an exception-catching adapter in the library
+where required. The wrapper author remains responsible for representation,
+bounds, retention, cleanup, thread safety and the accuracy of checked contracts.
+
+## Builds, caching and limits
+
+Corboc invokes CMake with separate process arguments. It selects Debug or
+Release at configuration and build time for single- and multi-configuration
+generators. It uses the driver's selected C++ compiler. Cross builds need an
+explicit target compiler and a compatible `CMAKE_TOOLCHAIN_FILE` for both
+languages. The consumer checks the configured OS, architecture and pointer
+width. This cannot prove compatibility of all external ABIs.
+
+Builds use `PACKAGE/build/.corbo-cmake/<configuration>/`, including with
+`-o`. Each configuration has a private consumer source tree, a binary tree
+and a build lock. The key covers the generated project and profile, source
+directories (including Git revisions), compiler identity, CMake arguments,
+toolchain file contents and selected environment settings. It also covers
+the emitted program, embedded runtime and regular file contents in declared
+dependency trees. Traversal skips Git metadata, the root package build output
+and the requested executable. It does not descend into directory symlinks.
+
+This avoids a stale build reproduced with GNU Make 3.81 when a header
+changed twice within a filesystem timestamp interval. A regression test
+keeps both file size and modification time unchanged while editing a header.
+The changed program returns 43 instead of the earlier 42.
+
+The driver reconfigures and asks CMake to build `corbo_program` on every
+invocation. Unchanged builds reuse the same objects and executable. This
+conservative key reads each project tree and a changed program can cause a
+full native rebuild. The generator tracks additional inputs outside those
+trees. Clear stale configurations after changes to untracked SDK inputs or
+to recover space when older shared-library builds are no longer in use.
+
+The driver stages a successful executable beside the requested destination
+and renames it into place. A failed build leaves the previous executable
+file intact. Shared libraries can remain in the build tree. Keep that tree
+available when running locally. Redistribution, Windows DLL deployment and
+relocation of shared dependencies require platform packaging.
+
+**Build only trusted dependencies.** Configuration and build scripts run
+with the user's privileges. An isolated output directory provides no security
+sandbox. Projects must support inclusion via `add_subdirectory` and expose
+linkable targets. Standalone-only builds, installed-package-only exports,
+conflicting target names, missing SDKs and incompatible usage requirements
+may need a project-provided adapter. Native-free packages retain the direct
+compiler driver and have no CMake prerequisite.
+
+## Verification
+
+Run `cargo test --locked --lib package::` and
+`cargo test --locked --test packages cmake::`. The [CLI tests](../../tests/packages/cmake.rs)
+exercise real local builds, a pinned Git C dependency behind a Corbo wrapper,
+configured target selection, an interface library, cache reuse, source and
+revision changes, missing tools, diagnostics and failure publication. The Unix
+shared-library test executes a custom output path. Multi-configuration coverage
+uses `CMAKE_GENERATOR="Ninja Multi-Config"` with Ninja installed.

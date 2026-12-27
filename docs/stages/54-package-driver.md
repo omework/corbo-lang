@@ -67,6 +67,12 @@ codec = { git = "https://example.invalid/codec.git", rev = "0123456789abcdef0123
 name = "demo-program"
 ```
 
+[Stage 123](123-cmake-dependencies.md) extends dependency entries with
+`build`, `subdir`, a `targets` string array and an inline `cmake` options table.
+After resolving a local or pinned source, `package.toml` takes precedence
+over `CMakeLists.txt` unless the dependency explicitly selects CMake.
+The graph saves CMake requests outside the Corbo import namespace.
+
 Only `[package].name`, optional `[bin].name` and `[dependencies]` are supported.
 Sections can be reordered; duplicate sections/keys/dependencies reject. An absent
 or empty `[bin]` uses the package name. Binary names are portable components of
@@ -74,7 +80,7 @@ letters/digits/`_-.`, with at least one letter/digit/underscore, up to 255 bytes
 output paths are supplied with `-o` instead. Native filesystem limits still apply.
 
 Path dependencies resolve relative to the declaring package and use canonical
-root identities. The dependency key must match its manifest name. Graph loading
+root identities. A Corbo dependency key must match its manifest name. Graph loading
 rejects self-dependency names, cycles, conflicting sources for the same global
 package name, and more than 64 packages. The graph is retained by `Checked`;
 semantic stages receive saved module/package facts, not filesystem callbacks.
@@ -181,7 +187,9 @@ is one executable path, not shell text or a flags string. The C++17/pthread runt
 header and readable source files are embedded at Rust build time with include_str;
 there is one maintained runtime source in `stdlib/native/runtime/`. Installed compilers extract
 those inputs into a private build workspace and compile emitted C++ with them,
-without depending on this checkout, CMake or a separately installed runtime archive.
+without depending on this checkout or a separately installed runtime archive.
+Only packages with CMake dependencies need CMake. They use the same emitted
+source and runtime with a generated CMake consumer after emission.
 The existing narrow macOS SDK/TAPI fallback honors explicit SDKROOT and only retries
 known installed-SDK format incompatibility, not ordinary compiler/code errors.
 
@@ -196,7 +204,9 @@ explicit target compiler. See [Stage 115](115-stdlib-completion.md) for
 execution coverage. `-o` is relative
 to the invoking working directory and requires an existing parent directory.
 
-The driver emits and compiles in a fresh hidden workspace beside the destination.
+The driver stages native outputs in a fresh hidden workspace beside the destination.
+The CMake consumer compiles in its persistent per-configuration build tree
+and copies the successful executable to that workspace.
 Only a successful compilation renames its executable onto the destination;
 failed checking/compilation leaves an existing executable unchanged. Workspaces
 are removed on normal success/error returns. `emit-cpp -o` uses the same atomic
@@ -220,7 +230,7 @@ exclusions. `Snapshot` stores exact relevant file bytes/missing/error states in
 an ordered map. Overlapping roots merge by path rather than combining cancellable
 hashes. This intentionally uses O(total watched source bytes) memory and rereads
 contents; it does not rely on mtimes, lengths or a file-event backend. Relevant
-files are `.crb`, `.corbo`, package.toml and corbo.lock. Hidden entries,
+files are `.crb`, `.corbo`, package.toml, CMakeLists.txt and corbo.lock. Hidden entries,
 node_modules, root build/target directories and nested symlink entries are ignored.
 Unreadable inputs become scan diagnostics and remain retriable.
 
