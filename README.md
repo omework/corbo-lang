@@ -7,10 +7,50 @@ The compiler is implemented in Rust and targets C++.
 Known defects, fixes, reproductions and validation boundaries are tracked in
 [the issue ledger](docs/ISSUES.md).
 
+[How to install](#how-to-install) · [Package commands](#package-commands) · [CMake libraries](#calling-a-cmake-library) · [Compiler checklist](#compiler-pipeline-checklist)
+
+## How to install
+
+Use Git, current stable Rust with Cargo, and a C++17 toolchain with thread
+support. On macOS, install the Xcode Command Line Tools. On Linux, install
+GCC or Clang with the C++ standard library and development headers.
+[CMake dependencies](#calling-a-cmake-library) also require CMake 3.21 or newer.
+
+Run these commands in a POSIX shell. They install the compiler and point it
+at the matching standard library in the checkout.
+
+```sh
+git clone https://github.com/omework/corboc-rs.git
+cd corboc-rs
+cargo install --locked --path .
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+export CORBO_STDLIB_DIR="$PWD/stdlib/src"
+```
+
+Cargo installs the `corboc-rs` executable with its embedded native runtime.
+Keep the checkout for the Corbo library sources. To use them in new shells,
+save the `PATH` setting and the **absolute path** to `stdlib/src` in your
+shell profile. You can also pass `--stdlib-dir /absolute/path/to/stdlib/src`
+to an individual command.
+
+Create and run an empty package to verify the installation.
+
+```sh
+cd ..
+corboc-rs new demo
+cd demo
+corboc-rs check
+corboc-rs build
+./build/demo
+```
+
+The empty program exits successfully without printing anything. For an
+example with a return value, see [Native binaries](#native-binaries).
+
 ## Technical documentation
 
-[Compiler stage contracts](docs/stages/README.md) documents the implemented
-grammar, source reader, consumers, matchers, parser, AST builder, program resources
+[Compiler stage contracts](docs/stages/README.md) document the implemented
+grammar, source reader, consumers, matchers, parser, AST builder, program resources,
 lexical symbol resolver, type analysis, ownership validation and physical storage
 planning, including their APIs, state, invariants, errors and tests. Backend,
 native runtime and std integration have their own documented contracts.
@@ -104,7 +144,7 @@ and tested boundaries.
 
 ### 7. Standard library migration
 
-The reference std in `../corbo-lang` contains 107 files covering collections,
+The migration accounts for 107 original files covering collections,
 allocation, iteration, text, encoding, compression, cryptography, I/O, networking,
 environment, time, synchronization and runtime interfaces. The rewrite lives in
 [stdlib/](stdlib/README.md); the [file ledger](stdlib/MIGRATION.md) tracks its full
@@ -138,7 +178,8 @@ scope, [API replacements](stdlib/MIGRATION.md#public-api-replacements) and [vali
 - [x] Deduplicate physical observation IDs before collecting guarded parent relationships, preserving every distinct point and the exact parent union. See [Stage 80](docs/stages/80-evolving-scope-state.md), the [regression checks](docs/measurements/85-parent-query-verification.json) and the [unchanged full hex comparison](docs/measurements/85-parent-query-profile.md).
 - [x] Handle known and unreachable ownership-resource queries directly after domain/guard validation, preserving exact values and conditions. See [Stage 80](docs/stages/80-evolving-scope-state.md), [the verification record](docs/measurements/86-terminal-query-verification.json) and [the full hex ownership comparison](docs/measurements/86-ownership-terminal-query-profile.md).
 - [x] Introduce simple ownership state functions for restitution, retain and direct parameter forwarding, with separate body proofs and dependency-first local validation. Qualified calls preserve boundary witnesses without walking their callee CFG. See [Stage 81](docs/stages/81-callable-state-functions.md).
-- [ ] Complete general state-function coverage for composed calls, guarded result choices and loops. Finite construction mappings are implemented below; remaining general calls still use complete primitive graph application in the interim driver. Symbolic length/bounds expressions are deferred.
+- [x] Check calls against declared signatures, link each result to its separately validated body and check loop convergence. [Stage 91](docs/stages/91-recursion-and-call-state.md) covers recursive convergence and nonreturning calls.
+- [ ] Express input-dependent lengths and bounds in callable contracts. Arbitrary constructors can still leave sequence lengths unknown.
 - [x] Allow contracts to create fresh invocation-local state entries through shared construction primitives, preserving definitive struct fields, variant payloads, cleanup and original construction evidence. See [Stage 82](docs/stages/82-callable-levels.md).
 - [x] Add provisional suffix return annotations for whole-input identity/containment through grammar, CST, AST, saved signatures/callables, ownership conformance and native execution. See [Stage 83](docs/stages/83-return-annotations.md).
 - [x] Permit independent annotated paths and preserve exact resolved input field paths, alternatives and together groups.
@@ -146,14 +187,14 @@ scope, [API replacements](stdlib/MIGRATION.md#public-api-replacements) and [vali
 - [x] Follow retained components through forwarding calls and preserve conditional payload and static text dispositions at return. See [Stage 95](docs/stages/95-memory-planning.md#forwarded-components-and-return-evidence).
 - [x] Support `#(return: partial data)` and `in scope(i: unique)` for selected input storage through native execution. [Stage 83](docs/stages/83-return-annotations.md) covers guarded payloads, indexed calls, overlap checks and restitution.
 - [x] Keep exact and partial sources, alternatives and joint groups. Reject the removed `when` clauses throughout the shared grammar and parser.
-- [ ] Complete conservative caller masking for all signature-only result forms. The normal mutation producer applies declared source sets and validated resource memberships, including same-typed fields and joint sources; complete downstream proof composition remains unfinished. See [Stage 90](docs/stages/90-normal-mutation-cutover.md).
+- [x] Mask the possible input sources in a declared return contract, including alternatives, joint groups and partial paths. Preserve the actual selected storage for restitution. See [Stage 83](docs/stages/83-return-annotations.md) and [Stage 90](docs/stages/90-normal-mutation-cutover.md).
 - [x] Discharge recursive ownership equations, including nonreturning prefixes, through the normal mutation producer. See [Stage 91](docs/stages/91-recursion-and-call-state.md).
 - [x] Refresh mutable call contents with guarded payloads, capture obligations and typed sequence cleanup. See [Stage 91](docs/stages/91-recursion-and-call-state.md).
 - [x] Validate supported ownership contracts in main-first levels, preserving each local proof and invocation binding. Empty default sequence fields start at length zero independently of regional capacity. See [Stage 91](docs/stages/91-recursion-and-call-state.md).
 - [x] Enforce CORE-07 during struct field initialization, replacement and restitution, including nested obligations. See [Stage 92](docs/stages/92-definitive-fields.md).
 - [x] Isolate body identity arenas and run bounded parallel draft workers with stable level barriers and explicit per-call input/result proof links. One/four-worker and negative discharge tests cover the foundation; the production switch and complete physical proof composition remain pending. See [the approved design](docs/design/level-proof-composition-and-workers.md).
 - [x] Extend draft call bindings to guarded input fields, entry value/disposition predicates and exact return/construction origins; reject foreign invocation witnesses and preserve distinct result identities. This does not complete general contract application or production cutover. See [Stage 86](docs/stages/86-call-boundary-proof-bindings.md).
-- [x] Revert the earlier production worker experiment at the user's request. The [earlier worker profile](docs/measurements/88-parallel-ownership-profile.md) is historical. The subsequent mutation scheduler is also sequential; its unfinished main-first integration is tracked separately in Stage 90.
+- [x] Revert the earlier production worker experiment at the user's request. The [earlier worker profile](docs/measurements/88-parallel-ownership-profile.md) is historical. The subsequent mutation scheduler is also sequential; its integration is tracked in Stages 90 and 91.
 - [x] Keep physical planning and executable operand preparation separate from semantic validation. [Stage 84](docs/stages/84-semantic-ownership-boundary.md) records the first separation and [Stage 99](docs/stages/99-independent-memory-flow.md) defines the current boundary.
 - [x] Replace redundant derived ownership histories with local field tracking and conditional owner-stack read views, preserving semantic checks and witnesses. See [Stage 85](docs/stages/85-local-ownership-tracking.md) for verification and full hex profiling.
 - [x] Add context-free inherent `scope_mutation` methods on every AST component/enum, returning direct ownership-record updates or concrete upper-stage prerequisites. No ownership trait/context object is introduced. See [Stage 87](docs/stages/87-ast-ownership-mutations.md).
@@ -171,11 +212,13 @@ scope, [API replacements](stdlib/MIGRATION.md#public-api-replacements) and [vali
 - [x] Apply prepared AST ownership batches atomically to the shared evolving ledger, with exact field restitution and rollback, without resource-history recording. Write authorization belongs to the separate Permission pass.
 - [x] Complete AST RHS requests from saved concrete type/disposition facts and consume the resulting direct updates in the normal assignment dispatcher, with no missing-batch fallback. See [Stage 89](docs/stages/89-rhs-mutation-completion.md).
 - [x] Add an explicit state-only ownership endpoint with main-first signature calls, later local body conformance and no callee-body fallback. It returns counts, not the physical proof required by memory/backend; supported mappings and limitations are in [Stage 88](docs/stages/88-state-only-ownership.md).
-- [ ] Complete the normal main-first mutation cutover and its full source/native regressions. The normal driver is switched and hex builds/runs, but general contract mappings and proof consumers remain unfinished; see [Stage 90](docs/stages/90-normal-mutation-cutover.md).
-- [ ] Resolve the remaining AST mutation inputs from saved stage facts and integrate the checked deltas into normal flow/state/proof consumers; the current producer API does not replace ownership validation.
+- [x] Run the main-first mutation scheduler in the normal driver, publish local proofs after dependency checks and execute the [full hex client](docs/reproducers/std-hex/client.crb). See [Stage 90](docs/stages/90-normal-mutation-cutover.md) and [Stage 91](docs/stages/91-recursion-and-call-state.md).
+- [ ] Complete signature-only proofs for inferred interfaces and check every result form against the downstream consumers. Verify the complete source and native regression suite against those cases.
+- [ ] Complete the remaining AST mutation requests for calls, captures, pattern bindings and control-flow exits. [Stage 89](docs/stages/89-rhs-mutation-completion.md) covers the implemented assignment path.
 - [x] Eliminate repeated physical lifetime publication and whole-body release scans in the normal planner. See [PERF-007](docs/ISSUES.md) and [the full hex comparison](docs/measurements/99-memory-planning.md).
 - [ ] Prove uncertain runtime-region disjointness and preserve conditional stored-item identities for dynamic composite indexing.
-- [ ] Integrate source-level sequence push through finite repetition, prefix finalization, memory planning and native execution.
+- [x] Plan, execute and finalize repeated `Vector.push` construction through the `storage<T>` provider. See [Stage 114](docs/stages/114-storage-providers.md), the [insertion loop](stdlib/tests/vector.crb) and [cleanup test](stdlib/tests/vector_cleanup.crb).
+- [ ] Support repeated raw sequence insertions that still require an individual identity for each item. See [provider limits](docs/stages/114-storage-providers.md#limits).
 - [x] Compile scoped structs and enums, typed address acquisition, `valueof`, explicit and forwarded dereference and `std::Handle<T>` through native execution. See [Stage 108](docs/stages/108-scoped-handles.md).
 - [x] Run blocking and async buffered stream clients with owned windows and scoped handles through native execution. See [Stage 109](docs/stages/109-buffered-streams.md).
 - [x] Install both buffered stream modules with the intact typed stream result on failure.
@@ -231,11 +274,10 @@ The constant ownership/materialization policy remains **provisional, to be chall
 
 ## Package commands
 
+From inside the [demo package](#how-to-install), use `check --watch` to
+check each save until you press Ctrl+C. Build separately when ready.
+
 ```sh
-cargo install --path .
-corboc-rs new demo
-cd demo
-corboc-rs check
 corboc-rs check --watch
 corboc-rs build
 ./build/demo
@@ -280,17 +322,21 @@ Only `build` executes CMake. Use trusted sources with CMake 3.21+ and a
 compatible C/C++ toolchain. See [Stage 123](docs/stages/123-cmake-dependencies.md)
 for Git pins, target selection, cache options and shared-library deployment.
 
-## Native binaries and next milestone
+## Native binaries
 
 `corboc-rs build example.corbo -o example` runs the compiler pipeline, generates
 C++, and invokes the selected C++ toolchain to compile and link a native
 executable with the bundled runtime. The resulting program runs independently
 of the Rust compiler process. Corboc does not directly emit machine instructions.
 
-For this input:
+Save this program as `example.corbo`.
 
-```corbo
-fn main()i64{let n=40;n+=2;return n;}
+```rust
+fn main() i64 {
+    let n = 40;
+    n += 2;
+    return n;
+}
 ```
 
 A successful `build` exits with status 0. Running the generated executable exits
