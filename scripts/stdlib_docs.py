@@ -120,11 +120,15 @@ def main():
             print(f"Regenerate docs/{name}", file=sys.stderr)
             failed = True
     if args.check:
-        source = (ROOT / "examples/current/src/main.crb").read_text(encoding="utf-8").strip()
+        # GitHub uses Rust highlighting for the Corbo listings.
+        paths = [ROOT / "examples/current/src/main.crb"]
+        paths.extend(sorted((ROOT / "examples/readme").glob("*/main.crb")))
+        sources = [path.read_text(encoding="utf-8").strip() for path in paths]
         for name in ("README.md", "README-fr.md"):
-            examples = re.findall(r"```corbo\n(.*?)\n```", (ROOT / name).read_text(encoding="utf-8"), re.S)
-            if examples != [source]:
-                print(f"{name} must show the current example verbatim", file=sys.stderr)
+            contents = (ROOT / name).read_text(encoding="utf-8")
+            examples = re.findall(r"```rust\n(.*?)\n```", contents, re.S)
+            if examples != sources:
+                print(f"{name} must show each example verbatim in source order", file=sys.stderr)
                 failed = True
     return int(failed)
 

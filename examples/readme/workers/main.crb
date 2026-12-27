@@ -1,0 +1,13 @@
+use std::babi;
+
+async fn answer() i64 {
+    yield;
+    return 21;
+}
+
+fn main() i64 {
+    let left = babi::spawn(answer());
+    let right = babi::spawn(answer());
+
+    return left.join() + right.join();
+}

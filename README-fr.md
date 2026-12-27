@@ -1,6 +1,6 @@
 # Corbo
 
-[English](README.md) · [Bibliothèque standard](stdlib/README.md) · [Référence](docs/STDLIB.md) · [Guides](docs/README-fr.md)
+[English](README.md) · [Bibliothèque standard](stdlib/README.md) · [Référence](docs/STDLIB.md) · [Spécifications](specs/) · [Guides](docs/README-fr.md)
 
 Corbo est un langage expérimental de programmation système. Le développeur
 peut préciser quelle partie d'une valeur une opération utilise, qui en a la
@@ -11,8 +11,14 @@ acquérir temporairement. La manipulation des adresses reste dans les blocs
 
 Ce dépôt contient la [bibliothèque standard](stdlib/src), son
 [runtime natif](stdlib/native/runtime) et des [exemples exécutables](stdlib/tests).
-Le compilateur compatible est [corboc-rs](https://github.com/omework/corboc-rs/tree/45b3684801b8558a8dec37d77bf64a443848b780).
+Le compilateur compatible est [corboc-rs](https://github.com/omework/corboc-rs/tree/7e197ea1b110b9c1b4c9848487bdad0ac9af4069).
 Les anciennes implémentations du compilateur et du runtime restent ici à titre historique.
+
+[Exécuter le premier exemple](#compiler-et-exécuter) · [Limiter un vecteur](#limiter-un-vecteur) · [Découper du texte](#découper-du-texte) · [Lancer deux tâches](#lancer-deux-tâches)
+
+Les quatre programmes sont écrits en Corbo. GitHub utilise la coloration
+Rust pour les afficher. Dans VS Code, [Corbo Night](ide/vscode/README.md)
+utilise la grammaire Corbo.
 
 ## Acquérir un seul champ
 
@@ -20,10 +26,10 @@ Le type `Batch` contient un vecteur et un nombre à ajouter à son premier
 élément. Pendant qu'un Future détient le vecteur, l'appelant peut encore
 modifier le nombre.
 
-```corbo
+```rust
 use std::Vector;
 
-#(datastack:region_size=1K)
+#(datastack: region_size = 1K)
 struct Batch {
     values: Vector<i64>;
     bias: i64;
@@ -42,8 +48,10 @@ async fn fill(batch: Batch{values}) {
 fn main() i64 {
     let batch = Batch::new();
     let pending = fill(batch);
+
     batch.bias = 2;
     pending.join();
+
     return batch.values[0] + batch.bias;
 }
 ```
@@ -84,6 +92,106 @@ un paquet pendant son édition.
 "$compiler" check stdlib/tests/vector.crb --stdlib-dir stdlib/src
 "$compiler" check examples/current --stdlib-dir stdlib/src --watch
 ```
+
+## Limiter un vecteur
+
+Le [programme complet](examples/readme/budget/main.crb) réserve une région
+de 1 Kio pour les éléments. Le vecteur commence vide. Chaque appel à
+`push` ajoute un entier dans cette région.
+
+```rust
+use std::Vector;
+
+#(datastack: region_size = 1K)
+fn main() i64 {
+    let numbers = Vector<i64>::new();
+    let next: i64 = 10;
+
+    while next <= 14 {
+        numbers.push(next);
+        next += 2;
+    }
+
+    return numbers[0] + numbers[1] + numbers[2];
+}
+```
+
+Les valeurs sont `10`, `12` et `14`. Le programme retourne leur somme, **36**.
+
+## Découper du texte
+
+Dans [cet exemple](examples/readme/range/main.crb), `é` occupe deux octets
+en UTF-8. L'intervalle commence à l'octet 3 et s'arrête avant l'octet 5.
+
+```rust
+use std::String;
+
+#(datastack: region_size = 1K)
+fn main() i64 {
+    let text = String::new();
+    text.push_str("café");
+
+    {
+        let accent := text[3..5];
+        if accent.len() != 2 {
+            return 1;
+        }
+    }
+
+    text.push_str("!");
+    if text.len() != 6 {
+        return 2;
+    }
+
+    return 0;
+}
+```
+
+`accent` utilise les octets de `text` sans les copier. À la fin du bloc,
+`text` retrouve la totalité de ses octets. On peut alors ajouter `!`.
+Le programme retourne **0** si les deux longueurs sont correctes.
+
+## Lancer deux tâches
+
+[Ce programme](examples/readme/workers/main.crb) confie deux tâches à
+Babi avant d'attendre leurs résultats. Chaque tâche cède la main une fois
+puis retourne `21`.
+
+```rust
+use std::babi;
+
+async fn answer() i64 {
+    yield;
+    return 21;
+}
+
+fn main() i64 {
+    let left = babi::spawn(answer());
+    let right = babi::spawn(answer());
+
+    return left.join() + right.join();
+}
+```
+
+Chaque `join()` récupère un résultat. Le programme retourne **42**.
+
+Pour lancer un autre exemple, remplacez `range` par `budget` ou `workers`.
+
+```sh
+"$compiler" build examples/readme/range/main.crb --stdlib-dir stdlib/src -o build/example
+./build/example
+echo $?
+```
+
+## Lire les spécifications
+
+Le dossier [specs](specs/) contient les 22 fichiers Markdown de la racine
+de [corboc-rs à la révision 7e197ea](https://github.com/omework/corboc-rs/tree/7e197ea1b110b9c1b4c9848487bdad0ac9af4069).
+Commencez par les [règles révisées](specs/RULES_REVISION.md), les
+[acquisitions partielles](specs/PARTIAL_RESOURCES.md) et
+[la mémoire](specs/MEMORY_ALLOCATION.md). Les copies sont identiques aux
+originaux. Pour suivre un lien vers le code ou les étapes du compilateur,
+ouvrez le fichier dans le dépôt du compilateur.
 
 ## Explorer la bibliothèque
 

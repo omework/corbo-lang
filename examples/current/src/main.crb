@@ -1,6 +1,6 @@
 use std::Vector;
 
-#(datastack:region_size=1K)
+#(datastack: region_size = 1K)
 struct Batch {
     values: Vector<i64>;
     bias: i64;
@@ -19,7 +19,9 @@ async fn fill(batch: Batch{values}) {
 fn main() i64 {
     let batch = Batch::new();
     let pending = fill(batch);
+
     batch.bias = 2;
     pending.join();
+
     return batch.values[0] + batch.bias;
 }

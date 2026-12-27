@@ -1,3 +1,7 @@
+## README examples with corboc-rs 7e197ea
+
+[README verification](cycles/README_7E197EA.md) · macOS arm64 · 4/4 programs checked, built and executed · 22/22 root Markdown files matched byte for byte.
+
 ## Installed library with corboc-rs 45b3684
 
 | Verification | Result |

@@ -1,3 +1,8 @@
+## README examples with corboc-rs 7e197ea
+
+- [x] Check both READMEs against four runnable Corbo sources and [verify native exit codes](cycles/README_7E197EA.md).
+- [x] Copy all 22 root Markdown files to [specs](../specs/) and compare their contents with the compiler revision.
+
 ## Installed library with corboc-rs 45b3684
 
 - [x] Install the 142 Corbo sources, native support, tests and notices.

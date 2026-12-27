@@ -1,15 +1,15 @@
 # Build with corboc-rs
 
-[Documentation](README.md) · [Compiler source](https://github.com/omework/corboc-rs/tree/45b3684801b8558a8dec37d77bf64a443848b780)
+[Documentation](README.md) · [Compiler source](https://github.com/omework/corboc-rs/tree/7e197ea1b110b9c1b4c9848487bdad0ac9af4069)
 
-The library snapshot matches commit `45b3684801b8558a8dec37d77bf64a443848b780`.
+The README examples and [specifications](../specs/) use commit `7e197ea1b110b9c1b4c9848487bdad0ac9af4069`.
 For a fresh checkout, start in `corbo-lang` and create a sibling checkout.
 Skip the clone if you already have this revision. Keep active work in another
 checkout intact.
 
 ```sh
 git clone https://github.com/omework/corboc-rs.git ../corboc-rs
-git -C ../corboc-rs switch --detach 45b3684801b8558a8dec37d77bf64a443848b780
+git -C ../corboc-rs switch --detach 7e197ea1b110b9c1b4c9848487bdad0ac9af4069
 ```
 
 Use current stable Rust and Cargo, Python 3 and a C++17 compiler. From the
@@ -38,7 +38,7 @@ on saves. Use `build` separately for a native executable.
 
 - The compiler resolves Corbo imports from the selected `stdlib/src`. Editing
   these files takes effect the next time you compile the consuming program.
-- The [driver](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/src/driver/native.rs)
+- The [driver](https://github.com/omework/corboc-rs/blob/7e197ea1b110b9c1b4c9848487bdad0ac9af4069/src/driver/native.rs)
   embeds the native runtime when compiling **corboc-rs**. The C++ emitter
   also embeds `stdlib/native/compiler-support.hpp`. Keep those files aligned
   with the compiler checkout and rebuild the compiler for native changes.

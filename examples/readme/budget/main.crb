@@ -1,0 +1,14 @@
+use std::Vector;
+
+#(datastack: region_size = 1K)
+fn main() i64 {
+    let numbers = Vector<i64>::new();
+    let next: i64 = 10;
+
+    while next <= 14 {
+        numbers.push(next);
+        next += 2;
+    }
+
+    return numbers[0] + numbers[1] + numbers[2];
+}
