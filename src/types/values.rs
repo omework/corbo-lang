@@ -366,42 +366,50 @@ pub(crate) fn constrain(
         }
         let receiver = id(&*index.receiver);
         let position = id(&*index.index);
+        if let Some(item) = s.graph.array_item(s.inputs[&receiver].slot, &s.types) {
+            // The element may still be awaiting numeric defaults, but
+            // the subscript contract is already known.
+            let usize = s.builtin(ast::BuiltinTypeKind::Usize);
+            expect(s, position, usize);
+            s.unify(item, s.inputs[&node].slot, node);
+        }
         let Some(owner) = s.graph.resolve(s.inputs[&receiver].slot, &mut s.types) else {
             continue;
         };
         let usize = s.builtin(ast::BuiltinTypeKind::Usize);
-        let (result, method) = if let Some(Type::Sequence(element)) = s.types.get(owner) {
-            (*element, None)
-        } else {
-            let Some(member) = super::member_ops::select_named(
-                s,
-                members,
-                node,
-                node,
-                receiver,
-                "index",
-                &[],
-                owner,
-            )
-            .map_err(|e| (node, format!("{e:?}")))?
-            else {
-                continue;
-            };
-            let signature = member
-                .signature
-                .as_ref()
-                .ok_or((node, "index must be an instance method".into()))?;
-            let (c, _) = crate::callable_resolver::interface(s, signature, Some(receiver), &[])
-                .map_err(|e| (node, format!("{e:?}")))?;
-            if !c.generic_parameters.is_empty() || c.parameters != vec![usize] || c.is_async {
-                return Err((
+        let (result, method) =
+            if let Some(Type::Sequence(element) | Type::Array(element, _)) = s.types.get(owner) {
+                (*element, None)
+            } else {
+                let Some(member) = super::member_ops::select_named(
+                    s,
+                    members,
                     node,
-                    "index must have signature index(self, position: usize) with a result type"
-                        .into(),
-                ));
-            }
-            (c.return_type, Some(member.symbol))
-        };
+                    node,
+                    receiver,
+                    "index",
+                    &[],
+                    owner,
+                )
+                .map_err(|e| (node, format!("{e:?}")))?
+                else {
+                    continue;
+                };
+                let signature = member
+                    .signature
+                    .as_ref()
+                    .ok_or((node, "index must be an instance method".into()))?;
+                let (c, _) = crate::callable_resolver::interface(s, signature, Some(receiver), &[])
+                    .map_err(|e| (node, format!("{e:?}")))?;
+                if !c.generic_parameters.is_empty() || c.parameters != vec![usize] || c.is_async {
+                    return Err((
+                        node,
+                        "index must have signature index(self, position: usize) with a result type"
+                            .into(),
+                    ));
+                }
+                (c.return_type, Some(member.symbol))
+            };
         let expected = s.graph.known(usize);
         s.unify(expected, s.inputs[&position].slot, position);
         let expected = s.graph.known(result);
@@ -824,6 +832,20 @@ fn control(
                     s.unify(slot, rhs, node);
                 }
             }
+            // A nested indexed assignment can constrain the item type
+            // before a homogeneous literal has a concrete element type.
+            let mut projected = slot;
+            for step in &place.projections {
+                let ast::PlaceProjection::Index(index) = step else {
+                    break;
+                };
+                let Some(item) = s.graph.array_item(projected, &s.types) else {
+                    break;
+                };
+                let usize = s.builtin(ast::BuiltinTypeKind::Usize);
+                expect(s, id(&index.index), usize);
+                projected = item;
+            }
             let Some(mut target) = s.graph.resolve(slot, &mut s.types) else {
                 continue;
             };
@@ -853,7 +875,9 @@ fn control(
                         let usize = s.builtin(ast::BuiltinTypeKind::Usize);
                         expect(s, id(&index.index), usize);
                         let receiver = target;
-                        target = if let Some(Type::Sequence(element)) = s.types.get(target) {
+                        target = if let Some(Type::Sequence(element) | Type::Array(element, _)) =
+                            s.types.get(target)
+                        {
                             let result = *element;
                             output.indices.insert(
                                 id(index),

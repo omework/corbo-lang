@@ -22,6 +22,7 @@ enum Shape {
 struct Entry {
     parent: Slot,
     rank: u32,
+    numeric: Option<crate::types::NumericLiteralKind>,
     shape: Shape,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,6 +46,7 @@ impl Graph {
         self.entries.push(Entry {
             parent: slot,
             rank: 0,
+            numeric: None,
             shape,
         });
         slot
@@ -105,6 +107,17 @@ impl Graph {
     pub fn tuple(&mut self, elements: Vec<Slot>) -> Slot {
         self.add(Shape::Tuple(elements))
     }
+    /// Keep a numeric constraint on the equality class while its width
+    /// is open. An argument can receive it through a local or an operator.
+    pub fn mark_numeric(&mut self, slot: Slot, kind: crate::types::NumericLiteralKind) {
+        let root = self.root(slot);
+        self.entries[root].numeric = Some(kind);
+    }
+
+    pub fn numeric_kind(&self, slot: Slot) -> Option<crate::types::NumericLiteralKind> {
+        self.entries[self.root(slot)].numeric
+    }
+
     fn root(&self, mut slot: Slot) -> Slot {
         while self.entries[slot].parent != slot {
             slot = self.entries[slot].parent;
@@ -205,18 +218,16 @@ impl Graph {
                         children: elements,
                     },
                 ) => {
-                    if !same_head(types.get(*prototype).unwrap(), types.get(*ty).unwrap()) {
-                        return Err(Conflict::Types {
-                            expected: *prototype,
-                            actual: *ty,
-                        });
-                    }
                     let children = children(types.get(*ty).unwrap());
-                    if children.len() != elements.len() {
-                        return Err(Conflict::Types {
-                            expected: *prototype,
-                            actual: *ty,
-                        });
+                    if !same_head(types.get(*prototype).unwrap(), types.get(*ty).unwrap())
+                        || children.len() != elements.len()
+                    {
+                        let (expected, actual) = if matches!(rs, Shape::Known(_)) {
+                            (*ty, *prototype)
+                        } else {
+                            (*prototype, *ty)
+                        };
+                        return Err(Conflict::Types { expected, actual });
                     }
                     for (child, &element) in children.into_iter().zip(elements).rev() {
                         let known = self.known(child);
@@ -335,6 +346,7 @@ impl Graph {
             if self.entries[r].rank == self.entries[p].rank {
                 self.entries[r].rank += 1;
             }
+            self.entries[r].numeric = self.entries[r].numeric.or(self.entries[p].numeric);
             self.entries[p].parent = r;
             self.entries[r].shape = shape;
         }
@@ -389,6 +401,9 @@ impl Graph {
                 })
             }
         };
+        if let Some(kind) = other.entries[root].numeric {
+            self.mark_numeric(imported, kind);
+        }
         memo.insert(root, imported);
         imported
     }
@@ -547,6 +562,17 @@ impl Graph {
             _ => None,
         }
     }
+    /// The length is known even before contextual numeric inference
+    /// decides the item type. Keep the actual item slot for shared constraints.
+    pub fn array_item(&self, slot: Slot, types: &TypeTable) -> Option<Slot> {
+        match &self.entries[self.root(slot)].shape {
+            Shape::Construct {
+                prototype,
+                children,
+            } if matches!(types.get(*prototype), Some(Type::Array(..))) => Some(children[0]),
+            _ => None,
+        }
+    }
     pub fn is_tuple(&self, slot: Slot, types: &TypeTable) -> bool {
         match &self.entries[self.root(slot)].shape {
             Shape::Tuple(_) => true,
@@ -602,7 +628,9 @@ fn children(ty: &Type) -> Vec<TypeId> {
         | Type::Parameter { arguments, .. }
         | Type::Tuple(arguments) => arguments.clone(),
         Type::Partial { base, .. } => vec![*base],
-        Type::Address(element) | Type::Sequence(element) => vec![*element],
+        Type::Address(element) | Type::Sequence(element) | Type::Array(element, _) => {
+            vec![*element]
+        }
         Type::Callable(c) | Type::Future(c) => c
             .parameters
             .iter()
@@ -615,6 +643,7 @@ fn children(ty: &Type) -> Vec<TypeId> {
 }
 fn same_head(a: &Type, b: &Type) -> bool {
     match (a, b) {
+        (Type::Array(_, n), Type::Array(_, m)) => n == m,
         (Type::Address(_), Type::Address(_)) | (Type::Sequence(_), Type::Sequence(_)) => true,
         (Type::Struct { symbol: a, .. }, Type::Struct { symbol: b, .. })
         | (Type::Enum { symbol: a, .. }, Type::Enum { symbol: b, .. })
@@ -646,6 +675,7 @@ fn rebuild(ty: Type, mut children: Vec<TypeId>) -> Type {
     match ty {
         Type::Address(_) => Type::Address(children[0]),
         Type::Sequence(_) => Type::Sequence(children[0]),
+        Type::Array(_, n) => Type::Array(children[0], n),
         Type::Struct { symbol, .. } => Type::Struct {
             symbol,
             arguments: children,

@@ -825,6 +825,7 @@ fn emit_instruction(
             out.push_str("  }\n");
         }
         Instruction::SequenceQuery {
+            fixed_length,
             source,
             kind: query,
             target,
@@ -846,10 +847,22 @@ fn emit_instruction(
     store(stack,view(stack,descriptor,8,8,8),K{{64,0}},count-1);
   }}"#,place(source),element.index(),allocation_context(region_capacity)).unwrap();
             }
-            let capacity = matches!(query, crate::types::SequenceQueryKind::Capacity);
-            writeln!(out, "  v[{}]={};store(stack,v[{}],K{{64,0}},sequence_query(stack,{},{}ULL,{capacity}));", target.0, allocation(f, *site), target.0, place(source), stride).unwrap();
+            if let Some(length) = fixed_length {
+                writeln!(
+                    out,
+                    "  v[{}]={};store(stack,v[{}],K{{64,0}},{length}ULL);",
+                    target.0,
+                    allocation(f, *site),
+                    target.0
+                )
+                .unwrap();
+            } else {
+                let capacity = matches!(query, crate::types::SequenceQueryKind::Capacity);
+                writeln!(out, "  v[{}]={};store(stack,v[{}],K{{64,0}},sequence_query(stack,{},{}ULL,{capacity}));", target.0, allocation(f, *site), target.0, place(source), stride).unwrap();
+            }
         }
         Instruction::SequenceElement {
+            fixed,
             source,
             index,
             index_kind,
@@ -859,12 +872,22 @@ fn emit_instruction(
             cell,
         } => {
             let raw = cell.is_none();
-            let selected = format!(
-                "sequence_cell(stack,{},byte_index(stack,{},{}),{stride}ULL,{alignment}ULL)",
-                place(source),
-                place(index),
-                kind(*index_kind)
-            );
+            let selected = if let Some((length, ty)) = fixed {
+                format!(
+                    "array_cell(stack,{},byte_index(stack,{},{}),{length}ULL,Cell{{{}ULL,0,{stride}ULL,{alignment}ULL}})",
+                    place(source),
+                    place(index),
+                    kind(*index_kind),
+                    ty.index() + 1
+                )
+            } else {
+                format!(
+                    "sequence_cell(stack,{},byte_index(stack,{},{}),{stride}ULL,{alignment}ULL)",
+                    place(source),
+                    place(index),
+                    kind(*index_kind)
+                )
+            };
             let value = if raw {
                 selected
             } else {

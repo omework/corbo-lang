@@ -66,11 +66,7 @@ pub(crate) fn select(
     if !field.type_arguments.is_empty() {
         return Err(Error::FieldTypeArguments);
     }
-    let call = program
-        .parent(node)
-        .and_then(|n| program.node(n))
-        .and_then(|n| n.as_any().downcast_ref::<ast::CallExpression>())
-        .filter(|c| c.callee.node_id() == Some(node))
+    let call = super::overloads::invocation(program, node)
         .ok_or_else(|| Error::TypeData("storage construction must be invoked directly".into()))?;
     let substitution = specialization(s, *symbol, arguments);
     let element = substitution
@@ -109,6 +105,11 @@ pub(crate) fn select(
                 .lookup_local(scope, "new")
                 .filter(|&id| program.symbols().symbol(id).unwrap().kind == SymbolKind::Constructor)
                 .ok_or_else(|| Error::TypeData("stored type requires a constructor".into()))?;
+            let Some(ctor) = super::overloads::specialized(s, node, ctor, &substitution)
+                .map_err(Error::TypeData)?
+            else {
+                return Ok(true);
+            };
             let data = program.symbols().symbol(ctor).unwrap();
             if data.visibility != ast::Visibility::Public
                 && Some(data.module) != program.module_of(node)

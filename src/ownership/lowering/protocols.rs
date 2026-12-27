@@ -445,7 +445,11 @@ impl Lowerer<'_> {
             .cloned()
             .ok_or_else(|| gap("missing saved indexing typing"))?;
         let receiver = self.expr(&i.receiver)?;
-        if info.method.is_none() && matches!(self.types.get(info.receiver), Some(Type::Sequence(_)))
+        if info.method.is_none()
+            && matches!(
+                self.types.get(info.receiver),
+                Some(Type::Sequence(_) | Type::Array(..))
+            )
         {
             return self.sequence_index(n, receiver, &i.index, info.result);
         }

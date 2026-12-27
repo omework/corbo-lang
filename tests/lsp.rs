@@ -221,3 +221,17 @@ fn completion_after_typing_a_new_receiver_uses_its_lexical_binding() {
     );
     assert!(items.iter().all(|entry| entry["label"] != "new"));
 }
+
+#[test]
+fn overloaded_new_navigates_to_the_selected_definition() {
+    let u = uri(&std::env::temp_dir().join("corbo-overloads.crb"));
+    let source = "struct Item {\n new() {}\n new(n: i64) {}\n}\nfn main() { let a = Item::new(1); let b = Item::new(); }";
+    let line = source.lines().last().unwrap();
+    let result = session(vec![
+        open(&u, source),
+        request(1, "definition", &u, 4, line.find("new").unwrap()),
+        request(2, "definition", &u, 4, line.rfind("new").unwrap()),
+    ]);
+    assert_eq!(reply(&result, 1)["range"]["start"]["line"], 2, "{result:?}");
+    assert_eq!(reply(&result, 2)["range"]["start"]["line"], 1, "{result:?}");
+}

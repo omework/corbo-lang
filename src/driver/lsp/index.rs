@@ -105,7 +105,26 @@ impl Index {
             }
         }
         for (n, id) in p.resolutions().iter() {
-            bind(n, id, false)
+            if p.symbols().constructor_overloads(id).is_none() {
+                bind(n, id, false)
+            }
+        }
+        // The lexical target of `new` denotes a family. Bind only the
+        // actual declaration selected by each concrete typing context.
+        for value in p.callable_types().resolved().chain(
+            p.body_types()
+                .contexts()
+                .flat_map(|b| b.callables.resolved()),
+        ) {
+            if let Some(id) = value.symbol
+                && p.symbols().constructor_overloads(id).is_some()
+                && let Some(name) = p
+                    .node(value.node_id)
+                    .and_then(|n| n.as_any().downcast_ref::<crate::ast::NameExpression>())
+                && let Some(n) = name.path.segments.last().and_then(|s| s.name.node_id)
+            {
+                bind(n, id, false);
+            }
         }
         for m in p
             .member_types()

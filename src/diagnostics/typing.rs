@@ -17,6 +17,7 @@ pub(crate) fn type_name(p: &Program, id: TypeId) -> String {
     match p.types().get(id) {
         Some(Type::Builtin(b)) => format!("{b:?}").to_lowercase(),
         Some(Type::Unit) => "()".into(),
+        Some(Type::Array(t, n)) => format!("[{}; {n}]", type_name(p, *t)),
         Some(Type::Sequence(t)) => format!("[{}]", type_name(p, *t)),
         Some(Type::Address(t)) => format!("Address<{}>", type_name(p, *t)),
         Some(Type::Tuple(items)) => format!("({})", list(items)),
@@ -276,6 +277,13 @@ explain!(
     e,
     p,
     match e {
+        InvalidArrayLength(s) => msg(E0302, prose(s, "invalid fixed array length")),
+        DuplicateConstructor(id) => related(
+            p,
+            *id,
+            E0302,
+            "duplicate constructor with the same parameter types"
+        ),
         InvalidStorage(s) => msg(E0302, prose(s, "invalid storage declaration")),
         InvalidReturnRelationship => msg(
             E0407,

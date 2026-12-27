@@ -90,6 +90,22 @@ impl<'a> ShapeBuilder<'a> {
                     "a concrete ownership shape requires an instantiated semantic type".into(),
                 ));
             }
+            Type::Array(element, n) => {
+                let item = self.shape(element)?;
+                // Bound expansion before allocating any per-position records,
+                // including when the item itself is a nested aggregate.
+                fn weight(item: &ValueShape) -> u64 {
+                    1 + item.children.values().map(weight).sum::<u64>()
+                }
+                if n.saturating_mul(weight(&item)) > 65_536 {
+                    return Err(ValidationError::ImplementationGap(
+                        "fixed array exceeds the compiler's inline component budget".into(),
+                    ));
+                }
+                for i in 0..n {
+                    shape.children.insert(Component::Index(i), item.clone());
+                }
+            }
             Type::Tuple(elements) => {
                 for (i, element) in elements.into_iter().enumerate() {
                     shape

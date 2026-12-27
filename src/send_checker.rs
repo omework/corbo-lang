@@ -352,6 +352,13 @@ impl Pass<'_> {
                         live.push(id(&*call.callee));
                         live.extend(call.arguments[..index].iter().map(|a| id(&a.value)));
                     }
+                } else if let Some(array) = value.downcast_ref::<ast::ArrayExpression>() {
+                    if let Some(index) = array.elements.iter().position(|v| id(v) == child) {
+                        live.extend(array.elements[..index].iter().map(id));
+                        if array.repeat.is_some() && self.types.array_lengths[&p] > 1 {
+                            live.push(child);
+                        }
+                    }
                 } else if let Some(tuple) = value.downcast_ref::<ast::TupleExpression>() {
                     if let Some(index) = tuple.elements.iter().position(|v| id(v) == child) {
                         live.extend(tuple.elements[..index].iter().map(id));
@@ -431,7 +438,7 @@ impl Pass<'_> {
             Type::Unit | Type::Address(_) | Type::Builtin(_) => {}
             Type::Parameter { .. } => direct = SendStatus::Dependent,
             Type::Tuple(elements) => children = elements,
-            Type::Sequence(element) => children.push(element),
+            Type::Sequence(element) | Type::Array(element, _) => children.push(element),
             Type::Struct { symbol, .. } | Type::Enum { symbol, .. } => {
                 if matches!(direct, SendStatus::NotSend { .. }) {
                     return Ok(MarkerNode { direct, children });

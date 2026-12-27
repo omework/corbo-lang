@@ -2069,3 +2069,21 @@ fn narrow_preserves_owner_and_one_located_interval() {
     assert_eq!(integer(&interval.call.arguments[0].value), "1");
     assert_eq!(integer(&interval.call.arguments[1].value), "3");
 }
+
+#[test]
+fn arrays_keep_the_initializer_once_and_distinguish_the_count_from_items() {
+    let Expression::Array(repeated) = expression("[Item::new();N+1]") else {
+        panic!()
+    };
+    assert!(matches!(&repeated.elements[..], [Expression::Call(_)]));
+    assert!(matches!(
+        repeated.repeat.as_deref(),
+        Some(Expression::Binary(_))
+    ));
+    assert_eq!(repeated.syntax.production_name(), "array_expression");
+    let Expression::Array(list) = expression("[1,2,3]") else {
+        panic!()
+    };
+    assert_eq!(list.elements.len(), 3);
+    assert!(list.repeat.is_none());
+}

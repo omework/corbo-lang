@@ -169,3 +169,35 @@ fn sibling_modules_share_no_private_access_privilege() {
         .unwrap();
     private_error(&mut program, "helper");
 }
+
+#[test]
+fn constructor_overloads_keep_individual_visibility_and_declarations() {
+    for (args, accessible) in [("", false), ("1", true)] {
+        let mut p = make_program(&format!(
+            "use util::Foo;fn main(){{let x=Foo::new({args});}}"
+        ));
+        p.add_module("util", file("pub struct Foo{new(){}pub new(n:i64){}}"))
+            .unwrap();
+        let mut p = resolve_program(p);
+        let ctors = p
+            .symbols()
+            .symbols()
+            .iter()
+            .filter(|s| s.kind == SymbolKind::Constructor)
+            .map(|s| s.id)
+            .collect::<Vec<_>>();
+        assert_eq!(ctors.len(), 2);
+        assert_eq!(
+            p.symbols().constructor_overloads(ctors[0]),
+            Some(ctors.as_slice())
+        );
+        let result = crate::type_analysis::TypeAnalyzer::new().resolve(&mut p);
+        if accessible {
+            result.unwrap();
+            let selected = p.symbols().symbol(ctors[1]).unwrap().declaration;
+            assert!(p.call_types().resolved().any(|c| c.declaration == selected));
+        } else {
+            assert!(format!("{:?}", result.unwrap_err()).contains("private"));
+        }
+    }
+}

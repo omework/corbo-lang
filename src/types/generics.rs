@@ -107,6 +107,10 @@ impl Substitution {
                 let target = self.apply_inner(table, target, memo)?;
                 table.intern(Type::Address(target))?
             }
+            Type::Array(element, n) => {
+                let element = self.apply_inner(table, element, memo)?;
+                table.intern(Type::Array(element, n))?
+            }
             Type::Sequence(element) => {
                 let element = self.apply_inner(table, element, memo)?;
                 table.intern(Type::Sequence(element))?

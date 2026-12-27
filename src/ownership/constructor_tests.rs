@@ -104,17 +104,16 @@ fn constructors_support_nested_and_concrete_generic_construction() {
 
 #[test]
 fn constructor_resolution_checks_duplicates_returns_and_required_definitions() {
+    let mut missing = Program::new(parsed("struct Item{}fn run(){let item=Item::new();}"));
+    assert!(
+        crate::resolver::Resolver::new()
+            .resolve(&mut missing)
+            .is_err()
+    );
+    // Duplicate parameter lists are checked once the canonical types are known.
     for source in [
         "struct Item{new(){}new(){}}",
-        "struct Item{}fn run(){let item=Item::new();}",
-    ] {
-        let mut p = Program::new(parsed(source));
-        assert!(
-            crate::resolver::Resolver::new().resolve(&mut p).is_err(),
-            "{source}"
-        );
-    }
-    for source in [
+        "struct Data{x:i64;}struct Item{new(a:Data{x}){}new(b:Data{x}){}}",
         "struct Item{new(){return 1;}}",
         "struct Item{new(){return self;}}",
         "fn helper(){}struct Item{new(){return helper();}}",
@@ -372,6 +371,11 @@ fn storage_provider_preserves_constructor_contracts_and_separate_item_resources(
     for (definition, body, diagnostic) in [
         (
             "struct Item{new(x:retain i64){}}",
+            "let x=10;v.push(x);let reused=x;",
+            "Inactive",
+        ),
+        (
+            "struct Item{new(x:bool){}new(x:retain i64){}}",
             "let x=10;v.push(x);let reused=x;",
             "Inactive",
         ),

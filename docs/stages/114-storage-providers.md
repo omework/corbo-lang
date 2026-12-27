@@ -3,8 +3,8 @@
 The [language contract](../../STORAGE.md) separates the choice of a
 destination from the initialization of an item. The installed
 [Vector](../../stdlib/src/collections.crb) supplies the destination. A
-struct supplies its constructor. The scalar initializer uses the ordinary
-value copy. All three are expressed through the normal compilation pipeline.
+struct supplies its [constructor overloads](126-constructor-overloads.md).
+The scalar initializer uses the ordinary value copy. All three are expressed through the normal compilation pipeline.
 
 ```corbo
 struct Point {

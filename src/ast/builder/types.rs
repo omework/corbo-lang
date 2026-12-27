@@ -52,9 +52,15 @@ impl Builder {
                 let mut cursor = Cursor::new(node);
                 cursor.expect("LEFT_BRACKET")?;
                 let element = Box::new(self.ty(cursor.next()?)?);
+                let length = if cursor.take("SEMICOLON").is_some() {
+                    Some(Box::new(self.expression(cursor.next()?)?))
+                } else {
+                    None
+                };
                 cursor.expect("RIGHT_BRACKET")?;
                 cursor.finish()?;
                 Ok(Type::Sequence(SequenceType {
+                    length,
                     element,
                     syntax: node.clone(),
                     node_id: None,

@@ -259,6 +259,7 @@ pub enum Instruction {
         initializer: StorageInitializer,
     },
     SequenceQuery {
+        fixed_length: Option<u64>,
         source: Place,
         kind: crate::types::SequenceQueryKind,
         target: SlotId,
@@ -268,6 +269,8 @@ pub enum Instruction {
         region_capacity: AllocationContext,
     },
     SequenceElement {
+        /// Inline arrays carry the extent and element type in the executable plan.
+        fixed: Option<(u64, crate::types::TypeId)>,
         source: Place,
         index: Place,
         index_kind: ValueKind,

@@ -157,14 +157,30 @@ impl Lowerer<'_> {
         node: NodeId,
         types: &BTreeMap<SlotId, TypeId>,
     ) -> Result<Instruction, Error> {
-        let (_, _, cell, field) = self.sequence_layout(self.place_type(source, types)?)?;
+        let receiver = self.place_type(source, types)?;
+        let (fixed, cell, field) =
+            if let Some(Type::Array(item, n)) = self.program.types().get(receiver) {
+                let layout = self
+                    .program
+                    .memory()
+                    .unwrap()
+                    .layouts
+                    .get(*item)
+                    .ok_or_else(|| self.gap("missing fixed item layout"))?
+                    .layout;
+                (Some((*n, *item)), layout, None)
+            } else {
+                let (_, _, cell, field) = self.sequence_layout(receiver)?;
+                (None, cell, field)
+            };
         let (captured, target) = self.sequence_slots.borrow()[&node];
         Ok(Instruction::SequenceElement {
+            fixed,
             source: Place::whole(captured),
             index: self.place(index, types)?,
             index_kind: self.value_kind(self.place_type(index, types)?)?,
             target,
-            stride: cell.size,
+            stride: cell.stride(),
             alignment: cell.align,
             cell: field,
         })

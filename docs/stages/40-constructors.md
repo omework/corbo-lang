@@ -23,20 +23,22 @@ fn run() {
 ```ebnf
 NEW = "new";
 constructor_definition
-    = [ PUB ], NEW, LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, bloc;
+    = [ PUB ], NEW, LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, [ return_annotation ], bloc;
 ```
 
 Constructors occur in struct bodies. They have no `fn`, explicit receiver,
-async modifier, return annotation or constructor-specific generic annotation.
+async modifier, explicit result type or constructor-specific generic annotation.
+A return relationship can describe acquisitions carried by the implicit result.
 Struct generic parameters are visible in their parameters/body; invocation can
-use `Holder<str>::new(value)`. There is no implicit default constructor or
-constructor overload set. Duplicate declarations are namespace errors.
+use `Holder<str>::new(value)`. There is no implicit default constructor.
+[Stage 126](126-constructor-overloads.md) adds overloads and rejects identical
+argument types during declaration typing.
 
 `new` is reserved at identifier-use boundaries: functions, methods, parameters,
 locals, fields, patterns, paths and other ordinary identifiers exclude `NEW`.
 The lexical `NAME` recognizer still describes raw spelling. A type-qualified
-reference may contain `NEW` for invocation or a constructor callable value;
-`value.new()` is rejected. Longer names such as `newer` remain identifiers.
+reference may contain `NEW` for invocation or a single constructor callable value.
+The instance spelling `value.new()` requires a [storage provider](114-storage-providers.md). Longer names such as `newer` remain identifiers.
 The parser uses grammar exclusions, not a hardcoded constructor keyword check.
 
 Visibility follows the existing rules: omission means access throughout the

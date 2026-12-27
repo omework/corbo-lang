@@ -15,6 +15,7 @@ use std::{
     sync::Arc,
 };
 pub(crate) mod arithmetic;
+pub(crate) mod extent;
 #[cfg(test)]
 mod tests;
 

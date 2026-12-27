@@ -169,8 +169,18 @@ impl MemberResolver {
             let ty = session
                 .graph
                 .resolve(session.inputs[&receiver].slot, &mut session.types);
+            // Numeric fallback may have completed an array literal after the
+            // first member pass. Its fixed extent is now available to queries.
+            if let Some(ty) = ty
+                && matches!(session.types.get(ty), Some(Type::Array(..)))
+                && types::sequence_ops::select(&mut session, &mut output, field, ty)
+                    .map_err(|kind| vec![error(id(&field.field), kind)])?
+            {
+                continue;
+            }
             let reason = if let Some(ty) = ty {
-                if matches!(session.types.get(ty), Some(Type::Parameter { .. }))
+                if session.pending_overloads.contains(&node)
+                    || matches!(session.types.get(ty), Some(Type::Parameter { .. }))
                     || matches!(session.types.get(ty),Some(Type::Struct{symbol,..}) if program.signatures().providers.contains_key(symbol) && types::inference::dependent(&session.types,ty))
                 {
                     PendingMember::GenericReceiver(ty)

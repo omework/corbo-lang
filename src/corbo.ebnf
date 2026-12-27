@@ -377,7 +377,7 @@ TYPE
     | SEQUENCE_TYPE;
 
 SEQUENCE_TYPE
-    = LEFT_BRACKET, TYPE, RIGHT_BRACKET;
+    = LEFT_BRACKET, TYPE, [ SEMICOLON, const_arithmetical_operation ], RIGHT_BRACKET;
 
 FUTURE_NAME
     = NAME - (RESERVED_NAME | "read" | "retain" | "send" | "mut" | "await" | "yield" | "self" | "bool" | "char" | "str" | "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "f32" | "f64");
@@ -789,6 +789,10 @@ closure_parameters
 closure_expression
     = closure_parameters, bloc;
 
+array_expression
+    = LEFT_BRACKET, [ expression, ( SEMICOLON, const_arithmetical_operation
+      | { COMMA, expression } ) ], RIGHT_BRACKET;
+
 tuple_expression
     = LEFT_PARENT, expression, COMMA, expression,
       { COMMA, expression }, RIGHT_PARENT;
@@ -933,6 +937,7 @@ primary_expression
     | call
     | question_expression
     | tuple_expression
+    | array_expression
     | closure_expression
     | LEFT_PARENT, expression, RIGHT_PARENT;
     

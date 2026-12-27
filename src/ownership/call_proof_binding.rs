@@ -179,6 +179,17 @@ impl CallProofBinding {
         declaration: &CallableEffects,
         identities: &OwnershipIdentities,
     ) -> Result<ResolvedCallProofBinding, ValidationError> {
+        self.resolve_with_keys(caller, callee, declaration, identities, &[])
+    }
+
+    pub(super) fn resolve_with_keys(
+        &self,
+        caller: &GuardedBodyProof,
+        callee: &GuardedBodyProof,
+        declaration: &CallableEffects,
+        identities: &OwnershipIdentities,
+        keys: &[(usize, &[Component], u64)],
+    ) -> Result<ResolvedCallProofBinding, ValidationError> {
         let expected = Self::record(caller, self.invocation, declaration)?;
         if self.caller != expected.caller
             || self.caller_namespace != expected.caller_namespace
@@ -229,7 +240,8 @@ impl CallProofBinding {
             .collect::<Result<Vec<_>, ValidationError>>()?;
         let input_regions = inputs::resolve(self, caller, callee, declaration, identities)?;
         let input_predicates = predicates::resolve(self, caller, callee, &input_regions)?;
-        let output_regions = outputs::resolve(self, caller, callee, &input_regions, identities)?;
+        let output_regions =
+            outputs::resolve(self, caller, callee, &input_regions, identities, keys)?;
         Ok(ResolvedCallProofBinding {
             call: self.clone(),
             callee_namespace: callee.identity_namespace,

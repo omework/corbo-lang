@@ -117,6 +117,9 @@ pub(crate) fn resolve(
                 &segment.name.text,
             )
             .ok_or_else(|| format!("unknown member {} in {}", segment.name.text, data.name))?;
+        let Some(member) = super::overloads::specialized(s, node, member, &substitution)? else {
+            return Ok(None);
+        };
         let data = program.symbols().symbol(member).unwrap();
         if data.visibility != ast::Visibility::Public
             && Some(data.module) != program.module_of(node)

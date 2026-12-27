@@ -14,6 +14,7 @@ pub use callables::{
 pub(crate) mod compatibility;
 mod members;
 pub(crate) mod storage;
+pub(crate) mod overloads;
 pub use members::{DeferredMember, MemberKind, MemberTable, PendingMember, ResolvedMember};
 mod info;
 pub use info::TypeInfo;
@@ -111,6 +112,8 @@ pub enum Type {
     Tuple(Vec<TypeId>),
     /// A growing sequence with allocation capacity independent of type identity.
     Sequence(TypeId),
+    /// Homogeneous inline storage. The length participates in type identity.
+    Array(TypeId, u64),
     Partial {
         base: TypeId,
         fields: Vec<PartialFieldPath>,
@@ -181,6 +184,8 @@ impl std::error::Error for TypeTableError {}
 /// share an ID. Symbol validity is checked by Program, which owns the declarations.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TypeTable {
+    /// Counts needed before runtime expression inference or storage planning.
+    pub(crate) array_lengths: HashMap<crate::ast::NodeId, u64>,
     /// Backing descriptors whose initialized extent is tracked at runtime.
     pub(crate) provider_fields: std::collections::BTreeSet<SymbolId>,
     types: Vec<Type>,
@@ -293,7 +298,9 @@ impl TypeTable {
             | Type::Enum { arguments, .. }
             | Type::Parameter { arguments, .. } => arguments.as_slice(),
             Type::Tuple(elements) => elements.as_slice(),
-            Type::Address(element) | Type::Sequence(element) => std::slice::from_ref(element),
+            Type::Address(element) | Type::Sequence(element) | Type::Array(element, _) => {
+                std::slice::from_ref(element)
+            }
             Type::Partial { base, .. } => std::slice::from_ref(base),
             Type::Unit | Type::Builtin(_) | Type::Callable(_) | Type::Future(_) => &[],
         };

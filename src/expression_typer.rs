@@ -161,6 +161,20 @@ impl<'a> Session<'a> {
                 continue;
             }
             let any = program.node(node).unwrap().as_any();
+            if let Some(count) = any
+                .downcast_ref::<ast::SequenceType>()
+                .and_then(|a| a.length.as_deref())
+                .or_else(|| {
+                    any.downcast_ref::<ast::ArrayExpression>()
+                        .and_then(|a| a.repeat.as_deref())
+                })
+            {
+                let ty = self
+                    .types
+                    .intern(crate::types::Type::Builtin(ast::BuiltinTypeKind::Usize))
+                    .unwrap();
+                self.contextual(count, Some(ty));
+            }
             if let Some(variable) = any.downcast_ref::<ast::VariableDeclaration>() {
                 let slot = self.expression(&variable.initializer);
                 if let Some(&ty) = self.base_nodes.get(&node) {
@@ -287,6 +301,9 @@ impl<'a> Session<'a> {
                         None
                     }
                 };
+                if let Some(kind) = numeric {
+                    self.graph.mark_numeric(slot, kind);
+                }
                 InputKind::Literal(numeric)
             }
             ast::Expression::AddressOf(address) => {
@@ -319,6 +336,22 @@ impl<'a> Session<'a> {
             }
             ast::Expression::Name(name) => self.name(node, Some(&name.path), slot),
             ast::Expression::SelfValue(_) => self.name(node, None, slot),
+            ast::Expression::Array(array) => {
+                let length = self.types.array_lengths[&node];
+                let item = self.graph.unknown();
+                for e in &array.elements {
+                    let child = self.expression(e);
+                    self.equations.push((item, child, id(e)));
+                }
+                let unit = self.types.intern(crate::types::Type::Unit).unwrap();
+                let prototype = self
+                    .types
+                    .intern(crate::types::Type::Array(unit, length))
+                    .unwrap();
+                let array_slot = self.graph.construct(prototype, vec![item]);
+                self.equations.push((array_slot, slot, node));
+                InputKind::Linked(array.elements.iter().map(id).collect())
+            }
             ast::Expression::Tuple(tuple) => {
                 let slots: Vec<_> = tuple.elements.iter().map(|e| self.expression(e)).collect();
                 if slots.len() < 2 {

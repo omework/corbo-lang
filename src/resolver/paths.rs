@@ -107,7 +107,11 @@ impl Pass {
                 });
                 return None;
             };
-            if !self.check_access(member, origin, id(&segment.name), segment.name.span) {
+            // Each constructor has its own visibility. Check the chosen
+            // declaration after matching the call's arguments.
+            if self.symbols.constructor_overloads(member).is_none()
+                && !self.check_access(member, origin, id(&segment.name), segment.name.span)
+            {
                 return None;
             }
             symbol = member;

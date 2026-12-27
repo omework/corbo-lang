@@ -396,7 +396,11 @@ impl Lowerer<'_> {
             }
             Some(Type::Callable(_)) => ValueKind::Aggregate,
             Some(
-                Type::Struct { .. } | Type::Tuple(_) | Type::Enum { .. } | Type::Partial { .. },
+                Type::Struct { .. }
+                | Type::Tuple(_)
+                | Type::Array(_, _)
+                | Type::Enum { .. }
+                | Type::Partial { .. },
             ) => ValueKind::Aggregate,
             Some(Type::Sequence(_) | Type::Future(_)) => ValueKind::Aggregate,
             _ => {
@@ -881,9 +885,24 @@ impl Lowerer<'_> {
                         output,
                         ..
                     } => {
-                        let (_, _, cell, _) =
-                            self.sequence_layout(self.place_type(source, &types)?)?;
+                        let ty = self.place_type(source, &types)?;
+                        let (fixed_length, cell) =
+                            if let Some(Type::Array(item, n)) = self.program.types().get(ty) {
+                                (
+                                    Some(*n),
+                                    self.program
+                                        .memory()
+                                        .unwrap()
+                                        .layouts
+                                        .get(*item)
+                                        .ok_or_else(|| self.gap("missing fixed item layout"))?
+                                        .layout,
+                                )
+                            } else {
+                                (None, self.sequence_layout(ty)?.2)
+                            };
                         push(Instruction::SequenceQuery {
+                            fixed_length,
                             source: self.place(source, &types)?,
                             kind: *kind,
                             target: *output,

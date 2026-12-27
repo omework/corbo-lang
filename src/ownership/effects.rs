@@ -104,6 +104,9 @@ pub struct EffectTable {
     pub(super) places: HashMap<BodyKey, Arc<BodyPlaces>>,
     /// Only the prepared argument receipt can carry an incomplete selection parent.
     pub(super) selection_arguments: std::collections::HashSet<(BodyKey, SlotId)>,
+    /// Exact inline array parents validated for a keyed return, by formal input.
+    pub(super) fixed_selection_paths:
+        HashMap<(BodyKey, usize), std::collections::HashSet<Vec<Component>>>,
     /// Concrete acquisition keys proved from saved typed actuals at this exact call.
     pub(super) selection_keys: HashMap<(BodyKey, crate::ast::NodeId, usize), u64>,
     pub(super) entries: HashMap<BodyKey, Arc<CallableEffects>>,

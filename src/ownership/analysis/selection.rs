@@ -59,7 +59,7 @@ fn verify(
     target: TypeId,
     spec: &ReturnSource,
     key: &Key,
-) -> Result<(), ValidationError> {
+) -> Result<HashSet<Vec<Component>>, ValidationError> {
     use ValidationError::InvalidUniqueSelection as Invalid;
     let parameter = &code.parameters[spec.parameter];
     let LabelOrigin::Binding(symbol) = parameter.origin else {
@@ -80,11 +80,12 @@ fn verify(
             .ok_or(Invalid("missing sequence field"))?;
         path.push(Projection::Static(component));
     }
-    let mut sequences = HashSet::new();
+    let mut sequences = HashMap::new();
     let mut pending = vec![(root, path)];
     while let Some((shape, path)) = pending.pop() {
-        if matches!(types.get(shape.ty),Some(Type::Sequence(item)) if *item == target) {
-            sequences.insert(path);
+        if matches!(types.get(shape.ty),Some(Type::Sequence(item)|Type::Array(item,_)) if *item == target)
+        {
+            sequences.insert(path, matches!(types.get(shape.ty), Some(Type::Array(..))));
             continue;
         }
         for (&field, child) in &shape.children {
@@ -96,6 +97,7 @@ fn verify(
     if sequences.is_empty() {
         return Err(Invalid("unique requires an indexed element result"));
     }
+    let mut fixed = HashSet::new();
     let mut verified = HashSet::new();
     let mut inputs = HashSet::from([symbol]);
     for located in code.graph.blocks.iter().flat_map(|b| &b.instructions) {
@@ -108,12 +110,24 @@ fn verify(
                 .node(*selection)
                 .and_then(|n| n.as_any().downcast_ref::<ast::IndexExpression>())
                 .ok_or(Invalid("missing typed selection"))?;
-            if !sequences.contains(&source.path)
+            if !sequences.contains_key(&source.path)
                 || !matches_key(program, code, key, &index.index, &mut inputs)
             {
                 return Err(Invalid(
                     "selected index differs from the declared unique key",
                 ));
+            }
+            if sequences[&source.path] {
+                fixed.insert(
+                    source
+                        .path
+                        .iter()
+                        .map(|p| match p {
+                            Projection::Static(c) => *c,
+                            _ => unreachable!("verified structural path"),
+                        })
+                        .collect(),
+                );
             }
             verified.insert(*selection);
         }
@@ -152,7 +166,7 @@ fn verify(
         }
         pending.extend(program.children(node).unwrap_or_default());
     }
-    Ok(())
+    Ok(fixed)
 }
 
 fn checked(
@@ -265,7 +279,7 @@ pub(super) fn prepare(
             .flat_map(|c| c.alternatives.iter().flatten())
         {
             if let Some(key) = &source.unique {
-                verify(
+                let fixed = verify(
                     program,
                     types,
                     shapes,
@@ -279,6 +293,11 @@ pub(super) fn prepare(
                     key,
                 )
                 .map_err(|e| (body.declaration, e))?;
+                effects
+                    .fixed_selection_paths
+                    .entry((body.clone(), source.parameter))
+                    .or_default()
+                    .extend(fixed);
                 keyed
                     .entry(body)
                     .or_insert_with(Vec::new)

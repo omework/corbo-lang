@@ -521,6 +521,10 @@ mod composites;
 #[path = "support/backend_enums.rs"]
 mod enums;
 
+#[path = "support/backend_arrays.rs"]
+mod arrays;
+#[path = "support/backend_overloads.rs"]
+mod overloads;
 #[path = "support/backend_callables.rs"]
 mod callables;
 #[path = "support/backend_partials.rs"]

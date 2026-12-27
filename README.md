@@ -98,6 +98,7 @@ tracks the platform and external dependency checks separately.
 - [x] Audit grammar and lexer consistency.
 - [x] Pass the complete lexer test suite.
 - [x] Validate the consolidated grammar and lexer.
+- [x] Parse `[T; N]`, array lists and repeated initializers into located CST and AST nodes.
 
 ### 2. Syntax analysis
 
@@ -112,6 +113,7 @@ tracks the platform and external dependency checks separately.
 - [x] Resolve modules, imports, names and scopes.
 - [x] Resolve types, generics, functions and methods, including type constraints.
 - [x] Validate expressions, assignments and function calls.
+- [x] Resolve constant array lengths and infer one item type for all array positions.
 - [x] Evaluate compile-time constants and validate supported annotations.
 - [x] Validate control flow and return types.
 - [ ] Build and publish the shared `ShapeTable` at the end of type resolution for ownership validation and memory planning. [Approved for this loop](docs/stages/30-type-analysis.md#shared-type-shapes).
@@ -125,6 +127,7 @@ tracks the platform and external dependency checks separately.
 - [x] Validate stack regions, bounded addresses and object lifetime guarantees.
 - [x] Validate retain/send contracts, async acquisition, suspension and restitution.
 - [x] Determine destruction and cleanup order.
+- [x] Plan inline array cells and validate disjoint acquisitions, restitution and per-item cleanup.
 
 ### 5. Code generation readiness
 
@@ -138,6 +141,8 @@ tracks the platform and external dependency checks separately.
 - [x] Lower saved validated resources to executable backend IR and C++17.
 - [x] Emit scalar arithmetic, direct calls, concrete generics and control flow.
 - [x] Emit structs, tuples, constructors and component access.
+- [x] Select [overloaded `new` constructors](docs/stages/126-constructor-overloads.md) by argument count and types for direct calls and storage aliases.
+- [x] Build and run [fixed-size arrays](docs/stages/125-fixed-arrays.md) with checked indexing and independent construction for each repetition.
 - [x] Emit enums, variant selection, match, if let, while let and question propagation.
 - [x] Emit cleanup, replacement and restitution for supported stored values.
 - [x] Emit integer-argument range calls and same-type bounded `[u8]` ranges.

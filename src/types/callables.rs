@@ -40,6 +40,8 @@ pub struct StaticResolution {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallableTable {
+    /// Specialized signatures awaiting actual argument types in call inference.
+    pub(crate) overloads: std::collections::HashMap<NodeId, Vec<CallableValue>>,
     /// Callback equations indexed by the generic holder's declaration.
     pub(crate) callback_uses: std::collections::HashMap<SymbolId, Vec<super::demands::CallbackUse>>,
     pub(crate) statics: std::collections::HashMap<NodeId, StaticResolution>,
@@ -73,6 +75,6 @@ impl CallableTable {
         self.deferred.iter()
     }
     pub fn is_empty(&self) -> bool {
-        self.resolved.is_empty() && self.deferred.is_empty()
+        self.resolved.is_empty() && self.deferred.is_empty() && self.overloads.is_empty()
     }
 }

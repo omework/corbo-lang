@@ -14,7 +14,9 @@ use std::fmt;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TypeResolutionErrorKind {
     NameResolutionRequired,
+    InvalidArrayLength(String),
     InvalidStorage(String),
+    DuplicateConstructor(SymbolId),
     MissingNameBinding,
     InvalidReturnRelationship,
     ReturnField(crate::types::selection::PartialFieldErrorKind),
@@ -38,6 +40,10 @@ impl fmt::Display for TypeResolutionError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(out, "{}:{}: ", self.span.line, self.span.column)?;
         match &self.kind {
+            TypeResolutionErrorKind::InvalidArrayLength(reason) => out.write_str(reason),
+            TypeResolutionErrorKind::DuplicateConstructor(_) => {
+                write!(out, "duplicate constructor with the same parameter types")
+            }
             TypeResolutionErrorKind::InvalidStorage(reason) => {
                 write!(out, "invalid storage provider: {reason}")
             }
@@ -364,6 +370,16 @@ impl<'a> Pass<'a> {
         }
         result
     }
+    fn array_length(&mut self, expr: &ast::Expression) -> Option<u64> {
+        crate::constant_eval::extent::length(self.program, &mut self.types, expr)
+            .map_err(|message| {
+                self.error(
+                    expr.as_component(),
+                    TypeResolutionErrorKind::InvalidArrayLength(message),
+                )
+            })
+            .ok()
+    }
     fn lower_inner(&mut self, node: &dyn Component) -> Option<TypeId> {
         let value = node.as_any();
         if value.is::<ast::UnitType>() {
@@ -372,7 +388,12 @@ impl<'a> Pass<'a> {
             self.intern(node, Type::Builtin(builtin.kind))
         } else if let Some(sequence) = value.downcast_ref::<ast::SequenceType>() {
             let element = self.lower(sequence.element.as_component())?;
-            self.intern(node, Type::Sequence(element))
+            if let Some(length) = &sequence.length {
+                let n = self.array_length(length)?;
+                self.intern(node, Type::Array(element, n))
+            } else {
+                self.intern(node, Type::Sequence(element))
+            }
         } else if let Some(tuple) = value.downcast_ref::<ast::TupleType>() {
             let elements = tuple
                 .elements
@@ -582,6 +603,14 @@ impl<'a> Pass<'a> {
                 self.lower(node);
             } else if let Some(partial) = value.downcast_ref::<ast::PartialType>() {
                 self.partial_type(partial);
+            } else if let Some(array) = value.downcast_ref::<ast::ArrayExpression>() {
+                let n = match &array.repeat {
+                    Some(count) => self.array_length(count),
+                    None => Some(array.elements.len() as u64),
+                };
+                if let Some(n) = n {
+                    self.types.array_lengths.insert(id(array), n);
+                }
             }
         }
         for symbol in program.symbols().symbols() {
@@ -1224,6 +1253,29 @@ impl<'a> Pass<'a> {
         else {
             return;
         };
+        // Compare semantic types, so aliases and spelling cannot create
+        // overloads. Qualifiers describe what happens after selection.
+        if let Some(group) = self.program.symbols().constructor_overloads(symbol) {
+            let argument_type = |p: &ParameterSignature| match &p.ty {
+                SignatureType::Resolved(ty) => *ty,
+                SignatureType::Partial(selection) => selection.base,
+            };
+            for &previous in group {
+                if let Some(signature) = self.signatures.function(previous)
+                    && signature
+                        .parameters
+                        .iter()
+                        .map(argument_type)
+                        .eq(parameters.iter().map(argument_type))
+                {
+                    self.error(
+                        constructor,
+                        TypeResolutionErrorKind::DuplicateConstructor(previous),
+                    );
+                    return;
+                }
+            }
+        }
         let return_contract = match self.return_contract(
             constructor.return_annotation.as_ref(),
             parameters.iter(),

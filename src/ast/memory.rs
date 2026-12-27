@@ -266,6 +266,7 @@ impl VariableDeclaration {
                 Expression::Literal(Literal::String(_))
                 | Expression::Unit(_)
                 | Expression::Tuple(_)
+                | Expression::Array(_)
                 | Expression::Closure(_) => bind(destination, source),
                 _ => pending(
                     self,
@@ -363,7 +364,7 @@ macro_rules! aggregate {
     )+};
 }
 
-aggregate!(TupleExpression => MemoryInput::Components, ClosureExpression => MemoryInput::Captures);
+aggregate!(ArrayExpression => MemoryInput::Components, TupleExpression => MemoryInput::Components, ClosureExpression => MemoryInput::Captures);
 
 macro_rules! parameter {
     ($($ty:ty),+ $(,)?) => {$(

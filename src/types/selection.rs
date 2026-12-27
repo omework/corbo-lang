@@ -267,6 +267,7 @@ impl Selection<'_> {
                             Type::Unit => "unit".into(),
                             Type::Callable(_) => "callable".into(),
                             Type::Tuple(_) => "tuple".into(),
+                            Type::Array(_, _) => "fixed array".into(),
                             Type::Sequence(_) => "sequence".into(),
                             Type::Enum { symbol, .. } => format!(
                                 "enum {}",

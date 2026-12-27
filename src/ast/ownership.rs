@@ -327,6 +327,7 @@ saved_scope_mutation!(
     FieldAccessExpression => "saved field versus bound-method selection",
     IndexExpression => "saved index call and selected element binding",
     CallExpression => "saved concrete callable contract and actual input/result bindings",
+    ArrayExpression => "independently evaluated elements at fixed inline indices",
     TupleExpression => "evaluated tuple component bindings and their ownership dispositions",
     ClosureExpression => "saved captured values and scalar-copy/temporary/retain capture modes",
     QuestionExpression => "saved selected variant/payload and propagation boundary bindings",
@@ -379,6 +380,7 @@ impl VariableDeclaration {
                 Expression::Literal(Literal::String(_))
                 | Expression::Unit(_)
                 | Expression::Tuple(_)
+                | Expression::Array(_)
                 | Expression::Closure(_) => Some(definitive_binding(source, source, destination)),
                 _ => unresolved_rhs(
                     Some(node),

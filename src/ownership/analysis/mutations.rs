@@ -271,7 +271,29 @@ impl OwnershipAnalyzer {
                         // result is not an assignment place, even if its type
                         // and the declared optional source happen to match.
                         result_requirements::check(body, callee, &binding, &identities)?;
-                        binding.resolve(&body.proof, &callee.proof, &callee.effects, &identities)
+                        let mut keys = vec![];
+                        for (i, _) in callee.effects.parameters.iter().enumerate() {
+                            if callee.effects.selects_from(i)
+                                && let Some(paths) = prepared
+                                    .effects
+                                    .fixed_selection_paths
+                                    .get(&(call.key.clone(), i))
+                                && let Some(&index) = prepared.effects.selection_keys.get(&(
+                                    key.clone(),
+                                    call.source.node,
+                                    i,
+                                ))
+                            {
+                                keys.extend(paths.iter().map(|path| (i, path.as_slice(), index)));
+                            }
+                        }
+                        binding.resolve_with_keys(
+                            &body.proof,
+                            &callee.proof,
+                            &callee.effects,
+                            &identities,
+                            &keys,
+                        )
                     })
                     .map_err(|error| {
                         vec![report(Some(key.declaration), Some(call.source.node), error)]

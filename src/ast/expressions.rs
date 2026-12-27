@@ -50,6 +50,8 @@ pub enum Expression {
     RangeAccess(RangeAccessExpression),
     /// An ordered aggregate expression with positional components.
     Tuple(TupleExpression),
+    /// A homogeneous inline array, with either a list or one repeated initializer.
+    Array(ArrayExpression),
     /// A callable descriptor expression whose captures and concrete signature are established
     /// later.
     Closure(ClosureExpression),
@@ -657,6 +659,24 @@ pub struct TupleExpression {
     pub span: Span,
 }
 
+/// A repeat stores its expression once. Each evaluation gets a fresh flow
+/// slot and construction site even though its source location is shared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArrayExpression {
+    /// Source order is evaluation order. Repetition has exactly one operand.
+    pub elements: Vec<Expression>,
+    /// A declaration-time count, omitted for a list (including an empty list).
+    pub repeat: Option<Box<Expression>>,
+    /// Original bracketed production for diagnostics and tools.
+    pub syntax: crate::cst::Node,
+    /// Identity of the array expression, independent of each evaluated item.
+    pub node_id: Option<NodeId>,
+    /// Enclosing lexical scope used for the count and initializer.
+    pub scope_id: Option<ScopeId>,
+    /// Source bounds including both brackets.
+    pub span: Span,
+}
+
 /// Callable descriptor creation with a body checked as its own callable boundary.
 /// The AST records written inputs/body, while typing derives capture identities and
 /// the concrete callable interface. Ownership acquires composite captures at creation
@@ -771,6 +791,7 @@ component_spans!(
     NarrowExpression,
     RangeAccessExpression,
     TupleExpression,
+    ArrayExpression,
     ClosureExpression,
     AwaitExpression,
     QuestionExpression,
@@ -792,6 +813,7 @@ variant_spans!(Expression {
     Narrow,
     RangeAccess,
     Tuple,
+    Array,
     Closure,
     Await,
     Question

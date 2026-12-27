@@ -19,32 +19,30 @@ impl Lowerer<'_> {
             .ok_or_else(|| self.gap("missing place type"))?;
         let mut result = Place::whole(p.slot);
         for projection in &p.path {
-            if let Some(Type::Sequence(element)) = self.program.types().get(ty) {
-                let element = *element;
-                match projection {
-                    crate::ownership::Projection::Saved(node) => {
-                        let selected = self
-                            .sequence_slots
-                            .borrow()
-                            .get(node)
-                            .copied()
-                            .ok_or_else(|| self.gap("missing captured sequence element"))?;
-                        result = Place::whole(selected.1);
-                    }
-                    crate::ownership::Projection::Static(component) => {
-                        if let Some(slot) = self.stored_sequence_slot(*component) {
-                            result = Place::whole(slot);
-                        } else {
-                            result.fields.push(self.sequence_component(ty, *component)?);
-                        }
-                    }
-                }
-                ty = element;
+            let owner = self.program.types().get(ty);
+            if let crate::ownership::Projection::Saved(node) = projection {
+                let Some(Type::Sequence(element) | Type::Array(element, _)) = owner else {
+                    return Err(self.gap("dynamic selection requires saved element binding"));
+                };
+                let selected = self.sequence_slots.borrow().get(node).copied()
+                    .ok_or_else(|| self.gap("missing captured sequence element"))?;
+                result = Place::whole(selected.1);
+                ty = *element;
                 continue;
             }
             let crate::ownership::Projection::Static(component) = projection else {
-                return Err(self.gap("dynamic selection requires saved element binding"));
+                return Err(self.gap("missing component identity"));
             };
+            // Static array cells are ordinary inline components.
+            if let Some(Type::Sequence(element)) = owner {
+                if let Some(slot) = self.stored_sequence_slot(*component) {
+                    result = Place::whole(slot);
+                } else {
+                    result.fields.push(self.sequence_component(ty, *component)?);
+                }
+                ty = *element;
+                continue;
+            }
             let field = self
                 .program
                 .memory()
@@ -67,7 +65,9 @@ impl Lowerer<'_> {
             .get(&p.slot)
             .ok_or_else(|| self.gap("missing place type"))?;
         for projection in &p.path {
-            if let Some(Type::Sequence(element)) = self.program.types().get(ty) {
+            if let Some(Type::Sequence(element) | Type::Array(element, _)) =
+                self.program.types().get(ty)
+            {
                 ty = *element;
             } else {
                 let crate::ownership::Projection::Static(component) = projection else {

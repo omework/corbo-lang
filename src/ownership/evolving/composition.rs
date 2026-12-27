@@ -191,6 +191,10 @@ impl Engine<'_> {
                 ConditionalFact<Option<AddressId>>,
             )> = vec![];
             let mut constants = BTreeMap::new();
+            // The same storage may appear under mutually exclusive guards.
+            // Check each address against its accumulated guard, avoiding a
+            // quadratic scan of unrelated components in wide aggregates.
+            let mut occupied = std::collections::HashMap::with_capacity(components.len());
             for (&component, operands) in components {
                 let mut positions = ConditionalFact::known(None);
                 let mut immutable = ConditionalFact::known(None);
@@ -240,20 +244,29 @@ impl Engine<'_> {
                     && matches!(self.types.get(ty), Some(crate::types::Type::Struct { .. }))
                 {
                     state.require_owned_field(field, &positions, owned)?;
+                } else if matches!(self.types.get(ty), Some(crate::types::Type::Array(..))) {
+                    for (guard, item) in positions
+                        .guarded_values(&mut state.guards, owned)
+                        .map_err(guard_error)?
+                    {
+                        if let Some(item) = item {
+                            state.require_definitive_contents(None, vec![(guard, item.clone())])?;
+                        }
+                    }
                 }
-                for (_, _, previous) in &sources {
-                    let equality = storage
-                        .bind::<bool, GuardError>(&mut state.guards, |address, _| {
-                            Ok(previous.map(|other| address.is_some() && address == other))
-                        })
-                        .map_err(guard_error)?;
-                    let overlap = equality
-                        .predicate(&mut state.guards, |value| *value)
-                        .map_err(guard_error)?;
-                    let overlap = state.guards.and(when, overlap).map_err(guard_error)?;
+                for (guard, address) in storage
+                    .guarded_values(&mut state.guards, owned)
+                    .map_err(guard_error)?
+                {
+                    let Some(address) = address else { continue };
+                    let previous = occupied
+                        .entry(*address)
+                        .or_insert_with(|| state.guards.falsehood());
+                    let overlap = state.guards.and(*previous, guard).map_err(guard_error)?;
                     if !state.guards.is_false(overlap).map_err(guard_error)? {
                         return Err(ValidationError::OverlappingRegions);
                     }
+                    *previous = state.guards.or(*previous, guard).map_err(guard_error)?;
                 }
                 sources.push((component, positions, storage));
             }

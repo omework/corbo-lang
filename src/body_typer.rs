@@ -443,7 +443,7 @@ fn enqueue_type(
             enqueue_type(program, types, *base, surrounding, queue, depth);
             return;
         }
-        types::Type::Sequence(element) => {
+        types::Type::Sequence(element) | types::Type::Array(element, _) => {
             enqueue_type(program, types, *element, surrounding, queue, depth);
             return;
         }

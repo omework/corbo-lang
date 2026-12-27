@@ -26,6 +26,28 @@ pub struct Layout {
     pub size: u64,
     pub align: u64,
 }
+impl Abi {
+    /// Declaration-time array extents and physical planning use one target ABI.
+    pub(crate) fn builtin(self, b: B) -> Result<Layout, MemoryErrorKind> {
+        Ok(match b {
+            B::Bool | B::U8 | B::I8 => Layout { size: 1, align: 1 },
+            B::U16 | B::I16 => Layout { size: 2, align: 2 },
+            B::Char | B::U32 | B::I32 | B::F32 => Layout { size: 4, align: 4 },
+            B::U64 | B::I64 | B::F64 => Layout { size: 8, align: 8 },
+            B::Usize | B::Isize => Layout {
+                size: self.pointer_size,
+                align: self.pointer_align,
+            },
+            B::Str => Layout {
+                size: self
+                    .pointer_size
+                    .checked_mul(2)
+                    .ok_or(MemoryErrorKind::Overflow)?,
+                align: self.pointer_align,
+            },
+        })
+    }
+}
 impl Layout {
     pub fn new(size: u64, align: u64) -> Result<Self, MemoryErrorKind> {
         if align == 0 || !align.is_power_of_two() || size % align != 0 {
@@ -51,6 +73,10 @@ impl Layout {
         Ok(start)
     }
 
+    /// Zero-sized values still have distinct, suitably aligned positions.
+    pub(crate) fn stride(self) -> u64 {
+        self.size.max(self.align)
+    }
     pub fn charge(self) -> u64 {
         self.size.max(1)
     }
@@ -294,25 +320,7 @@ impl<'a> Builder<'a> {
                 }),
             ),
             Type::Builtin(b) => {
-                let l = match b {
-                    B::Bool | B::U8 | B::I8 => Layout { size: 1, align: 1 },
-                    B::U16 | B::I16 => Layout { size: 2, align: 2 },
-                    B::Char | B::U32 | B::I32 | B::F32 => Layout { size: 4, align: 4 },
-                    B::U64 | B::I64 | B::F64 => Layout { size: 8, align: 8 },
-                    B::Usize | B::Isize => Layout {
-                        size: self.table.abi.pointer_size,
-                        align: self.table.abi.pointer_align,
-                    },
-                    B::Str => Layout {
-                        size: self
-                            .table
-                            .abi
-                            .pointer_size
-                            .checked_mul(2)
-                            .ok_or(MemoryErrorKind::Overflow)?,
-                        align: self.table.abi.pointer_align,
-                    },
-                };
+                let l = self.table.abi.builtin(b)?;
                 (
                     if b == B::Str {
                         LayoutKind::StringDescriptor
@@ -323,7 +331,9 @@ impl<'a> Builder<'a> {
                 )
             }
             Type::Parameter { .. } => return Err(MemoryErrorKind::MissingLayout(ty)),
-            Type::Struct { .. } | Type::Tuple(_) => (LayoutKind::Aggregate, None),
+            Type::Struct { .. } | Type::Tuple(_) | Type::Array(_, _) => {
+                (LayoutKind::Aggregate, None)
+            }
             Type::Enum { .. } => (LayoutKind::Enum, None),
             Type::Partial { .. } => (LayoutKind::Partial, None),
             Type::Callable(_) => (LayoutKind::Callable, None),
@@ -404,6 +414,9 @@ impl<'a> Builder<'a> {
             } else {
                 1
             };
+            if let Some(Type::Array(element, _)) = self.program.types().get(ty) {
+                alignment = self.build(*element)?.layout.align;
+            }
             let mut variant_cursors = BTreeMap::new();
             for (component, child) in shape.children {
                 let mut offset = if let Component::Alternative(tag, _) = component {

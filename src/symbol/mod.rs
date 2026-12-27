@@ -121,6 +121,8 @@ pub struct SymbolTable {
     inherited: Inherited,
     pub(crate) primitives: std::collections::HashMap<crate::ast::BuiltinTypeKind, SymbolId>,
     pub(crate) names: std::collections::HashMap<SymbolId, NodeId>,
+    /// Only member namespaces that actually overload `new` need a set.
+    constructor_groups: std::collections::HashMap<ScopeId, Vec<SymbolId>>,
     declared: std::collections::HashMap<(NodeId, SymbolKind), SymbolId>,
     scopes: Vec<Scope>,
     symbols: Vec<Symbol>,
@@ -138,6 +140,7 @@ impl SymbolTable {
             inherited: Inherited::default(),
             primitives: Default::default(),
             names: Default::default(),
+            constructor_groups: Default::default(),
             declared: Default::default(),
             scopes: vec![Scope::new(ScopeId::new(0), None)],
             symbols: Vec::new(),
@@ -169,6 +172,18 @@ impl SymbolTable {
         self.symbols.get(id.index())
     }
 
+    /// The lexical binding of an overloaded `new` is its first declaration.
+    /// Keep every declaration separately addressable for typing and navigation.
+    pub fn constructor_overloads(&self, symbol: SymbolId) -> Option<&[SymbolId]> {
+        let data = self.symbol(symbol)?;
+        if data.kind != SymbolKind::Constructor {
+            return None;
+        }
+        self.constructor_groups
+            .get(&data.scope_id)
+            .map(Vec::as_slice)
+    }
+
     pub fn create_scope(&mut self, parent: ScopeId) -> Result<ScopeId, SymbolTableError> {
         if self.scope(parent).is_none() {
             return Err(SymbolTableError::InvalidScope(parent));
@@ -192,7 +207,9 @@ impl SymbolTable {
         let target = self
             .scope(scope)
             .ok_or(SymbolTableError::InvalidScope(scope))?;
-        if let Some(&existing) = target.declarations.get(&name) {
+        if let Some(&existing) = target.declarations.get(&name)
+            && !(kind == SymbolKind::Constructor && self.symbols[existing.index()].kind == kind)
+        {
             return Err(SymbolTableError::DuplicateDeclaration {
                 scope,
                 name,
@@ -216,10 +233,16 @@ impl SymbolTable {
         });
         let target = &mut self.scopes[scope.index()];
         self.inherited.0.get_mut().unwrap().remove(&name);
-        target.declarations.insert(name, id);
-        target
-            .origins
-            .insert(self.symbols[id.index()].name.clone(), declaration);
+        if let Some(&first) = target.declarations.get(&name) {
+            // Only constructor declarations can share a lexical binding.
+            self.constructor_groups
+                .entry(scope)
+                .or_insert_with(|| vec![first])
+                .push(id);
+        } else {
+            target.origins.insert(name.clone(), declaration);
+            target.declarations.insert(name, id);
+        }
         target.symbols.push(id);
         Ok(id)
     }

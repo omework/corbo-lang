@@ -101,37 +101,7 @@ pub(crate) fn analyze_context(
             else {
                 continue;
             };
-            if let Some(item) = types::static_ops::resolve(&mut s, node, name)
-                .map_err(|e| vec![error(node, CallErrorKind::Constraint(e))])?
-            {
-                let known = s.graph.known(item.ty);
-                s.unify(known, s.inputs[&node].slot, node);
-                s.inputs.get_mut(&node).unwrap().kind = InputKind::Linked(vec![]);
-                callables.statics.insert(
-                    node,
-                    types::StaticResolution {
-                        node_id: node,
-                        symbol: item.symbol,
-                        owner: item.owner,
-                        ty: item.ty,
-                    },
-                );
-                if item.callable {
-                    let Type::Callable(c) = s.types.get(item.ty).unwrap() else {
-                        unreachable!()
-                    };
-                    callables.resolved.insert(
-                        node,
-                        CallableValue {
-                            node_id: node,
-                            declaration: c.declaration,
-                            symbol: Some(item.symbol),
-                            receiver: None,
-                            ty: item.ty,
-                            substitution: item.substitution,
-                        },
-                    );
-                }
+            if bind_static(&mut s, &mut callables, node, name)? {
                 continue;
             }
             if matches!(
@@ -141,7 +111,9 @@ pub(crate) fn analyze_context(
                     ..
                 }
             ) {
-                if let Some(value) = program.callable_types().get(node) {
+                if !callables.overloads.contains_key(&node)
+                    && let Some(value) = program.callable_types().get(node)
+                {
                     let ty = s.contextual_callable_type(value.ty);
                     let known = s.graph.known(ty);
                     s.unify(known, s.inputs[&node].slot, node);
@@ -365,6 +337,23 @@ pub(crate) fn analyze_context(
                 }
                 let receiver = id(&*field.receiver);
                 let resolved_owner = s.graph.resolve(s.inputs[&receiver].slot, &mut s.types);
+                if resolved_owner.is_none()
+                    && s.graph
+                        .array_item(s.inputs[&receiver].slot, &s.types)
+                        .is_some()
+                    && matches!(field.field.text.as_str(), "len" | "capacity")
+                    && let Some(call) = program.parent(node).filter(|&p| {
+                        program
+                            .node(p)
+                            .is_some_and(|v| v.as_any().is::<ast::CallExpression>())
+                    })
+                    && let Some(input) = s.inputs.get(&call)
+                {
+                    let result = input.slot;
+                    let usize = s.builtin(ast::BuiltinTypeKind::Usize);
+                    let expected = s.graph.known(usize);
+                    s.unify(expected, result, call);
+                }
                 let mut owner_variables = HashMap::new();
                 let owner = if let Some(owner) = resolved_owner {
                     owner
@@ -404,9 +393,7 @@ pub(crate) fn analyze_context(
                                 .last()
                                 .map(|call| call.return_type),
                         )
-                        .map_err(|e| {
-                            vec![error(node, CallErrorKind::Callable(e))]
-                        })?;
+                        .map_err(|e| vec![error(node, CallErrorKind::Callable(e))])?;
                         let mut interface = interface;
                         let base = match s.types.get(member.owner) {
                             Some(Type::Partial { base, .. }) => *base,
@@ -463,6 +450,42 @@ pub(crate) fn analyze_context(
                 continue;
             }
             let callee = id(&*call.callee);
+            if s.pending_overloads.contains(&callee)
+                && program.resolutions().dependent_path(callee).is_some()
+                && let Some(name) = program
+                    .node(callee)
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<ast::NameExpression>()
+                && !bind_static(&mut s, &mut callables, callee, name)?
+            {
+                continue;
+            }
+            if let Some(candidates) = callables.overloads.get(&callee) {
+                let Some(value) = types::overloads::direct(&mut s, callee, candidates)
+                    .map_err(|e| vec![error(callee, CallErrorKind::Constraint(e))])?
+                else {
+                    continue;
+                };
+                types::feature_ops::arguments(
+                    program,
+                    &mut s.types,
+                    &mut callables.features,
+                    callee,
+                    value.ty,
+                    &value.substitution,
+                )
+                .map_err(|errors| {
+                    errors
+                        .into_iter()
+                        .map(|e| error(e.node_id, CallErrorKind::Constraint(e.to_string())))
+                        .collect::<Vec<_>>()
+                })?;
+                let known = s.graph.known(value.ty);
+                s.unify(known, s.inputs[&callee].slot, callee);
+                s.inputs.get_mut(&callee).unwrap().kind = InputKind::Linked(vec![]);
+                callables.resolved.insert(callee, value);
+            }
             let Some((c, mut params, mut result)) =
                 s.graph.callable_parts(s.inputs[&callee].slot, &s.types)
             else {
@@ -622,6 +645,11 @@ pub(crate) fn analyze_context(
                 .collect());
         }
         if !changed {
+            if let Some(&node) = s.pending_overloads.first() {
+                return Err(vec![error(node, CallErrorKind::Constraint(
+                    "ambiguous constructor call. Give the argument an explicit type to select one new signature".into(),
+                ))]);
+            }
             if defaulted {
                 break;
             }
@@ -836,9 +864,8 @@ pub(crate) fn analyze_context(
             if let Some(owner) = s.graph.resolve(s.inputs[&receiver].slot, &mut s.types) {
                 if members.get(node).is_some_and(|m| m.owner != owner) {
                     if let Some(member) =
-                        types::member_ops::select(&mut s, &mut members, field, owner).map_err(
-                            |e| vec![error(node, CallErrorKind::Member(e))],
-                        )?
+                        types::member_ops::select(&mut s, &mut members, field, owner)
+                            .map_err(|e| vec![error(node, CallErrorKind::Member(e))])?
                     {
                         if member.signature.is_some() {
                             let ty = s.graph.resolve(s.inputs[&node].slot, &mut s.types);
@@ -941,6 +968,55 @@ pub(crate) fn analyze_context(
         symbols,
         equalities,
     })
+}
+
+// A dependent owner becomes concrete during body specialization. Its
+// constructor may have to wait for the results of nested argument calls.
+fn bind_static(
+    s: &mut Session<'_>,
+    callables: &mut types::CallableTable,
+    node: NodeId,
+    name: &ast::NameExpression,
+) -> Result<bool, Vec<CallError>> {
+    let error = |node, kind| CallError {
+        node_id: node,
+        span: s.program.node(node).unwrap().span(),
+        kind,
+    };
+    if let Some(item) = types::static_ops::resolve(s, node, name)
+        .map_err(|e| vec![error(node, CallErrorKind::Constraint(e))])?
+    {
+        let known = s.graph.known(item.ty);
+        s.unify(known, s.inputs[&node].slot, node);
+        s.inputs.get_mut(&node).unwrap().kind = InputKind::Linked(vec![]);
+        callables.statics.insert(
+            node,
+            types::StaticResolution {
+                node_id: node,
+                symbol: item.symbol,
+                owner: item.owner,
+                ty: item.ty,
+            },
+        );
+        if item.callable {
+            let Type::Callable(c) = s.types.get(item.ty).unwrap() else {
+                unreachable!()
+            };
+            callables.resolved.insert(
+                node,
+                CallableValue {
+                    node_id: node,
+                    declaration: c.declaration,
+                    symbol: Some(item.symbol),
+                    receiver: None,
+                    ty: item.ty,
+                    substitution: item.substitution,
+                },
+            );
+        }
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 fn enclosing_closure(program: &Program, mut node: NodeId) -> Option<NodeId> {

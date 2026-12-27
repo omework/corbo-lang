@@ -264,6 +264,12 @@ inline uint64_t sequence_query(CorboStack* s,Ref descriptor,uint64_t stride,bool
   if(!permitted.stack)fail("missing sequence position binding");
   return corbo_address_info(permitted.stack,permitted.address).size/stride;
 }
+inline Ref array_cell(CorboStack* s,Ref parent,uint64_t index,uint64_t length,Cell cell) noexcept {
+  if(index>=length)fail("array index out of bounds");
+  if(cell.size && length>UINT64_MAX/cell.size)fail("array extent overflow");
+  cell.offset=index*cell.size;
+  return component(s,parent,cell);
+}
 inline Ref sequence_cell(CorboStack* s,Ref descriptor,uint64_t index,uint64_t stride,uint64_t alignment) noexcept {
   auto length=load(s,view(s,descriptor,8,8,8),K{64,0});
   if(index>=length)fail("sequence index out of bounds");

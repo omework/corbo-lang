@@ -47,7 +47,7 @@ impl Engine<'_> {
                         parent_guard,
                     )?;
                     let ty = self.evolving_storage_type(state, &storage, parent_guard)?;
-                    if matches!(self.types.get(ty), Some(Type::Sequence(element)) if *element == shape.ty)
+                    if matches!(self.types.get(ty), Some(Type::Sequence(element)|Type::Array(element,_)) if *element == shape.ty)
                     {
                         state.set_reachable(parent_guard).map_err(invalid)?;
                         let token = self.ids.fresh_selection(node);

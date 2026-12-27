@@ -36,12 +36,15 @@ construction and transfer rules still apply to the constructor arguments.
   `pub` modifier, adds no wrapper call and grants no additional visibility.
   It does not rename the provider's own static constructor.
 - For a struct, resolve the actual constructor of the specialized `T`.
+  Each alias covers the full set of [`new` overloads](CONSTRUCTOR.md#111-repeated-new-declarations).
+  For example, when `T` declares `new()` and `new(value: i64)`, the same
+  `alias push = new;` accepts both `items.push()` and `items.push(42)`.
   Both spellings check the same visibility, argument count, argument types,
   qualifications, generic constraints and ownership relationships as ordinary
   construction of `T`. The usual initialization checks, including CORE-07,
   apply on every successful exit.
 
-For example, given `Point::new(x: i64, y: i64)`, `points.push(3, 4)`
+For example, given only `Point::new(x: i64, y: i64)`, `points.push(3, 4)`
 is valid and `points.push(3)` is an arity error. Passing an existing Point
 does not implicitly move it into a new slot. The constructor would have to
 accept that argument under its own contract.

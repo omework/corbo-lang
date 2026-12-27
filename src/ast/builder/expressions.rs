@@ -215,6 +215,32 @@ impl Builder {
                     span: node.span(),
                 }))
             }
+            "array_expression" => {
+                let mut cursor = Cursor::new(node);
+                cursor.expect("LEFT_BRACKET")?;
+                let mut elements = vec![];
+                let mut repeat = None;
+                if cursor.take("RIGHT_BRACKET").is_none() {
+                    elements.push(self.expression(cursor.next()?)?);
+                    if cursor.take("SEMICOLON").is_some() {
+                        repeat = Some(Box::new(self.expression(cursor.next()?)?));
+                    } else {
+                        while cursor.take("COMMA").is_some() {
+                            elements.push(self.expression(cursor.next()?)?);
+                        }
+                    }
+                    cursor.expect("RIGHT_BRACKET")?;
+                }
+                cursor.finish()?;
+                Ok(Expression::Array(ArrayExpression {
+                    elements,
+                    repeat,
+                    syntax: node.clone(),
+                    node_id: None,
+                    scope_id: None,
+                    span: node.span(),
+                }))
+            }
             "tuple_expression" => {
                 let mut cursor = Cursor::new(node);
                 cursor.expect("LEFT_PARENT")?;

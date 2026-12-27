@@ -979,6 +979,47 @@ impl<'a> Lowerer<'a> {
                 }
                 self.fresh(n, ty)
             }
+            ast::Expression::Array(array) => {
+                let Some(Type::Array(_, length)) = self.types.get(ty).cloned() else {
+                    return Err(gap("missing fixed array type"));
+                };
+                let mut components = BTreeMap::new();
+                self.shape(ty)?;
+                // Each evaluation gets its own flow slots and construction.
+                for i in 0..length {
+                    let e = &array.elements[if array.repeat.is_some() {
+                        0
+                    } else {
+                        i as usize
+                    }];
+                    let value = self.expr(e)?;
+                    // A fresh literal already is an independent owned slot.
+                    // Copy scalar places and scalar call results as usual.
+                    let item = if value.owned
+                        && matches!(e, ast::Expression::Literal(_) | ast::Expression::Unit(_))
+                    {
+                        value
+                    } else if self.scalar(value.ty) || value.owned {
+                        self.initialized(id(e), value)
+                    } else {
+                        self.acquire(
+                            id(e),
+                            value,
+                            ParameterContract {
+                                retain: true,
+                                ..TEMP
+                            },
+                        )
+                    };
+                    components.insert(Component::Index(i), item.place);
+                }
+                Ok(self.bind(
+                    n,
+                    LabelOrigin::Temporary(n),
+                    ValueInit::Aggregate { ty, components },
+                    ty,
+                ))
+            }
             ast::Expression::Tuple(t) => {
                 let mut components = BTreeMap::new();
                 for (i, e) in t.elements.iter().enumerate() {
@@ -1913,7 +1954,10 @@ impl<'a> Lowerer<'a> {
                         .or_else(|| self.program.value_types().index(id(i)))
                         .ok_or_else(|| gap("missing saved indexed-place typing"))?;
                     if saved.method.is_none()
-                        && matches!(self.types.get(saved.receiver), Some(Type::Sequence(_)))
+                        && matches!(
+                            self.types.get(saved.receiver),
+                            Some(Type::Sequence(_) | Type::Array(..))
+                        )
                     {
                         let result = self.sequence_index(
                             id(i),

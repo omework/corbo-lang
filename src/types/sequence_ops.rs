@@ -36,6 +36,11 @@ pub(crate) fn select(
     field: &ast::FieldAccessExpression,
     owner: TypeId,
 ) -> Result<bool, MemberErrorKind> {
+    if matches!(s.types.get(owner), Some(Type::Array(..)))
+        && matches!(field.field.text.as_str(), "len" | "capacity")
+    {
+        return select_query(s, output, field, owner);
+    }
     let Some(Type::Sequence(element)) = s.types.get(owner) else {
         return Ok(false);
     };

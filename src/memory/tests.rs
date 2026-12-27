@@ -1314,15 +1314,37 @@ fn nested_sequence_storage_and_generic_regions_keep_one_region_per_actual_field(
 }
 
 #[test]
-fn sequence_type_does_not_accept_fixed_array_spelling() {
-    let mut grammar = crate::grammar::Parser::new(include_str!("../corbo.ebnf"));
-    grammar.parse().unwrap();
-    let mut source = crate::cst::consumer::Source::new("[u8;16]");
-    assert!(
-        crate::cst::consumer::Parser::new(grammar.grammar, &mut source)
-            .parse_production("TYPE")
-            .is_err()
+fn fixed_and_growing_arrays_have_distinct_storage_contracts() {
+    let program = planned(
+        "#(datastack:region_size=1K)struct Data{buffer:[u8];fixed:[u8;16];new(){self.fixed=[0;16];}}fn main(){let value=Data::new();}",
     );
+    let memory = program.memory().unwrap();
+    let mut fixed = false;
+    let mut growing = false;
+    let data = memory.layouts.iter().find_map(|(ty, layout)| {
+        matches!(program.types().get(ty), Some(Type::Struct { .. })).then_some(layout)
+    }).unwrap();
+    // Only the final field layouts matter. The inference table can also
+    // contain provisional arrays whose items defaulted to i64.
+    for field in data.fields.values() {
+        let layout = memory.layouts.get(field.ty).unwrap();
+        match program.types().get(field.ty) {
+            Some(Type::Array(item, 16)) => {
+                assert!(matches!(program.types().get(*item), Some(Type::Builtin(ast::BuiltinTypeKind::U8))));
+                fixed = true;
+                assert_eq!(layout.kind, LayoutKind::Aggregate);
+                assert_eq!(layout.fields.len(), 16);
+                assert_eq!(layout.layout, Layout { size: 16, align: 1 });
+            }
+            Some(Type::Sequence(_)) => {
+                growing = true;
+                assert_eq!(layout.kind, LayoutKind::Sequence);
+                assert!(layout.fields.is_empty());
+            }
+            _ => {}
+        }
+    }
+    assert!(fixed && growing);
 }
 
 #[test]

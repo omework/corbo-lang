@@ -83,6 +83,8 @@ pub(crate) struct Session<'a> {
     pub(crate) equations: Vec<(Slot, Slot, NodeId)>,
     pub(crate) valid_operators: HashSet<NodeId>,
     pub(crate) operator_pending: HashMap<NodeId, PendingExpression>,
+    /// Ambiguous until the arguments of nested calls have been constrained.
+    pub(crate) pending_overloads: std::collections::BTreeSet<NodeId>,
     pub(crate) defaulted: HashSet<NodeId>,
     pub(crate) readiness: RefCell<HashMap<(NodeId, Vec<usize>), bool>>,
     pub(crate) errors: Vec<ExpressionTypeError>,
@@ -110,6 +112,7 @@ impl<'a> Session<'a> {
             equations: vec![],
             valid_operators: HashSet::new(),
             operator_pending: HashMap::new(),
+            pending_overloads: Default::default(),
             defaulted: HashSet::new(),
             readiness: RefCell::new(HashMap::new()),
             errors: vec![],
@@ -278,6 +281,7 @@ impl<'a> Session<'a> {
             Type::Builtin(kind) => format!("{kind:?}").to_lowercase(),
             Type::Unit => "unit".into(),
             Type::Address(target) => format!("Address<{}>", self.type_name(*target)),
+            Type::Array(element, n) => format!("[{}; {n}]", self.type_name(*element)),
             Type::Sequence(element) => format!("[{}]", self.type_name(*element)),
             Type::Tuple(elements) => format!(
                 "({})",
@@ -319,6 +323,19 @@ impl<'a> Session<'a> {
                 return;
             }
             let error = match error {
+                Conflict::Types { expected, actual }
+                    if matches!((self.types.get(expected),self.types.get(actual)),
+                    (Some(Type::Array(_,n)),Some(Type::Array(_,m))) if n!=m) =>
+                {
+                    let count = |ty| match self.types.get(ty) {
+                        Some(Type::Array(_, n)) => format!("an array of length {n}"),
+                        _ => unreachable!(),
+                    };
+                    ExpressionTypeErrorKind::TypeMismatch {
+                        expected: count(expected),
+                        actual: count(actual),
+                    }
+                }
                 Conflict::Types { expected, actual } => ExpressionTypeErrorKind::TypeMismatch {
                     expected: self.type_name(expected),
                     actual: self.type_name(actual),
@@ -381,28 +398,7 @@ impl<'a> Session<'a> {
         }
         for (node, slot, kind) in numeric {
             if let Some(ty) = self.graph.resolve(slot, &mut self.types) {
-                let valid = matches!(
-                    (kind, self.types.get(ty)),
-                    (
-                        NumericLiteralKind::Integer,
-                        Some(Type::Builtin(
-                            B::U8
-                                | B::U16
-                                | B::U32
-                                | B::U64
-                                | B::Usize
-                                | B::I8
-                                | B::I16
-                                | B::I32
-                                | B::I64
-                                | B::Isize
-                        ))
-                    ) | (
-                        NumericLiteralKind::Float,
-                        Some(Type::Builtin(B::F32 | B::F64))
-                    )
-                );
-                if !valid && !crate::types::inference::dependent(&self.types, ty) {
+                if !numeric_accepts(kind, &self.types, ty) {
                     self.error(
                         node,
                         ExpressionTypeErrorKind::NumericType {
@@ -654,7 +650,9 @@ fn dependent_inner(types: &TypeTable, ty: TypeId, bound: &HashSet<SymbolId>) -> 
             arguments.iter().any(|&t| dependent_inner(types, t, bound))
         }
         Type::Partial { base, .. } => dependent_inner(types, *base, bound),
-        Type::Address(element) | Type::Sequence(element) => dependent_inner(types, *element, bound),
+        Type::Address(element) | Type::Sequence(element) | Type::Array(element, _) => {
+            dependent_inner(types, *element, bound)
+        }
         Type::Callable(c) | Type::Future(c) => {
             let mut bound = bound.clone();
             bound.extend(&c.generic_parameters);
@@ -665,5 +663,13 @@ fn dependent_inner(types: &TypeTable, ty: TypeId, bound: &HashSet<SymbolId>) -> 
                 .any(|&t| dependent_inner(types, t, &bound))
         }
         _ => false,
+    }
+}
+
+pub(super) fn numeric_accepts(kind: NumericLiteralKind, types: &TypeTable, ty: TypeId) -> bool {
+    match (kind, types.get(ty)) {
+        (NumericLiteralKind::Integer, Some(Type::Builtin(b))) => super::operations::integer(*b),
+        (NumericLiteralKind::Float, Some(Type::Builtin(b))) => matches!(b, B::F32 | B::F64),
+        _ => dependent(types, ty),
     }
 }

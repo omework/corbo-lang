@@ -25,8 +25,7 @@ pub enum Type {
     SelfType(SelfType),
     /// An ordered heterogeneous product; element order affects typing and layout.
     Tuple(TupleType),
-    /// Unsized `[T]` storage syntax; capacity is allocation configuration rather than a type
-    /// argument.
+    /// The optional extent distinguishes inline arrays from growing sequences.
     Sequence(SequenceType),
 }
 
@@ -150,12 +149,13 @@ pub struct TupleType {
     pub span: Span,
 }
 
-/// Unsized `[T]` type syntax. Its descriptor is fixed-size while stored elements
-/// use a separate bounded growing region under the memory model. No capacity or
-/// fixed-array length is inferred here; the resolved element type later supplies
-/// cell stride and finalization behavior.
+/// Both forms preserve the element type. A written count is a constant
+/// expression, evaluated during type resolution. An omitted count selects
+/// the existing growing descriptor and its independently configured region.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SequenceType {
+    /// A fixed inline extent when present. Omission selects growing storage.
+    pub length: Option<Box<Expression>>,
     /// Type of each stored element, retained recursively for generic resolution and layout.
     pub element: Box<Type>,
     /// Owned CST provenance for diagnostics and tools; inspecting this component never needs the

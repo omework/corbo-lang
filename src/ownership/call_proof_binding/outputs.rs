@@ -270,6 +270,7 @@ pub(super) fn resolve(
     callee: &GuardedBodyProof,
     inputs: &[InputRegionBinding],
     identities: &OwnershipIdentities,
+    keys: &[(usize, &[Component], u64)],
 ) -> Result<Vec<OutputRegionBinding>, ValidationError> {
     // A recursive call can have a returning declaration but no returning
     // continuation for these actual inputs. Its prefix and local exit
@@ -347,6 +348,14 @@ pub(super) fn resolve(
                         }
                     }
                 };
+            // The body proves every possible inline cell. A verified unique
+            // key fixes just one of these alternatives at this invocation.
+            // Retain every witness in the body and require an exact physical
+            // match for all feasible outputs of this call.
+            let excluded = matches!(&origin,OutputOrigin::Input(input) if keys.iter().any(|(parameter,parent,key)|{
+                input.parameter==*parameter &&
+                    matches!(input.path.strip_prefix(*parent),Some([Component::Index(index),..]) if index!=key)
+            }));
             let input_binding = match &origin {
                 OutputOrigin::Input(input) => Some(
                     inputs
@@ -645,7 +654,10 @@ pub(super) fn resolve(
                     }
                 }
             }
-            if matching.is_empty() && projections.is_empty() && !absent_input {
+            if excluded && (!matching.is_empty() || !projections.is_empty()) {
+                return Err(gap("result storage contradicts the verified selection key"));
+            }
+            if matching.is_empty() && projections.is_empty() && !absent_input && !excluded {
                 return Err(gap(&format!(
                     "result region {path:?} from {origin:?} lacks its original caller binding"
                 )));

@@ -474,6 +474,24 @@ requires a diagnostic; no numeric default is invented. A reusable result plan ca
 inherit its caller's capacity. Region counts, async-pool configuration and legacy
 region-stack/reclaim-threshold policies remain outside this implementation.
 
+#### Fixed-size inline arrays
+
+`[T; N]` has a compile-time length. The array owns `N` adjacent, aligned
+item positions in its own reservation. There is no length word, backing
+descriptor or region-size policy for the array itself. Each element keeps
+its own type's storage rules. The array alignment is `T::ALIGN`. Its size
+is the checked product of the count and the aligned item stride, including
+the ordinary distinct-position charge for zero-sized values.
+
+`[expression; N]` evaluates the initializer independently for each index,
+in order. Construction uses the planned cell for that index. `N = 0`
+performs no construction. Cleanup is owed exactly once per live item.
+Indexing uses bounded component addresses and normal partial acquisition
+and restitution. A fixed array cannot grow or shrink.
+
+See [Stage 125](docs/stages/125-fixed-arrays.md) for the implementation,
+limits and tests.
+
 #### 4.4.3 Growth and overflow
 
 The container may grow inside its reserved region without growing or

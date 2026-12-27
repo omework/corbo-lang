@@ -4,6 +4,21 @@ use super::access::{guard_error, invalid};
 use super::*;
 use crate::types::Type;
 
+fn fixed_selection(
+    state: &mut EvolvingScopeState,
+    start: u64,
+    end: u64,
+) -> Result<ConditionalFact<Component>, ValidationError> {
+    if end - start == 1 {
+        return Ok(ConditionalFact::known(Component::Index(start)));
+    }
+    let middle = start + (end - start) / 2;
+    let guard = state.guards.new_predicate();
+    let left = fixed_selection(state, start, middle)?;
+    let right = fixed_selection(state, middle, end)?;
+    ConditionalFact::select(&state.guards, guard, &left, &right).map_err(guard_error)
+}
+
 impl Engine<'_> {
     pub fn select_element_evolving(
         &mut self,
@@ -26,16 +41,24 @@ impl Engine<'_> {
             let when = state.reachable();
             let storage = engine.evolving_storage(state,&parents,when)?;
             let ty = engine.evolving_storage_type(state,&storage,when)?;
-            let Some(Type::Sequence(element)) = engine.types.get(ty) else {
-                return Err(ValidationError::ImplementationGap("sequence indexing requires sequence storage".into()));
+            let (element, fixed) = match engine.types.get(ty) {
+                Some(Type::Array(element, n)) => (element, Some(*n)),
+                Some(Type::Sequence(element)) => (element, None),
+                _ => return Err(ValidationError::ImplementationGap(
+                    "indexing requires sequence or fixed array storage".into(),
+                )),
             };
             if *element != shape.ty { return Err(ValidationError::TypeMismatch { expected:*element,actual:shape.ty }); }
             let scalar = engine.is_scalar(*element);
-            let bytes = matches!(engine.types.get(*element),Some(Type::Builtin(crate::ast::BuiltinTypeKind::U8)));
+            let bytes = fixed.is_none() && matches!(engine.types.get(*element),Some(Type::Builtin(crate::ast::BuiltinTypeKind::U8)));
             let mut selected = ConditionalFact::known(None);
             for (under,parent) in parents.guarded_values(&mut state.guards,when).map_err(guard_error)? {
                 let parent = parent.as_ref().unwrap();
-                if !scalar {
+                if let Some(len) = fixed {
+                    if len == 0 || index.is_some_and(|i| i >= len) {
+                        return Err(ValidationError::Bounds(BoundsError::OutOfBounds));
+                    }
+                } else if !scalar {
                     // A provider's definitive prefix can be projected using
                     // its checked runtime index. A separately held resource
                     // still needs a specific saved item identity.
@@ -69,7 +92,14 @@ impl Engine<'_> {
                 // Choose one existing coordinate resource. This is a fact of
                 // this operand alone, not an array of complete ownership cases.
                 let mut components = ConditionalFact::known(Component::Selected(selection));
-                if let Some(index) = index {
+                if let Some(len) = fixed {
+                    // Select existing inline positions only. An unknown subscript
+                    // can denote any cell, including one already acquired.
+                    components = match index {
+                        Some(i) => ConditionalFact::known(Component::Index(i)),
+                        None => fixed_selection(state, 0, len)?,
+                    };
+                } else if let Some(index) = index {
                     let mut candidates = vec![Component::Index(index)];
                     candidates.extend(state.child_fields(parent).into_iter().filter(|c| matches!(c,Component::Selected(s) if engine.ids.selection_region(*s) == Some(SelectionRegion::Element(Some(index))))));
                     let mut remaining = under;
@@ -107,6 +137,7 @@ impl Engine<'_> {
                     let missing = state.guards.and(coordinate_when,absent).map_err(guard_error)?;
                     if !state.guards.is_false(missing).map_err(guard_error)? {
                         state.set_reachable(missing).map_err(invalid)?;
+                        if fixed.is_some() { return Err(ValidationError::OverlappingRegions); }
                         engine.insert_evolving_projection(state,parent,*component,shape)?;
                         if let Some(bounds) = bounds {
                             let mut facts = state.position(&child).unwrap().clone();facts.bounds = bounds;

@@ -165,3 +165,106 @@ fn terminal_reports_and_manifest_spans() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn fixed_arrays_reject_invalid_extents_items_and_growth() {
+    for (source, code, why) in [
+        ("fn main(){let a:[u8;2]=[0;3];}", "E0301", "length 2"),
+        (
+            "fn main(){let a:[u8;2]=[1,2];let b:[u8]=a;}",
+            "E0301",
+            "[u8; 2]",
+        ),
+        ("fn main(){let a=[1,true];}", "E0301", "bool"),
+        ("fn main(){let a:[u8;2]=[256;2];}", "E0307", "u8"),
+        ("fn main(){let a=[0;0-1];}", "E0302", "usize"),
+        ("fn main(){let a=[0;1/0];}", "E0302", "division by zero"),
+        (
+            "fn main(){let a=[0;18446744073709551615+1];}",
+            "E0302",
+            "usize",
+        ),
+        (
+            "const N:usize=M;const M:usize=N;fn main(){let a=[0;N];}",
+            "E0302",
+            "cyclic",
+        ),
+        ("fn main(){let a=[0;3];a.push(3);}", "E0303", "push"),
+        (
+            "fn main(){let a=[0;3];a.drop_last();}",
+            "E0303",
+            "drop_last",
+        ),
+        ("fn main(){let a=[1;2];let x=a[2];}", "E0410", "bounds"),
+    ] {
+        let d = report("check", source, code);
+        assert!(d["message"].as_str().unwrap().contains(why), "{d}");
+    }
+}
+
+#[test]
+fn fixed_arrays_cannot_duplicate_owners_or_overlap_live_elements() {
+    let item = "struct Item{n:i64;new(){self.n=1;}}";
+    report(
+        "check",
+        &format!("{item}fn main(){{let x=Item::new();let a=[x;3];}}"),
+        "E0401",
+    );
+    report(
+        "check",
+        &format!("{item}fn main(){{let a=[Item::new();2];let x=a[0];}}"),
+        "E0404",
+    );
+    for i in ["0", "i"] {
+        report(
+            "check",
+            &format!("fn main(){{let a=[1,2];let i:usize=0;let x:=a[0];let y:=a[{i}];}}"),
+            "E0406",
+        );
+    }
+    let get = "fn get(a:[i64;2],i:usize)i64 #(return:partial a in scope(i:unique)){return a[i];}";
+    report(
+        "check",
+        &format!("{get}fn main(){{let a=[1,2];let x:=get(a,0);let y:=get(a,0);}}"),
+        "E0406",
+    );
+}
+
+#[test]
+fn constructor_overload_diagnostics() {
+    for (source, code, message) in [
+        (
+            "struct Item{new(x:read i64){}pub new(y:retain i64){}}fn main(){}",
+            "E0302",
+            "duplicate constructor",
+        ),
+        (
+            "struct Item{new(x:i64){}new(y:u8){}}fn main(){let a=Item::new(1);}",
+            "E0305",
+            "ambiguous constructor",
+        ),
+        (
+            "struct Item{new(x:i64){}new(y:bool){}}fn main(){let a=Item::new();}",
+            "E0305",
+            "no matching constructor",
+        ),
+        (
+            "struct Item{new(x:i64){}new(y:bool){}}fn main(){let a=Item::new(1.0);}",
+            "E0305",
+            "no matching constructor",
+        ),
+        (
+            "struct Item{x:i64;new(){self.x=0;}new(b:bool){}}fn main(){let a=Item::new();}",
+            "E0402",
+            "unavailable",
+        ),
+        (
+            "struct Item{new(x:i64){}new(y:u8){}}struct Items:storage<Item>(items){items:[Item];new(){}alias push=new;system fn offset(self)usize{return 0;}}fn main(){let v=Items::new();v.push(1);}",
+            "E0305",
+            "ambiguous constructor",
+        ),
+    ] {
+        let d = report("check", source, code);
+        assert!(d["message"].as_str().unwrap().contains(message), "{d}");
+    }
+}
