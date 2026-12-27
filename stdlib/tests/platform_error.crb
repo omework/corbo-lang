@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::Result;
+use std::sys::net::open_listener;
+use std::net::SocketError;
+fn exercise() Result<i64,SocketError> {
+    let a=open_listener(1,2130706433,0,1)?;
+    let address=a.endpoint(0)?;
+    match open_listener(1,2130706433,address.port(),1) {
+         Result::Err(SocketError::AddressInUse)=>{return Result::Ok(42);},
+         _=>{return Result::Ok(1);}
+    }
+}
+fn main() i64 {
+    match exercise() {
+        Result::Ok(code) => {return code;},
+        _=>{return 2;}
+    }
+}

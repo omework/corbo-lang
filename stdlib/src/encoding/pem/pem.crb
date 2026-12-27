@@ -1,161 +1,181 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Labelled PEM encoding and decoding with caller-owned buffers.
+//! Single labelled PEM blocks with 64 characters per full line.
+use std::Result;
+use std::encoding::base64;
 
-use std::encoding::base64::{decode_wrapped, encode as encode_base64, Error as Base64Error};
-use std::encoding::der::bytes_equal;
+pub enum Error { InvalidEnvelope, InvalidBase64, BufferTooSmall }
 
-/// Reports a malformed PEM envelope, invalid Base64, or an undersized output buffer.
-pub enum Error {
-    /// The PEM/DER container is malformed or uses an unsupported envelope.
-    InvalidEnvelope;
-    /// The PEM body is not valid Base64.
-    InvalidBase64;
-    /// The caller-provided output buffer cannot hold the result.
-    BufferTooSmall;
+fn whitespace(byte: read u8) bool {
+    return byte == 9 || byte == 10 || byte == 13 || byte == 32;
 }
 
-/// Recognizes space, tab, carriage return and line feed in the envelope.
-fn whitespace(byte: u8) bool {
-    byte == 9 || byte == 10 || byte == 13 || byte == 32
-}
-
-/// Checks a marker prefix, its exact label and its closing dashes at a given offset.
-fn boundary(input: &[u8], at: usize, prefix: &[u8], label: &[u8]) usize {
-    let size = input.len();
-    let prefix_size = prefix.len();
-    let label_size = label.len();
-    let dash: [u8; 5] = [45; 5];
-    let length = prefix_size + label_size + 5;
-    if size - at < length { return 0; }
-    let name = at + prefix_size;
-    let end = name + label_size;
-    if !bytes_equal(&input[at..name], &prefix[0..prefix_size])
-       || !bytes_equal(&input[name..end], &label[0..label_size])
-       || !bytes_equal(&input[end..end + 5], &dash[..]) { return 0; }
-    end + 5
-}
-
-// Read one labelled block. The body is decoded into caller-owned storage.
-/// Decodes one nonempty PEM block with the expected label and returns the DER byte count.
-pub fn decode(input: &[u8], label: &[u8], output: &mut [u8]) Result<usize, Error> {
-    let size = input.len();
-    let label_size = label.len();
-    if label_size == 0 || label_size > 64 { return Err(Error.InvalidEnvelope); }
-    let begin: [u8; 11] = [45,45,45,45,45,66,69,71,73,78,32]; // "-----BEGIN "
-    let close: [u8; 9] = [45,45,45,45,45,69,78,68,32]; // "-----END "
-    let mut cursor: usize = 0;
-    while cursor < size && whitespace(input[cursor]) { cursor = cursor + 1; }
-    let mut start = boundary(&input[0..size], cursor, &begin[..], &label[0..label_size]);
-    if start == 0 || start == size { return Err(Error.InvalidEnvelope); }
-    if input[start] == 13 {
-        start = start + 1;
-        if start < size && input[start] == 10 { start = start + 1; }
-    } else if input[start] == 10 {
-        start = start + 1;
-    } else { return Err(Error.InvalidEnvelope); }
-    let mut end = copy(start);
-    while end < size && input[end] != 45 { end = end + 1; }
-    if end == start || end == size || (input[end - 1] != 10 && input[end - 1] != 13) {
-        return Err(Error.InvalidEnvelope);
+// BEGIN and END use the same markers for both reading and writing.
+fn marker(index: read usize, begin: read bool) u8 {
+    let byte: u8 = 32;
+    if index < 5 { byte = 45; }
+    else if begin {
+        if index == 5 { byte = 66; }
+        if index == 6 { byte = 69; }
+        if index == 7 { byte = 71; }
+        if index == 8 { byte = 73; }
+        if index == 9 { byte = 78; }
+    } else {
+        if index == 5 { byte = 69; }
+        if index == 6 { byte = 78; }
+        if index == 7 { byte = 68; }
     }
-    cursor = boundary(&input[0..size], copy(end), &close[..], &label[0..label_size]);
-    if cursor == 0 { return Err(Error.InvalidEnvelope); }
-    while cursor < size && whitespace(input[cursor]) { cursor = cursor + 1; }
-    if cursor != size { return Err(Error.InvalidEnvelope); }
+    return byte;
+}
 
-    let capacity = output.len();
-    match decode_wrapped(&input[start..end], &mut output[0..capacity]) {
-        Ok(length) => {
-            if length == 0 { return Err(Error.InvalidEnvelope); }
-            Ok(length)
+fn boundary(input: read [u8], at: read usize, label: read [u8], begin: read bool) usize {
+    let prefix: usize = 9;
+    if begin { prefix = 11; }
+    let name = label.len();
+    let length = prefix + name + 5;
+    let i: usize = 0;
+    while i < length && i < input.len() - at {
+        let expected: u8 = 45;
+        if i < prefix { expected = marker(i,begin); }
+        else if i < prefix + name { expected = label[i-prefix]; }
+        if input[at+i] != expected { break; }
+        i += 1;
+    }
+    let next: usize = 0;
+    if i == length { next = at + length; }
+    return next;
+}
+
+fn skip_space(input: read [u8], at: read usize) usize {
+    let i = at;
+    while i < input.len() {
+        if !whitespace(input[i]) { break; }
+        i += 1;
+    }
+    return i;
+}
+
+fn start_line(input: read [u8], label: read [u8]) usize {
+    let at = skip_space(input,0);
+    let next = boundary(input,at,label,true);
+    if next == 0 || next == input.len() { return 0; }
+    if input[next] == 10 { return next + 1; }
+    if input[next] != 13 { return 0; }
+    next += 1;
+    if next < input.len() && input[next] == 10 { next += 1; }
+    return next;
+}
+
+// A closing marker is the first dash after the header. Check whitespace
+// after it independently so a second block is never silently accepted.
+fn find_dash(input: read [u8], start: read usize) usize {
+    let cursor = start;
+    let size = input.len();
+    while cursor < size {
+        let byte = input[cursor];
+        if byte == 45 { break; }
+        cursor += 1;
+    }
+    return cursor;
+}
+
+fn footer(input: read [u8], label: read [u8], end: read usize) bool {
+    let preceding = input[end-1];
+    if preceding != 10 && preceding != 13 { return false; }
+    let next = boundary(input,end,label,false);
+    if next == 0 { return false; }
+    return skip_space(input,next) == input.len();
+}
+
+/// Decode a single block with the caller's exact label. Reject trailing blocks.
+pub fn decode(input: read [u8], label: read [u8], output: [u8]) Result<usize,Error> {
+    if label.len() == 0 || label.len() > 64 { return Result::Err(Error::InvalidEnvelope); }
+    let start = start_line(input,label);
+    if start == 0 { return Result::Err(Error::InvalidEnvelope); }
+    let end = find_dash(input,start);
+    if end == start || end == input.len() { return Result::Err(Error::InvalidEnvelope); }
+    if !footer(input,label,end) { return Result::Err(Error::InvalidEnvelope); }
+    match base64::decode_wrapped(input[start..end],output) {
+        Result::Ok(count)=>{
+            if count == 0 { return Result::Err(Error::InvalidEnvelope); }
+            return Result::Ok(count);
         },
-        Err(error) => {
-            match error {
-                Base64Error.BufferTooSmall => { Err(Error.BufferTooSmall) },
-                Base64Error.InvalidLength => { Err(Error.InvalidBase64) },
-                Base64Error.InvalidCharacter => { Err(Error.InvalidBase64) },
-                Base64Error.InvalidPadding => { Err(Error.InvalidBase64) },
-            }
-        },
+        Result::Err(BufferTooSmall)=>{ return Result::Err(Error::BufferTooSmall); },
+        _=>{ return Result::Err(Error::InvalidBase64); }
     }
 }
 
-/// Checks the supported PEM label spelling and prevents delimiter injection.
-fn valid_label(label: &[u8]) bool {
+fn valid_label(label: read [u8]) bool {
     let size = label.len();
     if size == 0 || size > 64 { return false; }
-    let mut previous_separator = true;
-    let mut i: usize = 0;
+    let previous_separator = true;
+    let i: usize = 0;
     while i < size {
         let byte = label[i];
         let separator = byte == 32 || byte == 45;
         if separator {
             if previous_separator { return false; }
-        } else if (byte < 65 || byte > 90) && (byte < 48 || byte > 57) { return false; }
+        } else if byte < 65 || byte > 90 {
+            if byte < 48 || byte > 57 { return false; }
+        }
         previous_separator = separator;
-        i = i + 1;
+        i += 1;
     }
-    !previous_separator
+    return !previous_separator;
 }
 
-/// Writes a pre-sized PEM boundary with its terminating line feed.
-fn write_boundary(prefix: &[u8], label: &[u8], output: &mut [u8]) {
-    let prefix_size = prefix.len();
-    let label_size = label.len();
-    let mut i: usize = 0;
-    while i < prefix_size {
-        output[i] = prefix[i];
-        i = i + 1;
+fn write_boundary(label: read [u8], output: [u8], begin: read bool) {
+    let prefix: usize = 9;
+    if begin { prefix = 11; }
+    let i: usize = 0;
+    while i < prefix {
+        output[i] = marker(i,begin);
+        i += 1;
     }
-    i = 0;
-    while i < label_size {
-        output[prefix_size + i] = label[i];
-        i = i + 1;
+    while i < prefix + label.len() {
+        output[i] = label[i-prefix];
+        i += 1;
     }
-    i = 0;
-    while i < 5 {
-        output[prefix_size + label_size + i] = 45;
-        i = i + 1;
+    while i < prefix + label.len() + 5 {
+        output[i] = 45;
+        i += 1;
     }
-    output[prefix_size + label_size + 5] = 10;
+    output[i] = 10;
 }
 
-/// Writes one PEM block with 64 Base64 characters per full line and returns the bytes written.
-/// The input must be nonempty. Labels use uppercase ASCII letters and digits with single spaces or hyphens between groups.
-/// Invalid input or insufficient capacity leaves the output unchanged.
-pub fn encode(input: &[u8], label: &[u8], output: &mut [u8]) Result<usize, Error> {
+/// Validate the label and the entire output capacity before writing the header.
+pub fn encode(input: read [u8], label: read [u8], output: [u8]) Result<usize,Error> {
     let size = input.len();
-    let label_size = label.len();
-    if size == 0 || !valid_label(&label[0..label_size]) { return Err(Error.InvalidEnvelope); }
-
-    let begin: [u8; 11] = [45,45,45,45,45,66,69,71,73,78,32]; // "-----BEGIN "
-    let close: [u8; 9] = [45,45,45,45,45,69,78,68,32]; // "-----END "
-    let first = 11 + label_size + 6;
-    let last = 9 + label_size + 6;
+    if size == 0 || !valid_label(label) { return Result::Err(Error::InvalidEnvelope); }
+    let first = label.len() + 17;
+    let last = label.len() + 15;
     let capacity = output.len();
     let lines = (size - 1) / 48 + 1;
     let groups = (size - 1) / 3 + 1;
     let envelope = first + last;
     if capacity < envelope || lines > capacity - envelope || groups > (capacity - envelope - lines) / 4 {
-        return Err(Error.BufferTooSmall);
+        return Result::Err(Error::BufferTooSmall);
     }
-
-    write_boundary(&begin[..], &label[0..label_size], &mut output[0..first]);
-    let mut read: usize = 0;
-    let mut written = first;
-    while read < size {
-        let available = size - read;
-        let chunk: usize = if available < 48 { available } else { 48 };
-        let width = ((chunk - 1) / 3 + 1) * 4;
-        match encode_base64(&input[read..read + chunk], &mut output[written..written + width]) {
-            Ok(length) => { drop(length); },
-            Err(error) => { drop(error); return Err(Error.BufferTooSmall); },
-        };
-        read = read + chunk;
-        written = written + width;
-        output[written] = 10;
-        written = written + 1;
+    write_boundary(label,output,true);
+    let encoded = groups * 4;
+    let stop = first + encoded;
+    match base64::encode(input,output[first..stop]) {
+        Result::Ok(count)=>{},
+        _=>{ return Result::Err(Error::BufferTooSmall); }
     }
-    write_boundary(&close[..], &label[0..label_size], &mut output[written..written + last]);
-    Ok(written + last)
+    // Expand backwards in the same output so each source byte is read
+    // before a later line can overwrite it. Every line ends in LF.
+    let written = first + encoded + lines;
+    let remaining = encoded;
+    while remaining > 0 {
+        let line = (remaining - 1) / 64;
+        output[first + remaining + line] = 10;
+        while remaining > line * 64 {
+            remaining -= 1;
+            let byte = output[first + remaining];
+            output[first + remaining + line] = byte;
+        }
+    }
+    let end = written + last;
+    write_boundary(label,output[written..end],false);
+    return Result::Ok(written + last);
 }

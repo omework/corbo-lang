@@ -1,365 +1,382 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Argon2id version 1.3 with caller-provided memory blocks and output storage.
+//! Argon2id v1.3. The caller supplies initialized words in 128-word blocks.
+use std::Result;
 
-/// Sets the number of passes and lanes. The workspace supplied to `derive` sets the memory cost.
 pub struct Params {
-    /// Argon2 time-cost iteration count.
     passes: u32;
-    /// Configured Argon2 parallel lane count.
     lanes: u32;
+    pub new(passes: read u32, lanes: read u32) {
+        self.passes = passes;
+        self.lanes = lanes;
+    }
 }
 
-/// Reports invalid parameters, insufficient workspace, or incompatible input or output lengths.
-pub enum Error {
-    /// A parameter is outside this algorithm's supported bounds.
-    InvalidParams;
-    /// The supplied Argon2 memory blocks do not meet the configured parameters.
-    InvalidMemory;
-    /// The requested Argon2 output length is invalid.
-    InvalidOutput;
-    /// Input length exceeds the algorithm's supported counter or encoding limit.
-    InputTooLong;
+pub enum Error { InvalidParams, InvalidMemory, InvalidOutput, InputTooLong }
+
+struct Octets {
+    data: [u8];
+    new() {}
+    fn page(self) {
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+    }
+    fn block(self) {
+        self.page(); self.page(); self.page(); self.page();
+    }
+    fn kilo(self) {
+        self.block(); self.block(); self.block(); self.block();
+        self.block(); self.block(); self.block(); self.block();
+    }
 }
 
-// RFC 9106 H': emit 32-byte prefixes of successive 64-byte
-// BLAKE2b digests, followed by a digest of the exact remaining length.
-/// Computes the Argon2 variable-length hash using BLAKE2b.
-fn extended_hash(input: &[u8], output: &mut [u8]) {
-    let size = output.len() as u64;
+struct Words {
+    data: [u64];
+    new() {}
+    fn page(self) {
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+    }
+    fn block(self) {
+        self.page(); self.page(); self.page(); self.page();
+    }
+}
+
+fn count(n: read usize) u64 {
+    let value: u64 = 0;
+    unchecked { @c++ { ${value} = ${n}; } }
+    return value;
+}
+
+fn dimension(n: read u32) usize {
+    let value: usize = 0;
+    unchecked { @c++ { ${value} = ${n}; } }
+    return value;
+}
+
+fn octet(n: read u64) u8 {
+    let value: u8 = 0;
+    unchecked { @c++(includes={"stdint.h"}) { ${value} = static_cast<uint8_t>(${n}); } }
+    return value;
+}
+
+// H' emits 32-byte prefixes and a digest sized to the remaining suffix.
+// The hash has consumed its input before the next digest replaces it.
+fn next_digest(buffer: [u8], size: read usize) {
+    let hash = Blake2b::new(count(size));
+    hash.update(buffer);
+    hash.finish(buffer[0..size]);
+}
+
+fn extended(input: read [u8], output: [u8]) {
+    let size = output.len();
     if size <= 64 {
-        let mut hash = blake_new(copy(size));
-        blake_le32(&mut hash, size);
-        blake_update(&mut hash, input);
-        blake_finish(&mut hash, output);
+        let short = Blake2b::new(count(size));
+        short.le32(count(size));
+        short.update(input);
+        short.finish(output);
         return;
     }
-    let mut digest: [u8; 64] = [0; 64];
-    let mut hash = blake_new(64);
-    blake_le32(&mut hash, copy(size));
-    blake_update(&mut hash, input);
-    blake_finish(&mut hash, &mut digest[..]);
-
-    let mut written: u64 = 0;
-    while size - written > 64 {
-        let mut byte: u64 = 0;
-        while byte < 32 {
-            output[written + byte] = digest[byte];
-            byte = byte + 1;
+    let digest = Octets::new();
+    digest.page(); digest.page();
+    let hash = Blake2b::new(64);
+    hash.le32(count(size));
+    hash.update(input);
+    hash.finish(digest.data);
+    let at: usize = 0;
+    while size-at > 64 {
+        let i: usize = 0;
+        while i < 32 {
+            output[at+i] = digest.data[i];
+            i += 1;
         }
-        written = written + 32;
-        let remaining = size - written;
-        let mut next = blake_new(if remaining > 64 { 64 } else { copy(remaining) });
-        blake_update(&mut next, &digest[..]);
-        blake_finish(&mut next, &mut digest[..]);
+        at += 32;
+        let width = size-at;
+        if width > 64 { width = 64; }
+        next_digest(digest.data,width);
     }
-    let mut i: u64 = 0;
-    while written < size {
-        output[written] = digest[i];
-        written = written + 1;
-        i = i + 1;
+    let j: usize = 0;
+    while at < size {
+        output[at] = digest.data[j];
+        at += 1;
+        j += 1;
     }
 }
 
-/// Appends one length-prefixed input field to the initial hash.
-fn hash_input(hash: &mut Blake2b, input: &[u8]) {
-    blake_le32(&mut *hash, input.len() as u64);
-    blake_update(&mut *hash, input);
-}
-
-/// Derives an initial 1 KiB memory block for a lane from the initial digest.
-fn hash_block(seed: &[u8; 64], index: u64, lane: u64, block: &mut [u64; 128]) {
-    let mut input: [u8; 72] = [0; 72];
-    let mut byte: u64 = 0;
-    while byte < 64 {
-        input[byte] = (*seed)[byte];
-        byte = byte + 1;
+fn seed_block(seed: [u8], ordinal: read usize, lane: read usize, bytes: [u8],
+              work: [u64], start: read usize) {
+    let i: usize = 0;
+    while i < 4 {
+        seed[64+i] = octet(count(ordinal) >> (8*i));
+        seed[68+i] = octet(count(lane) >> (8*i));
+        i += 1;
     }
-    byte = 0;
-    while byte < 4 {
-        input[64 + byte] = argon_octet(copy(index), byte * 8);
-        input[68 + byte] = argon_octet(copy(lane), byte * 8);
-        byte = byte + 1;
-    }
-    let mut bytes: [u8; 1024] = [0; 1024];
-    extended_hash(&input[..], &mut bytes[..]);
-    let mut word: u64 = 0;
-    while word < 128 {
-        let mut value: u64 = 0;
-        byte = 0;
-        while byte < 8 {
-            value = value | ((bytes[word * 8 + byte] as u64) << (byte * 8));
-            byte = byte + 1;
+    extended(seed,bytes);
+    i = 0;
+    while i < 128 {
+        let word: u64 = 0;
+        let j: usize = 0;
+        while j < 8 {
+            let b = bytes[i*8+j];
+            let wide: u64 = 0;
+            unchecked { @c++ { ${wide} = ${b}; } }
+            word = word | (wide << (8*j));
+            j += 1;
         }
-        let element = &mut (*block)[word];
-        *element = value;
-        word = word + 1;
+        work[start+i] = word;
+        i += 1;
     }
 }
 
-/// Adds two words and twice the product of their low 32 bits modulo 2^64.
-fn blamka(a: u64, b: u64) u64 {
-    let product = (a & ARGON_LOW_WORD) * (b & ARGON_LOW_WORD);
-    argon_add(argon_add(a, b), (product & 0x7fffffffffffffff) << 1)
+fn blamka(a: read u64, b: read u64) u64 {
+    let product = (a & 4294967295) * (b & 4294967295);
+    return add(add(a,b),(product & 9223372036854775807) << 1);
 }
 
-/// Mixes four Argon2 words with BlaMka additions, XORs and rotations.
-fn argon_mix(v: &mut [u64; 16], a: u64, b: u64, c: u64, d: u64) {
-    let va = blamka((*v)[a], (*v)[b]);
-    let vd = argon_rot((*v)[d] ^ va, 32);
-    let vc = blamka((*v)[c], copy(vd));
-    let vb = argon_rot((*v)[b] ^ vc, 24);
-    let wa = blamka(va, copy(vb));
-    let wd = argon_rot(vd ^ wa, 16);
-    let wc = blamka(vc, copy(wd));
-    let wb = argon_rot(vb ^ wc, 63);
-    let aa = &mut (*v)[a];
-    *aa = wa;
-    let bb = &mut (*v)[b];
-    *bb = wb;
-    let cc = &mut (*v)[c];
-    *cc = wc;
-    let dd = &mut (*v)[d];
-    *dd = wd;
+// Apply the row permutation directly to the block, then process columns
+// in adjacent pairs. No temporary owners of individual words escape.
+fn coordinate(group: read usize, word: read usize) usize {
+    if group < 8 { return group*16+word; }
+    return word/2*16+(group-8)*2+word%2;
 }
 
-/// Applies the Argon2 permutation to a group of 16 words.
-fn argon_permute(v: &mut [u64; 16]) {
-    argon_mix(&mut *v, 0, 4, 8, 12);
-    argon_mix(&mut *v, 1, 5, 9, 13);
-    argon_mix(&mut *v, 2, 6, 10, 14);
-    argon_mix(&mut *v, 3, 7, 11, 15);
-    argon_mix(&mut *v, 0, 5, 10, 15);
-    argon_mix(&mut *v, 1, 6, 11, 12);
-    argon_mix(&mut *v, 2, 7, 8, 13);
-    argon_mix(&mut *v, 3, 4, 9, 14);
+fn quarter(v: [u64], i: read usize, j: read usize, k: read usize, l: read usize) {
+    let a = v[i];
+    let b = v[j];
+    let c = v[k];
+    let d = v[l];
+    a = blamka(a,b);
+    d = rotate(d ^ a,32);
+    c = blamka(c,d);
+    b = rotate(b ^ c,24);
+    a = blamka(a,b);
+    d = rotate(d ^ a,16);
+    c = blamka(c,d);
+    b = rotate(b ^ c,63);
+    v[i] = a; v[j] = b; v[k] = c; v[l] = d;
 }
 
-/// Maps a permutation-group index to its position in the memory block.
-fn group_word(group: u64, word: u64) u64 {
-    if group < 8 { group * 16 + word } else { word / 2 * 16 + (group - 8) * 2 + word % 2 }
-}
-
-/// Combines two memory blocks using Argon2's compression permutation.
-fn argon_compress(a: &[u64; 128], b: &[u64; 128], output: &mut [u64; 128]) {
-    let mut block: [u64; 128] = [0; 128];
-    let mut word: u64 = 0;
-    while word < 128 {
-        block[word] = (*a)[word] ^ (*b)[word];
-        word = word + 1;
-    }
-    let mut group: u64 = 0;
-    let mut v: [u64; 16] = [0; 16];
+fn shuffle(v: [u64]) {
+    let group: usize = 0;
     while group < 16 {
-        word = 0;
-        while word < 16 {
-            v[word] = block[group_word(copy(group), copy(word))];
-            word = word + 1;
+        let step: usize = 0;
+        while step < 8 {
+            let row = step/4;
+            let col = step%4;
+            let a = coordinate(group,col);
+            let b = coordinate(group,4+(col+row)%4);
+            let c = coordinate(group,8+(col+2*row)%4);
+            let d = coordinate(group,12+(col+3*row)%4);
+            quarter(v,a,b,c,d);
+            step += 1;
         }
-        argon_permute(&mut v);
-        word = 0;
-        while word < 16 {
-            block[group_word(copy(group), copy(word))] = v[word];
-            word = word + 1;
-        }
-        group = group + 1;
-    }
-    word = 0;
-    while word < 128 {
-        let element = &mut (*output)[word];
-        *element = block[word] ^ (*a)[word] ^ (*b)[word];
-        word = word + 1;
+        group += 1;
     }
 }
 
-/// Carries the pass, slice and lane coordinates used to fill a segment.
+// For data-independent addressing one input is the all-zero block.
+fn address_block(input: read [u64], out: [u64]) {
+    let i: usize = 0;
+    while i < 128 { out[i] = input[i]; i += 1; }
+    shuffle(out);
+    i = 0;
+    while i < 128 {
+        let value = out[i] ^ input[i];
+        out[i] = value;
+        i += 1;
+    }
+}
+
 struct Segment {
-    /// Zero-based Argon2 pass index.
-    pass: u64;
-    /// Zero-based Argon2 synchronization slice index.
-    slice: u64;
-    /// Zero-based Argon2 lane index.
-    lane: u64;
-    /// Number of Argon2 lanes in this addressing context.
-    lanes: u64;
-    /// Number of blocks in one Argon2 lane segment.
-    length: u64;
-    /// Argon2 time-cost iteration count.
-    passes: u64;
+    pass: usize;
+    slice: usize;
+    lane: usize;
+    lanes: usize;
+    length: usize;
+    passes: usize;
+
+    new(passes: read usize, lanes: read usize, length: read usize) {
+        self.pass = 0;
+        self.slice = 0;
+        self.lane = 0;
+        self.passes = passes;
+        self.lanes = lanes;
+        self.length = length;
+    }
+
+    fn reference(self: read, position: read usize, pseudo: read u64) usize {
+        let length = self.length;
+        let width = length*4;
+        let other: usize = 0;
+        unchecked { @c++ { ${other} = ${pseudo} >> 32; } }
+        other = other%self.lanes;
+        if self.pass == 0 && self.slice == 0 { other = self.lane; }
+        let area = width-length;
+        if self.pass == 0 { area = self.slice*length; }
+        if other == self.lane { area = area+position-1; }
+        else if position == 0 { area -= 1; }
+        let low = pseudo & 4294967295;
+        let delta = (count(area)*((low*low) >> 32)) >> 32;
+        let shift: usize = 0;
+        unchecked { @c++ { ${shift} = ${delta}; } }
+        let start: usize = 0;
+        if self.pass != 0 && self.slice != 3 { start = (self.slice+1)*length; }
+        return other*width+(start+area-1-shift)%width;
+    }
 }
 
-/// Selects the reference block from the permitted window for the current segment position.
-fn segment_reference(segment: &Segment, index: u64, pseudo: u64) u64 {
-    let length = (*segment).length;
-    let lane_length = length * 4;
-    let pass = (*segment).pass;
-    let slice = (*segment).slice;
-    let lane = (*segment).lane;
-    let other = if pass == 0 && slice == 0 { copy(lane) } else { (pseudo >> 32) % (*segment).lanes };
-    let mut area = if pass == 0 { slice * length } else { lane_length - length };
-    if other == lane { area = area + index - 1; }
-    else if index == 0 { area = area - 1; }
-    let low = pseudo & ARGON_LOW_WORD;
-    let relative = area - 1 - ((area * ((low * low) >> 32)) >> 32);
-    let start: u64 = if pass == 0 || slice == 3 { 0 } else { (slice + 1) * length };
-    other * lane_length + (start + relative) % lane_length
-}
-
-/// Generates the next block of pseudorandom addresses for data-independent indexing.
-fn refresh_addresses(input: &mut [u64; 128], intermediate: &mut [u64; 128], addresses: &mut [u64; 128]) {
-    let counter = &mut (*input)[6];
-    *counter = *counter + 1;
-    let zero: [u64; 128] = [0; 128];
-    argon_compress(&zero, &*input, &mut *intermediate);
-    argon_compress(&zero, &*intermediate, &mut *addresses);
-}
-
-/// Fills one lane segment with the indexing mode required at that pass and slice.
-fn fill_segment(work: &mut [[u64; 128]], segment: &Segment) {
-    let pass = (*segment).pass;
-    let slice = (*segment).slice;
-    let lane = (*segment).lane;
-    let length = (*segment).length;
-    let lane_length = length * 4;
-    let independent = pass == 0 && slice < 2;
-    let mut input: [u64; 128] = [0; 128];
-    let mut intermediate: [u64; 128] = [0; 128];
-    let mut addresses: [u64; 128] = [0; 128];
-    let mut block: [u64; 128] = [0; 128];
-    let mut prev: [u64; 128] = [0; 128];
-    let mut other: [u64; 128] = [0; 128];
-    let mut index: u64 = if pass == 0 && slice == 0 { 2 } else { 0 };
-
+fn fill(work: [u64], segment: read Segment, input: [u64], middle: [u64],
+        addresses: [u64], block: [u64]) {
+    let independent = segment.pass == 0 && segment.slice < 2;
+    let position: usize = 0;
+    if segment.pass == 0 && segment.slice == 0 { position = 2; }
     if independent {
-        input[0] = copy(pass);
-        input[1] = copy(lane);
-        input[2] = copy(slice);
-        input[3] = lane_length * (*segment).lanes;
-        input[4] = (*segment).passes;
+        input[0] = count(segment.pass);
+        input[1] = count(segment.lane);
+        input[2] = count(segment.slice);
+        input[3] = count(4*segment.length*segment.lanes);
+        input[4] = count(segment.passes);
         input[5] = 2;
-        if index != 0 { refresh_addresses(&mut input, &mut intermediate, &mut addresses); }
     }
-    while index < length {
-        let position = slice * length + index;
-        let current = lane * lane_length + position;
-        let previous = lane * lane_length + (position + lane_length - 1) % lane_length;
-        if independent && index % 128 == 0 {
-            refresh_addresses(&mut input, &mut intermediate, &mut addresses);
-        }
-        let pseudo = if independent { addresses[index % 128] } else { work[previous][0] };
-        let reference = segment_reference(segment, copy(index), pseudo);
-        let mut word: u64 = 0;
-        while word < 128 {
-            prev[word] = work[previous][word];
-            other[word] = work[reference][word];
-            word = word + 1;
-        }
-        argon_compress(&prev, &other, &mut block);
-        word = 0;
-        while word < 128 {
-            let updated = if pass == 0 { block[word] } else { work[current][word] ^ block[word] };
-            work[current][word] = updated;
-            word = word + 1;
-        }
-        index = index + 1;
+    while position < segment.length {
+        fill_block(work,segment,input,middle,addresses,block,position);
+        position += 1;
     }
 }
 
-/// Initializes memory, fills lanes by pass and slice, and hashes the final lane blocks.
-fn derive_internal(
-    password: &[u8], salt: &[u8], secret: &[u8], associated_data: &[u8],
-    params: Params, work: &mut [[u64; 128]], output: &mut [u8],
-) Result<(), Error> {
-    let lanes = params.lanes as u64;
-    let passes = params.passes as u64;
-    let memory = work.len() as u64;
-    let output_size = output.len() as u64;
-    if lanes == 0 || lanes > 0xffffff || passes == 0 { return Err(Error.InvalidParams); }
-    if memory < 8 * lanes || memory > ARGON_LOW_WORD { return Err(Error.InvalidMemory); }
-    if output_size < 4 || output_size > ARGON_LOW_WORD { return Err(Error.InvalidOutput); }
-    if (password.len() as u64) > ARGON_LOW_WORD || (salt.len() as u64) > ARGON_LOW_WORD
-        || (secret.len() as u64) > ARGON_LOW_WORD || (associated_data.len() as u64) > ARGON_LOW_WORD {
-        return Err(Error.InputTooLong);
+fn fill_block(work: [u64], segment: read Segment, input: [u64], middle: [u64],
+              addresses: [u64], block: [u64], position: read usize) {
+    let width = segment.length*4;
+    let base = segment.lane*width;
+    let independent = segment.pass == 0 && segment.slice < 2;
+    let local = segment.slice*segment.length+position;
+    let current = (base+local)*128;
+    let previous = (base+(local+width-1)%width)*128;
+    let pseudo: u64 = 0;
+    if independent {
+        let first = position == 2 && local == 2;
+        if position%128 == 0 || first {
+            input[6] = count(position/128+1);
+            address_block(input,middle);
+            address_block(middle,addresses);
+        }
+        pseudo = addresses[position%128];
+    } else { pseudo = work[previous]; }
+    let other = segment.reference(position,pseudo)*128;
+    let i: usize = 0;
+    while i < 128 {
+        block[i] = work[previous+i] ^ work[other+i];
+        i += 1;
     }
-    let mut hash = blake_new(64);
-    blake_le32(&mut hash, copy(lanes));
-    blake_le32(&mut hash, output_size);
-    blake_le32(&mut hash, copy(memory));
-    blake_le32(&mut hash, copy(passes));
-    blake_le32(&mut hash, 0x13);
-    blake_le32(&mut hash, 2);
-    hash_input(&mut hash, password);
-    hash_input(&mut hash, salt);
-    hash_input(&mut hash, secret);
-    hash_input(&mut hash, associated_data);
-    let mut seed: [u8; 64] = [0; 64];
-    blake_finish(&mut hash, &mut seed[..]);
+    shuffle(block);
+    i = 0;
+    while i < 128 {
+        let value = block[i] ^ work[previous+i] ^ work[other+i];
+        if segment.pass != 0 { value = value ^ work[current+i]; }
+        work[current+i] = value;
+        i += 1;
+    }
+}
 
-    let length = memory / (4 * lanes);
-    let lane_length = 4 * length;
-    let mut lane: u64 = 0;
-    let mut initial: [u64; 128] = [0; 128];
-    while lane < lanes {
-        let mut first: u64 = 0;
-        while first < 2 {
-            hash_block(&seed, copy(first), copy(lane), &mut initial);
-            let mut word: u64 = 0;
-            while word < 128 {
-                work[lane * lane_length + first][word] = initial[word];
-                word = word + 1;
+fn populate(work: [u64], segment: Segment) {
+    let input = Words::new();
+    let middle = Words::new();
+    let addresses = Words::new();
+    let block = Words::new();
+    input.block(); middle.block(); addresses.block(); block.block();
+    while segment.pass < segment.passes {
+        segment.slice = 0;
+        while segment.slice < 4 {
+            segment.lane = 0;
+            while segment.lane < segment.lanes {
+                fill(work,segment,input.data,middle.data,addresses.data,block.data);
+                segment.lane += 1;
             }
-            first = first + 1;
+            segment.slice += 1;
         }
-        lane = lane + 1;
+        segment.pass += 1;
     }
-    let mut pass: u64 = 0;
-    while pass < passes {
-        let mut slice: u64 = 0;
-        while slice < 4 {
-            lane = 0;
-            while lane < lanes {
-                let segment = Segment {
-                    pass: copy(pass), slice: copy(slice), lane: copy(lane), lanes: copy(lanes),
-                    length: copy(length), passes: copy(passes),
-                };
-                fill_segment(&mut work[0..work.len()], &segment);
-                lane = lane + 1;
-            }
-            slice = slice + 1;
-        }
-        pass = pass + 1;
-    }
-    let mut final_bytes: [u8; 1024] = [0; 1024];
-    let mut word: u64 = 0;
-    while word < 128 {
-        let mut value: u64 = 0;
-        lane = 0;
+}
+
+fn finalize(work: [u64], lanes: read usize, width: read usize, bytes: [u8], output: [u8]) {
+    let i: usize = 0;
+    while i < 128 {
+        let value: u64 = 0;
+        let lane: usize = 0;
         while lane < lanes {
-            value = value ^ work[(lane + 1) * lane_length - 1][word];
-            lane = lane + 1;
+            value = value ^ work[((lane+1)*width-1)*128+i];
+            lane += 1;
         }
-        let mut byte: u64 = 0;
-        while byte < 8 {
-            final_bytes[word * 8 + byte] = argon_octet(copy(value), byte * 8);
-            byte = byte + 1;
+        let j: usize = 0;
+        while j < 8 {
+            bytes[i*8+j] = octet(value >> (j*8));
+            j += 1;
         }
-        word = word + 1;
+        i += 1;
     }
-    extended_hash(&final_bytes[..], output);
-    let mut index: u64 = 0;
-    while index < lane_length * lanes {
-        word = 0;
-        while word < 128 {
-            work[index][word] = 0;
-            word = word + 1;
-        }
-        index = index + 1;
-    }
-    Ok(())
+    extended(bytes,output);
+    i = 0;
+    while i < width*lanes*128 { work[i] = 0; i += 1; }
 }
 
-/// Derives the requested Argon2id output using the supplied workspace and parameters.
-pub fn derive(password: &[u8], salt: &[u8], params: Params,
-    work: &mut [[u64; 128]], output: &mut [u8]) Result<(), Error> {
-    let empty: [u8; 0] = [];
-    derive_internal(password, salt, &empty[..], &empty[..], params, work, output)
+/// Each 128 initialized words costs one KiB in the algorithm. Cost includes
+/// whole blocks past the last full slice, which remain untouched.
+pub fn derive(password: read [u8], salt: read [u8], params: read Params,
+              work: [u64], output: [u8]) Result<(),Error> {
+    let lanes = dimension(params.lanes);
+    let passes = dimension(params.passes);
+    let memory = work.len()/128;
+    if lanes == 0 || lanes > 16777215 || passes == 0 { return Result::Err(Error::InvalidParams); }
+    if work.len()%128 != 0 || memory < 8*lanes || memory > 4294967295 {
+        return Result::Err(Error::InvalidMemory);
+    }
+    if output.len() < 4 || output.len() > 4294967295 { return Result::Err(Error::InvalidOutput); }
+    if password.len() > 4294967295 || salt.len() > 4294967295 { return Result::Err(Error::InputTooLong); }
+
+    #(stack_region:max_size=4K) {
+        let hash = Blake2b::new(64);
+        hash.le32(count(lanes));
+        hash.le32(count(output.len()));
+        hash.le32(count(memory));
+        hash.le32(count(passes));
+        hash.le32(19);
+        hash.le32(2);
+        hash.le32(count(password.len()));
+        hash.update(password);
+        hash.le32(count(salt.len()));
+        hash.update(salt);
+        hash.le32(0);
+        hash.le32(0);
+        let seed = Octets::new();
+        seed.page(); seed.page();
+        seed.data.push(0); seed.data.push(0); seed.data.push(0); seed.data.push(0);
+        seed.data.push(0); seed.data.push(0); seed.data.push(0); seed.data.push(0);
+        hash.finish(seed.data[0..64]);
+        let bytes = Octets::new();
+        bytes.kilo();
+        let length = memory/(4*lanes);
+        let width = length*4;
+        let lane: usize = 0;
+        while lane < lanes {
+            let start = lane*width*128;
+            seed_block(seed.data,0,lane,bytes.data,work,start);
+            seed_block(seed.data,1,lane,bytes.data,work,start+128);
+            lane += 1;
+        }
+        let segment = Segment::new(passes,lanes,length);
+        populate(work,segment);
+        finalize(work,lanes,width,bytes.data,output);
+    }
+    return Result::Ok(());
 }

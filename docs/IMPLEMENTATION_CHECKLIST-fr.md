@@ -1,3 +1,17 @@
+## Bibliothèque actuelle avec corboc-rs 45b3684
+
+- [x] Installer les 142 sources Corbo, le runtime, les tests et les mentions de licence.
+- [x] Vérifier la correspondance avec les 107 anciens fichiers et la sélection par cible.
+- [x] Exécuter le paquet d’exemple, les clients sélectionnés et les tests natifs sur macOS.
+- [x] Actualiser les deux README, les guides et les index générés.
+- [ ] Étendre la vérification aux autres clients et aux exécutions natives Linux et Windows.
+
+Voir le [rapport](cycles/STDLIB_45B3684.md) et les [guides](README-fr.md). Les listes suivantes concernent les éditions antérieures.
+
+<!-- earlier-edition -->
+
+---
+
 ## Vérification de fichiers et surveillance des dépendances
 
 - [x] Cibles `.crb` autonomes ou avec contexte de paquet, sans génération de code.

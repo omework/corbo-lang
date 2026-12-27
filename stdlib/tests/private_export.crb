@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::Result;
+use std::crypto::p256::{SigningKey,Error};
+
+#(datastack:region_size=4K)
+struct Buffer: storage<u8>(data) {
+    data: [u8];
+    new() {}
+    system fn offset(self) usize { return self.data.len(); }
+    fn init(self, count: read usize) {
+        while self.data.len() < count { self.new(0); }
+    }
+}
+
+fn check_der(key: read SigningKey, out: [u8], check: [u8], n: read usize) Result<bool,Error> {
+    let decoded = SigningKey::from_der(out[0..n])?;
+    return compare(key,decoded,out,check);
+}
+
+fn check_pem(key: read SigningKey, out: [u8], check: [u8], scratch: [u8], n: read usize) Result<bool,Error> {
+    let decoded = SigningKey::from_pem(out[0..n],scratch)?;
+    return compare(key,decoded,out,check);
+}
+
+fn compare(a: read SigningKey,b: read SigningKey,x: [u8],y: [u8]) Result<bool,Error> {
+    let n = a.to_der(x)?;
+    let m = b.to_der(y)?;
+    if n != 138 || m != n { return Result::Ok(false); }
+    let i: usize = 0;
+    while i < n {
+        if x[i] != y[i] { return Result::Ok(false); }
+        i += 1;
+    }
+    return Result::Ok(true);
+}
+fn exercise() Result<i64,Error> {
+    let secret = Buffer::new();
+    secret.init(32);
+    secret.data[31] = 2;
+    let key = SigningKey::from_bytes(secret.data)?;
+    let a = Buffer::new(); a.init(512);
+    let b = Buffer::new(); b.init(512);
+    let c = Buffer::new(); c.init(512);
+    let size0 = key.to_der(a.data)?;
+    if !check_der(key,a.data,b.data,size0)? { return Result::Ok(1); }
+    let size1 = key.to_sec1_der(a.data)?;
+    if !check_der(key,a.data,b.data,size1)? { return Result::Ok(2); }
+    let size2 = key.to_pem(a.data)?;
+    if !check_pem(key,a.data,b.data,c.data,size2)? { return Result::Ok(3); }
+    let size3 = key.to_sec1_pem(a.data)?;
+    if !check_pem(key,a.data,b.data,c.data,size3)? { return Result::Ok(4); }
+    return Result::Ok(42);
+}
+fn main() i64 {
+    match exercise() { Result::Ok(n) => {return n;}, _ => {return 5;} }
+}

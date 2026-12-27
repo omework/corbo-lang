@@ -4,151 +4,223 @@
 // Entropy decoding adapted to Corbo from Go internal/zstd; RFC-defined tables cross-checked there.
 // Additional BSD-3-Clause terms: stdlib/THIRD_PARTY_NOTICES.txt.
 
-/// Reads an RFC 8878 Huffman tree, including FSE-compressed weights.
-fn read_huffman(input: &[u8], start: u64, table: &mut [u64]) u64 {
-    if start >= input.len() as u64 { return pack_pair(ZERO, ZERO); }
-    let header = input[start] as u64; let mut at = start + 1;
-    let mut weights: [u64; 256] = [0; 256]; let mut count: u64 = 0;
-    if header >= 128 {
-        count = header - 127;
-        if (count + 1) / 2 > input.len() as u64 - at { return pack_pair(ZERO, ZERO); }
-        let mut i: u64 = 0;
-        while i < count { weights[i] = (input[at + i / 2] as u64 >> (if i % 2 == 0 { 4 } else { 0 })) & 15; i = i + 1; }
-        at = at + (count + 1) / 2;
-    } else {
-        if header == 0 || header > input.len() as u64 - at { return pack_pair(ZERO, ZERO); }
-        let end = at + header;
-        let mut fse: [u64; 64] = [0; 64];
-        let decoded_fields_0 = read_fse(&input[0..end], copy(at), 255, 6, &mut fse[..]); let bits = decoded_fields_0 >> 32; let next = decoded_fields_0 & 0xffffffff;
-        if bits == 0 || next >= end { return pack_pair(ZERO, ZERO); }
-        let mut reader = reverse_reader(&input[0..input.len()], next, copy(end));
-        let mut a = backward(&input[0..input.len()], &mut reader, copy(bits));
-        let mut b = backward(&input[0..input.len()], &mut reader, bits);
-        let mut turn = false;
-        loop {
-            if a >= 64 || b >= 64 || reader.bad || count >= 255 { return pack_pair(ZERO, ZERO); }
-            let index = if turn { copy(b) } else { copy(a) };
-            let entry = fse[index]; let need = (entry >> 8) & 255;
-            if reader.bit - reader.low < need {
-                if count > 253 { return pack_pair(ZERO, ZERO); }
-                weights[count] = entry & 255;
-                let other = if turn { copy(a) } else { copy(b) };
-                weights[count + 1] = fse[other] & 255; count = count + 2; break;
-            }
-            let next_state = (entry >> 16) + backward(&input[0..input.len()], &mut reader, need);
-            weights[count] = entry & 255; count = count + 1;
-            if turn { b = next_state; } else { a = next_state; } turn = !turn;
+// The temporary normalized counts are dead after building the FSE table.
+// Reuse those words for the decoded weights, leaving a slot for the last
+// weight, which is implicit in the prefix code.
+fn weight_stream(input: read [u8], start: read usize, end: read usize,
+                 bits: read usize, table: read [u64], weights: [u64]) usize {
+    let reader = reverse_reader(input,start,end);
+    let active = as_size(backward(input,reader,bits));
+    let other = as_size(backward(input,reader,bits));
+    let limit: usize = 1 << bits;
+    let count: usize = 0;
+    while count < 254 {
+        if reader.bad || active >= limit || other >= limit { return 0; }
+        if weights.len() < count+3 { return 0; }
+        let entry = table[active];
+        let need = as_size((entry >> 8) & 255);
+        weights[count] = entry & 255;
+        if reader.bit-reader.low < need {
+            weights[count+1] = table[other] & 255;
+            return count+2;
         }
+        let next = as_size((entry >> 16) + backward(input,reader,need));
+        active = other;
+        other = next;
+        count += 1;
+    }
+    return 0;
+}
+
+fn weight_total(weights: read [u64], count: read usize) usize {
+    let sum: usize = 0;
+    let i: usize = 0;
+    while i < count {
+        let w = as_size(weights[i]);
+        if w > 11 { return 0; }
+        if w != 0 { sum += 1 << (w-1); }
+        i += 1;
+    }
+    return sum;
+}
+
+// Expand in weight order, then symbol order. At most 11 passes over the
+// 256-symbol alphabet, without a second rank or position array.
+fn expand_weights(weights: [u64], count: read usize, table: [u64]) usize {
+    if count == 0 || count > 255 || count >= weights.len() { return 0; }
+    let sum = weight_total(weights,count);
+    if sum == 0 { return 0; }
+    let bits = log2(size64(sum))+1;
+    if bits > 11 { return 0; }
+    let size: usize = 1 << bits;
+    if size > table.len() { return 0; }
+    let missing = size-sum;
+    if (missing & (missing-1)) != 0 { return 0; }
+    weights[count] = size64(log2(size64(missing))+1);
+    let at: usize = 0;
+    let rank: usize = 1;
+    while rank <= bits {
+        let span: usize = 1 << (rank-1);
+        let i: usize = 0;
+        while i <= count {
+            if as_size(weights[i]) == rank {
+                let entry = (size64(i) << 8) | size64(bits+1-rank);
+                let stop = at+span;
+                while at < stop { table[at] = entry; at += 1; }
+            }
+            i += 1;
+        }
+        if rank == 1 {
+            if at < 2 || at%2 != 0 { return 0; }
+        }
+        rank += 1;
+    }
+    if at != size { return 0; }
+    return bits;
+}
+
+// On failure the table and weights are scratch. Repeated-tree sections
+// can only follow successful completion.
+fn read_huffman(input: read [u8], start: read usize, weights: [u64], table: [u64]) (usize,usize) {
+    if start >= input.len() { return (0,0); }
+    let header = as_size(wide(input[start]));
+    let at = start+1;
+    let count: usize = 0;
+    if header >= 128 {
+        count = header-127;
+        let size = (count+1)/2;
+        if size > input.len()-at || weights.len() <= count { return (0,0); }
+        let i: usize = 0;
+        while i < count {
+            let pair = wide(input[at+i/2]);
+            weights[i] = (pair >> (4-(i%2)*4)) & 15;
+            i += 1;
+        }
+        at += size;
+    } else {
+        if header == 0 || header > input.len()-at { return (0,0); }
+        let end = at+header;
+        let result = read_fse(input[0..end],at,11,6,weights,table);
+        let log = as_size(result >> 32);
+        let next = as_size(result & 4294967295);
+        if log == 0 || next >= end { return (0,0); }
+        count = weight_stream(input,next,end,log,table,weights);
         at = end;
     }
-    let mut marks: [u64; 13] = [0; 13]; let mut sum: u64 = 0; let mut i: u64 = 0;
-    while i < count {
-        let weight = weights[i]; if weight > 12 { return pack_pair(ZERO, ZERO); }
-        marks[weight] = marks[weight] + 1;
-        if weight != 0 { sum = sum + (1 << (weight - 1)); } i = i + 1;
-    }
-    if sum == 0 { return pack_pair(ZERO, ZERO); }
-    let bits = log2(copy(sum)) + 1;
-    if bits > 11 { return pack_pair(ZERO, ZERO); }
-    let left: u64 = (1 << bits) - sum;
-    let last = log2(copy(left)) + 1;
-    if left == 0 || (1 << (last - 1)) != left || count > 255 { return pack_pair(ZERO, ZERO); }
-    weights[count] = copy(last); marks[last] = marks[last] + 1; count = count + 1;
-    if marks[1] < 2 || marks[1] % 2 != 0 { return pack_pair(ZERO, ZERO); }
-    let mut next: u64 = 0; i = 1;
-    while i <= bits { let value = copy(next); next = next + (marks[i] << (i - 1)); marks[i] = value; i = i + 1; }
-    if (1 << bits) > table.len() as u64 { return pack_pair(ZERO, ZERO); }
-    i = 0;
-    while i < count {
-        let weight = weights[i];
-        if weight != 0 {
-            let length: u64 = 1 << (weight - 1); let mut j: u64 = 0;
-            while j < length { table[marks[weight] + j] = (i << 8) | (bits + 1 - weight); j = j + 1; }
-            marks[weight] = marks[weight] + length;
-        }
-        i = i + 1;
-    }
-    pack_pair(bits, at)
+    let bits = expand_weights(weights,count,table);
+    if bits == 0 { return (0,0); }
+    return (bits,at);
 }
 
-/// Decodes an exact number of literals and rejects leftover or missing entropy bits.
-fn huffman_stream(input: &[u8], start: u64, end: u64, output: &mut [u8], table: &[u64], bits: u64) bool {
-    let mut reader = reverse_reader(&input[0..input.len()], start, end);
+fn symbol_byte(value: read u64) u8 {
+    let byte: u8 = 0;
+    unchecked { @c++(includes={"stdint.h"}) { ${byte} = static_cast<uint8_t>(${value}); } }
+    return byte;
+}
+
+fn huffman_stream(input: read [u8], start: read usize, end: read usize,
+                  output: [u8], table: read [u64], bits: read usize) bool {
+    if bits == 0 || bits > 11 { return false; }
+    let size: usize = 1 << bits;
+    if size > table.len() { return false; }
+    let reader = reverse_reader(input,start,end);
     if reader.bad { return false; }
-    let mut i: u64 = 0;
-    while i < output.len() as u64 {
-        let saved = reader.bit;
-        let available = reader.bit - reader.low;
-        let count = if available < bits { copy(available) } else { copy(bits) };
-        let index = backward(&input[0..input.len()], &mut reader, copy(count)) << (bits - count);
-        position(&mut reader, saved);
-        if index >= table.len() as u64 { return false; }
-        let entry = table[index]; let length = entry & 255;
-        if length == 0 || length > available { return false; }
-        drop(backward(&input[0..input.len()], &mut reader, length));
-        output[i] = byte(entry >> 8); i = i + 1;
+    let i: usize = 0;
+    let n = output.len();
+    while i < n {
+        let available = reader.bit-reader.low;
+        let take = bits;
+        if take > available { take = available; }
+        let index = group(input,reader.bit-take,take) << (bits-take);
+        let entry = table[as_size(index)];
+        let length = as_size(entry & 255);
+        if length == 0 || length > available || length > bits { return false; }
+        reader.bit -= length;
+        output[i] = symbol_byte(entry >> 8);
+        i += 1;
     }
-    !reader.bad && reader.bit == reader.low
+    return reader.bit == reader.low;
 }
 
-/// Decodes a literal section into the caller's bounded workspace; returns byte end, literal count and tree log.
-fn literals(input: &[u8], output: &mut [u8], table: &mut [u64], previous_bits: u64) u64 {
-    if input.len() == 0 { return pack_literals(ZERO, ZERO, ZERO); }
-    let header = input[0] as u64; let kind = header & 3; let format = (header >> 2) & 3;
-    let mut at: u64 = 1; let mut regenerated: u64 = 0;
-    if kind < 2 {
-        if format == 0 || format == 2 { regenerated = header >> 3; }
-        else {
-            let width: u64 = if format == 1 { 1 } else { 2 };
-            if width > input.len() as u64 - at { return pack_literals(ZERO, ZERO, ZERO); }
-            regenerated = (header >> 4) | ((input[at] as u64) << 4); at = at + 1;
-            if width == 2 { regenerated = regenerated | ((input[at] as u64) << 12); at = at + 1; }
-        }
-        if regenerated > 131072 || regenerated > output.len() as u64 { return pack_literals(ZERO, ZERO, ZERO); }
-        if kind == 0 {
-            if regenerated > input.len() as u64 - at { return pack_literals(ZERO, ZERO, ZERO); }
-            let mut i: u64 = 0; while i < regenerated { output[i] = input[at + i]; i = i + 1; }
-            return pack_literals(at + regenerated, regenerated, previous_bits);
-        }
-        if at == input.len() as u64 { return pack_literals(ZERO, ZERO, ZERO); }
-        let mut i: u64 = 0; while i < regenerated { output[i] = input[at]; i = i + 1; }
-        return pack_literals(at + 1, regenerated, previous_bits);
+fn four_streams(input: read [u8], start: read usize, end: read usize,
+                output: [u8], table: read [u64], bits: read usize) bool {
+    if start > end || end > input.len() { return false; }
+    let n = output.len();
+    if end-start < 6 || n < 6 { return false; }
+    let at = start+6;
+    let a = as_size(little(input,start,2));
+    let b = as_size(little(input,start+2,2));
+    let c = as_size(little(input,start+4,2));
+    if a+b+c >= end-at { return false; }
+    let each = (n+3)/4;
+    let second = 2*each;
+    let third = 3*each;
+    let end_a = at+a;
+    if !huffman_stream(input,at,end_a,output[0..each],table,bits) { return false; }
+    at = end_a;
+    let end_b = at+b;
+    if !huffman_stream(input,at,end_b,output[each..second],table,bits) { return false; }
+    at = end_b;
+    let end_c = at+c;
+    if !huffman_stream(input,at,end_c,output[second..third],table,bits) { return false; }
+    at = end_c;
+    return huffman_stream(input,at,end,output[third..n],table,bits);
+}
+
+// A zero consumed length denotes malformed input. Raw and RLE sections
+// leave the last Huffman table available for the next treeless section.
+fn plain_literals(input: read [u8], output: [u8], previous: read usize,
+                  format: read usize, kind: read usize) (usize,usize,usize) {
+    let at: usize = 1;
+    let n = as_size(wide(input[0])) >> 3;
+    if format == 1 || format == 3 {
+        at = 2;
+        if format == 3 { at = 3; }
+        if input.len() < at { return (0,0,0); }
+        n = as_size(little(input,0,at)) >> 4;
     }
-    let width: u64 = if format < 2 { 2 } else if format == 2 { 3 } else { 4 };
-    if width > input.len() as u64 - at { return pack_literals(ZERO, ZERO, ZERO); }
-    let mut encoded: u64 = 0; let mut streams: u64 = 4;
-    if format < 2 {
-        regenerated = (header >> 4) | (((input[1] as u64) & 63) << 4);
-        encoded = (input[1] as u64 >> 6) | ((input[2] as u64) << 2);
-        if format == 0 { streams = 1; }
-    } else if format == 2 {
-        regenerated = (header >> 4) | ((input[1] as u64) << 4) | (((input[2] as u64) & 3) << 12);
-        encoded = (input[2] as u64 >> 2) | ((input[3] as u64) << 6);
-    } else {
-        regenerated = (header >> 4) | ((input[1] as u64) << 4) | (((input[2] as u64) & 63) << 12);
-        encoded = (input[2] as u64 >> 6) | ((input[3] as u64) << 2) | ((input[4] as u64) << 10);
+    if n > 131072 || n > output.len() { return (0,0,0); }
+    let i: usize = 0;
+    let bits = previous;
+    if kind == 0 {
+        if n > input.len()-at { return (0,0,0); }
+        while i < n { output[i] = input[at+i]; i += 1; }
+        return (at+n,n,bits);
     }
-    at = at + width;
-    if encoded > input.len() as u64 - at || regenerated > 131072 || regenerated > output.len() as u64 { return pack_literals(ZERO, ZERO, ZERO); }
-    let end = at + encoded; let mut bits = previous_bits;
+    if at == input.len() { return (0,0,0); }
+    while i < n { output[i] = input[at]; i += 1; }
+    return (at+1,n,bits);
+}
+
+fn literals(input: read [u8], output: [u8], weights: [u64],
+            table: [u64], previous: read usize) (usize,usize,usize) {
+    if input.len() == 0 { return (0,0,0); }
+    let header = as_size(wide(input[0]));
+    let kind = header & 3;
+    let format = (header >> 2) & 3;
+    if kind < 2 { return plain_literals(input,output,previous,format,kind); }
+    let at: usize = 3;
+    if format > 1 { at = format+1; }
+    if at > input.len() { return (0,0,0); }
+    // Both sizes occupy equal fields after the four low header bits.
+    let width = at*4-2;
+    let sizes = as_size(little(input,0,at)) >> 4;
+    let n = sizes & ((1 << width)-1);
+    let encoded = sizes >> width;
+    if n > 131072 || n > output.len() { return (0,0,0); }
+    if encoded > input.len()-at { return (0,0,0); }
+    let end = at+encoded;
+    let bits = previous;
     if kind == 2 {
-        let decoded_fields_1 = read_huffman(&input[0..end], copy(at), &mut table[0..table.len()]); let log = decoded_fields_1 >> 32; let next = decoded_fields_1 & 0xffffffff;
-        if log == 0 || next > end { return pack_literals(ZERO, ZERO, ZERO); } bits = log; at = next;
-    } else if bits == 0 { return pack_literals(ZERO, ZERO, ZERO); }
-    if streams == 1 {
-        if !huffman_stream(&input[0..input.len()], at, copy(end), &mut output[0..regenerated], &table[0..table.len()], copy(bits)) { return pack_literals(ZERO, ZERO, ZERO); }
-    } else {
-        if end - at < 6 || regenerated < 6 { return pack_literals(ZERO, ZERO, ZERO); }
-        let a = input[at] as u64 | ((input[at + 1] as u64) << 8);
-        let b = input[at + 2] as u64 | ((input[at + 3] as u64) << 8);
-        let c = input[at + 4] as u64 | ((input[at + 5] as u64) << 8);
-        at = at + 6;
-        if a + b + c >= end - at { return pack_literals(ZERO, ZERO, ZERO); }
-        let each = (regenerated + 3) / 4;
-        if !huffman_stream(&input[0..input.len()], copy(at), at + a, &mut output[0..each], &table[0..table.len()], copy(bits)) { return pack_literals(ZERO, ZERO, ZERO); } at = at + a;
-        if !huffman_stream(&input[0..input.len()], copy(at), at + b, &mut output[each..each * 2], &table[0..table.len()], copy(bits)) { return pack_literals(ZERO, ZERO, ZERO); } at = at + b;
-        if !huffman_stream(&input[0..input.len()], copy(at), at + c, &mut output[each * 2..each * 3], &table[0..table.len()], copy(bits)) { return pack_literals(ZERO, ZERO, ZERO); } at = at + c;
-        if !huffman_stream(&input[0..input.len()], at, copy(end), &mut output[each * 3..regenerated], &table[0..table.len()], copy(bits)) { return pack_literals(ZERO, ZERO, ZERO); }
+        let (log,next) = read_huffman(input[0..end],at,weights,table);
+        if log == 0 || next > end { return (0,0,0); }
+        bits = log;
+        at = next;
     }
-    pack_literals(end, regenerated, bits)
+    if format == 0 {
+        if !huffman_stream(input,at,end,output[0..n],table,bits) { return (0,0,0); }
+    } else {
+        if !four_streams(input,at,end,output[0..n],table,bits) { return (0,0,0); }
+    }
+    return (end,n,bits);
 }

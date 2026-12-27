@@ -1,3 +1,17 @@
+## Bibliothèque actuelle avec corboc-rs 45b3684
+
+| Vérification | Résultat |
+| --- | --- |
+| Inventaire | 107 fichiers d’origine vérifiés, 64 modules sélectionnés sur chacune des trois cibles |
+| Exécution sur macOS arm64 | Exemple des deux README, 25 clients, 4 scénarios de fermeture de sockets, 2 tests du runtime |
+| Linux et Windows | Vérification des imports jusqu’à la génération C++ |
+
+Voir le [rapport et les commandes](cycles/STDLIB_45B3684.md). Les résultats ci-dessous concernent les éditions précédentes.
+
+<!-- earlier-edition -->
+
+---
+
 ## Motifs d’enums, égalité et copies — EN1 / V3
 
 - [x] Parser if-let, les chaînes else-if et les expressions à résultat via match.

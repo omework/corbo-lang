@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::{String,Result};
+
+// Observe the existing [u8] descriptor only during the acquisition.
+// The test compares addresses without dereferencing a saved address.
+fn backing(bytes: read [u8]) usize {
+    let n: usize = 0;
+    unchecked {
+        let p = addrof(bytes);
+        @c++(includes={"string.h"}) { memcpy(&${n}, ${p}, sizeof(${n})); }
+    }
+    return n;
+}
+
+fn size(text: read String) usize { return text.len(); }
+
+#(datastack:region_size=4K)
+fn main() i64 {
+    let source = String::new();
+    source.push_str("abcdef");
+    let base = backing(source.as_bytes());
+    {
+        let part = source[1..5];
+        if size(part) != 4 { return 1; }
+        if part.capacity() != 4 { return 2; }
+        if backing(part.as_bytes()) != base + 1 { return 3; }
+        {
+            let nested = part.range(1, 3);
+            if backing(nested.as_bytes()) != base + 2 { return 4; }
+            let bytes = nested.as_bytes();
+            if bytes[0] != 99 { return 5; }
+            if bytes[1] != 100 { return 6; }
+        }
+        if part.len() != 4 { return 7; }
+    }
+    if source.len() != 6 { return 8; }
+    if backing(source.as_bytes()) != base { return 9; }
+    {
+        let empty = source[6..6];
+        if !empty.is_empty() { return 10; }
+        if empty.capacity() != 0 { return 11; }
+    }
+    source.push_str("!");
+    if source.len() != 7 { return 12; }
+    source.clear();
+    source.push_str("éX");
+    {
+        let accent := source[0..2];
+        if accent.len() != 2 { return 13; }
+        if backing(accent.as_bytes()) != base { return 14; }
+    }
+    // Exercise both public APIs on the same invalid byte offsets.
+    let mode: usize = 0;
+    unchecked {
+        @c++(includes={"stdlib.h"}) {
+            if (const char* test = getenv("CORBO_INVALID_RANGE")) {
+                ${mode} = atoi(test);
+            }
+        }
+    }
+    if mode != 0 {
+        let start: usize = 0;
+        let end: usize = 1;
+        if mode == 2 { start = 1; end = 2; }
+        if mode == 3 { start = 3; end = 2; }
+        if mode == 4 { end = 4; }
+        if mode == 5 {
+            let nested = source[0..2];
+            let past = nested[0..3];
+            return 17;
+        }
+        match source.slice(start, end) {
+            Result::Err(_) => {},
+            _ => { return 18; }
+        }
+        let invalid = source[start..end];
+        return 19;
+    }
+    let tail = source.range(2, 3);
+    if tail.len() != 1 { return 15; }
+    let bytes = tail.as_bytes();
+    if bytes[0] != 88 { return 16; }
+    return 42;
+}

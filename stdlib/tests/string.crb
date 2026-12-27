@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::String;
+#(datastack:region_size=4K)
+fn main() i64 {
+    let s = String::new();
+    if !s.is_empty() { return 1; }
+    s.push_str("abc");
+    s.push_str("é");
+    if s.byte_len() != 5 { return 2; }
+    { let bytes = s.as_bytes(); if bytes[4] != 169 { return 3; } }
+    s.clear();
+    s.push_str("ok");
+    if s.len() != 2 { return 4; }
+    if s.capacity() != 4096 { return 5; }
+    #(stack_region:max_size=1K) {
+        let small = String::new();
+        if small.capacity() != 1024 { return 6; }
+        small.push_str("é");
+        if small.len() != 2 { return 7; }
+        if s.capacity() != 4096 { return 8; }
+    }
+    let next = String::new();
+    if next.capacity() != 4096 { return 9; }
+    return 42;
+}

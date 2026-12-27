@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::collections::Pool;
+use std::Result;
+#(datastack:region_size=4K)
+struct Counter {
+    n:i64;
+    new(n:read i64) {self.n=n;}
+    pub fn bump(self) {self.n+=1;}
+    pub fn value(self: read) i64 {return self.n+0;}
+    pub fn check_position(self:read) {
+        unchecked {
+            let position=addrof(self);
+            @c++(includes={"stdlib.h"}) {
+                static const void* first = ${position};
+                if (first != ${position}) abort();
+            }
+        }
+    }
+    fn clean(self) {
+        let n=self.n;
+        unchecked { @c++(includes={"stdio.h"}) { printf("%lld ",static_cast<long long>(${n})); } }
+    }
+}
+
+fn main() i64 {
+    let pool=Pool<Counter>::new();
+    pool.insert(40);
+    pool.insert(10);
+    pool.insert(30);
+    {
+        let a=pool.get(0);
+        let b=pool.get(2);
+        a.check_position();
+        a.bump();
+        b.bump();
+        if a.value()!=41 {return 1;}
+    }
+    if pool.len()!=3 {return 2;}
+    match pool.next_slot() {
+        Result::Ok(3)=>{}, _=>{return 3;}
+    }
+    {
+        let x=pool.get(0);
+        x.check_position();
+        x.bump();
+        if x.value()!=42 {return 4;}
+    }
+    {
+        let y=pool.get(2);
+        if y.value()!=31 {return 6;}
+    }
+    pool.clear();
+    if pool.len()!=0 {return 5;}
+    pool.insert(77);
+    return 42;
+}

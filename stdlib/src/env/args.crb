@@ -1,15 +1,69 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Access to the current process arguments.
+//! Immutable process input. No pointer crosses the checked boundary.
+use std::Result;
 
-/// Reports failures encountered while obtaining a process argument.
-pub enum ArgsError {
-    /// A process argument is not valid UTF-8.
-    InvalidUtf8;
-    /// The process argument source is unavailable.
-    Unavailable;
+pub enum ArgsError { InvalidUtf8, Unavailable, OutOfBounds, BufferTooSmall }
+
+pub struct Args {
+    count: usize;
+
+    new(count: read usize) { self.count = count; }
+
+    pub fn len(self: read) usize { let n = self.count; return n; }
+
+    pub fn byte_len(self: read, index: read usize) Result<usize,ArgsError> {
+        if index >= self.count { return Result::Err(ArgsError::OutOfBounds); }
+        let length: usize = 0;
+        unchecked {
+            @c++(includes={"string.h"}) { ${length} = strlen(process_argv[${index}]); }
+        }
+        return Result::Ok(length);
+    }
+
+    /// Copy one argument without the terminating NUL. Short buffers are unchanged.
+    pub fn read(self: read, index: read usize, output: [u8]) Result<usize,ArgsError> {
+        let n = self.byte_len(index)?;
+        if n > output.len() { return Result::Err(ArgsError::BufferTooSmall); }
+        let i: usize = 0;
+        while i < n {
+            let b: u8 = 0;
+            unchecked {
+                @c++ { ${b} = static_cast<unsigned char>(process_argv[${index}][${i}]); }
+            }
+            output[i] = b;
+            i += 1;
+        }
+        return Result::Ok(n);
+    }
 }
 
-/// Returns the current process argument list supplied by the executable entry point.
-pub fn args() Result<&[&str], ArgsError> {
-    runtime::process_args()
+pub fn args() Result<Args,ArgsError> {
+    let present = false;
+    let count: usize = 0;
+    let valid = true;
+    unchecked {
+        @c++(includes={"stdint.h"}) {
+            ${present} = process_argv != nullptr;
+            ${count} = process_argc;
+            for (int i=0; i<process_argc && ${valid}; ++i) {
+                auto p = reinterpret_cast<const unsigned char*>(process_argv[i]);
+                while (*p) {
+                    const unsigned c = *p++;
+                    if (c < 128) continue;
+                    if (c < 194 || c > 244) { ${valid}=false; break; }
+                    const unsigned width = c<224 ? 1 : c<240 ? 2 : 3;
+                    if ((c==224 && *p<160) || (c==237 && *p>=160) ||
+                        (c==240 && *p<144) || (c==244 && *p>=144)) { ${valid}=false; break; }
+                    for (unsigned j=0; j<width; ++j) {
+                        if ((*p & 192)!=128) { ${valid}=false; break; }
+                        ++p;
+                    }
+                    if (!${valid}) break;
+                }
+            }
+        }
+    }
+    if !present { return Result::Err(ArgsError::Unavailable); }
+    if !valid { return Result::Err(ArgsError::InvalidUtf8); }
+    return Result::Ok(Args::new(count));
 }

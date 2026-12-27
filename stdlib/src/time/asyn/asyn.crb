@@ -1,45 +1,35 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Async deadline waits using shared monotonic values.
-use std::time::{Duration, Instant, Error};
+//! Lazy monotonic timers. Blocking sleeps run outside the polling thread.
+use std::Result;
+use std::time::{Duration,Instant,Error};
+use std::time;
 
-use std::time::{Timer as BlockingTimer, sleep as blocking_sleep};
+async fn pause(deadline: read Instant) Result<(),Error> {
+    let remaining = deadline.remaining()?;
+    return time::sleep(remaining);
+}
 
-/// Performs the blocking span on the worker selected by spawn_blocking.
-async fn sleep_worker(duration: Duration) Result<(), Error> { blocking_sleep(duration) }
-/// Performs the blocking deadline wait on the selected worker.
-async fn wait_worker(timer: &BlockingTimer) Result<(), Error> { timer.wait() }
+pub struct Timer {
+    deadline: Instant;
 
-/// Suspends this task for a span without blocking an executor thread.
-pub async fn sleep(duration: Duration) Result<(), Error> {
-    let worker = runtime::spawn_blocking(sleep_worker(duration));
-    match worker.await {
-        Ok(result) => { result },
-        Err(error) => { drop(error); Err(Error.LaunchFailed) },
+    new(deadline: retain Instant)
+    #(return: deadline) { self.deadline = deadline; }
+
+    pub fn after(duration: read Duration) Result<Timer,Error> {
+        let now = Instant::now()?;
+        return Result::Ok(Timer::new(now.after(duration)));
+    }
+
+    pub fn at(deadline: retain Instant) Timer
+    #(return: deadline) { return Timer::new(deadline); }
+
+    pub async fn wait(self: read) Result<(),Error> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return pause(self.deadline).await;
     }
 }
 
-/// Owns a reusable deadline whose waits suspend the calling task.
-pub struct Timer {
-    /// Shared deadline state borrowed until the worker wait completes.
-    inner: BlockingTimer;
-
-    /// Creates an asynchronous timer after the supplied span.
-    fn after(duration: Duration) Result<Timer, Error> {
-        let inner = BlockingTimer::after(duration)?;
-        Ok(Timer { inner: inner })
-    }
-    /// Creates an asynchronous timer at an existing monotonic instant.
-    fn at(deadline: Instant) Timer {
-        let inner = BlockingTimer::at(deadline);
-        Timer { inner: inner }
-    }
-    /// Suspends until the deadline; the timer outlives its borrowed worker wait.
-    async fn wait(&self) Result<(), Error> {
-        let timer = &(*self).inner;
-        let worker = runtime::spawn_blocking(wait_worker(timer));
-        match worker.await {
-            Ok(result) => { result },
-            Err(error) => { drop(error); Err(Error.LaunchFailed) },
-        }
-    }
+pub async fn sleep(duration: read Duration) Result<(),Error> {
+    let timer = Timer::after(duration)?;
+    return timer.wait().await;
 }

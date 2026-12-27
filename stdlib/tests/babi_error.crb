@@ -1,0 +1,8 @@
+use std::Result;
+use std::babi;
+enum Error { Missing }
+async fn fail() Result<i64,Error> { yield; return Result::Err(Error::Missing); }
+fn main() i64 {
+    let task=babi::spawn(fail());
+    match task.join() { Result::Err(e) => {return 42;}, _ => {return 1;} }
+}

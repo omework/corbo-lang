@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::net::tls::Session;
+use std::net::tls::record::RecordCipher;
+
+#(datastack:region_size=4K)
+fn create(input: retain RecordCipher, output: retain RecordCipher) {
+    let forged = Session::new(input,output);
+}
+
+fn main() {}

@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::{String,Option};
+#(datastack:region_size=4K)
+fn main() {
+    let source = String::new();
+    source.push_str("ab.cd");
+    let it = source.split(".");
+    match it.next() {
+        Option::Some(x) => { let again = it.next(); let byte = x[0]; },
+        _ => {}
+    }
+}

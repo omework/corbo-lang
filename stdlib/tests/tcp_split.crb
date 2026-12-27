@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::{Result,Option};
+use std::net::tcp::{Listener,connect};
+use std::net::ipv4::from_parts;
+use std::net::SocketError;
+
+#(datastack:region_size=1K)
+struct Bytes { data:[u8]; new(){} }
+
+fn exchange() Result<i64,SocketError> {
+    let server = Listener::bind(from_parts(2130706433,0),Option::Some(1))?;
+    let client = connect(server.addr())?;
+    let stream = server.accept()?;
+    let input = Bytes::new();
+    let output = Bytes::new();
+    input.data.push(0);
+    output.data.push(42);
+    {
+        let (reader,writer) = stream.split();
+        let receive = reader.read(input.data);
+        let send = writer.write(output.data);
+        let sent = send.join()?;
+        if sent != 1 { return Result::Ok(2); }
+        output.data[0] = 0;
+        let count = client.read(output.data)?;
+        if count != 1 || output.data[0] != 42 { return Result::Ok(3); }
+        output.data[0] = 77;
+        let written = client.write(output.data)?;
+        if written != 1 { return Result::Ok(4); }
+        let got = receive.join()?;
+        if got != 1 || input.data[0] != 77 { return Result::Ok(5); }
+    }
+    output.data[0] = 0;
+    let sent = stream.write(input.data)?;
+    if sent != 1 { return Result::Ok(6); }
+    let count = client.read(output.data)?;
+    if count != 1 || output.data[0] != 77 { return Result::Ok(7); }
+    return Result::Ok(42);
+}
+
+fn main() i64 {
+    match exchange() { Result::Ok(code)=>{return code;}, _=>{return 1;} }
+}

@@ -1,76 +1,105 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! HMAC authentication using SHA-384.
+//! HMAC-SHA-384. Reuse one initialized block for both pads and the inner digest.
+use std::Result;
+use std::crypto::sha512::{Sha384,digest384,Digest384,HashError};
 
-use std::crypto::sha512::{Sha384, digest384, HashError};
+struct Byte {
+    data: [u8];
+    new() { self.data.push(0); }
+}
 
-// RFC 2104. Keep the message fragments separate so callers need no
-// concatenation buffer, including when the context string is large.
-/// Computes HMAC over the concatenation of its input fragments.
-fn hmac_parts(key: &[u8], prefix: &[u8], message: &[u8], suffix: &[u8]) Result<[u8; 48], HashError> {
-    let length = key.len();
-    let mut pad: [u8; 128] = [0; 128];
-    let mut i: usize = 0;
-    if length > 128 {
-        match digest384(&key[0..length]) {
-            Err(error) => { return Err(error); },
-            Ok(hashed) => {
-                while i < 48 {
-                    pad[i] = hashed[i];
-                    i = i + 1;
-                }
-            },
-        };
-    } else {
-        while i < length {
-            pad[i] = key[i];
-            i = i + 1;
+struct Pad {
+    data: [u8];
+
+    new() {
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+    }
+
+    fn set_digest(self, hash: read Digest384) {
+        let i: usize = 0;
+        while i < 48 {
+            self.data[i] = hash.index(i);
+            i += 1;
         }
     }
 
-    i = 0;
-    while i < 128 {
-        pad[i] = pad[i] ^ 0x36;
-        i = i + 1;
+    fn set_key(self, key: read [u8]) Result<(),HashError> {
+        let n = key.len();
+        if n > 128 {
+            let hash = digest384(key)?;
+            self.set_digest(hash);
+        } else {
+            let i: usize = 0;
+            while i < n {
+                self.data[i] = key[i];
+                i += 1;
+            }
+        }
+        return Result::Ok(());
     }
-    let mut inner = Sha384::new();
-    match inner.update(&pad[..]) {
-        Err(error) => { return Err(error); },
-        Ok(()) => {},
-    };
-    match inner.update(prefix) {
-        Err(error) => { return Err(error); },
-        Ok(()) => {},
-    };
-    match inner.update(message) {
-        Err(error) => { return Err(error); },
-        Ok(()) => {},
-    };
-    match inner.update(suffix) {
-        Err(error) => { return Err(error); },
-        Ok(()) => {},
-    };
-    let tag = inner.finish();
 
-    // 0x36 XOR 0x5c turns the inner pad into the outer pad.
-    i = 0;
-    while i < 128 {
-        pad[i] = pad[i] ^ 0x6a;
-        i = i + 1;
-    }
-    let mut outer = Sha384::new();
-    match outer.update(&pad[..]) {
-        Err(error) => { return Err(error); },
-        Ok(()) => {},
-    };
-    match outer.update(&tag[..]) {
-        Err(error) => { Err(error) },
-        Ok(()) => { Ok(outer.finish()) },
+    fn apply(self, mask: read u8) {
+        let i: usize = 0;
+        while i < 128 {
+            let original = self.data[i];
+            self.data[i] = original ^ mask;
+            i += 1;
+        }
     }
 }
 
-/// Computes the HMAC authentication tag of a message with the supplied key.
-pub fn hmac(key: &[u8], message: &[u8]) Result<[u8; 48], HashError> {
-    let prefix: [u8; 0] = [];
-    let suffix: [u8; 0] = [];
-    hmac_parts(key, &prefix[..], message, &suffix[..])
+fn hmac_parts(key: read [u8], prefix: read [u8], message: read [u8], suffix: read [u8]) Result<Digest384,HashError> {
+    let pad = Pad::new();
+    pad.set_key(key)?;
+    pad.apply(54);
+    let inner = Sha384::new();
+    inner.update(pad.data)?;
+    inner.update(prefix)?;
+    inner.update(message)?;
+    inner.update(suffix)?;
+    let tag = inner.finish();
+    // 0x36 XOR 0x6a changes the inner pad to the outer pad.
+    pad.apply(106);
+    let outer = Sha384::new();
+    outer.update(pad.data)?;
+    pad.set_digest(tag);
+    outer.update(pad.data[0..48])?;
+    return Result::Ok(outer.finish());
+}
+
+pub fn hmac(key: read [u8], message: read [u8]) Result<Digest384,HashError> {
+    let prefix = Byte::new();
+    let suffix = Byte::new();
+    return hmac_parts(key,prefix.data[0..0],message,suffix.data[0..0]);
 }

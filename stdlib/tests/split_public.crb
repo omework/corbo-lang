@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::text::split;
+use std::Option;
+#(datastack:region_size=4K)
+fn main() i64 {
+    let it = split("x,é,",",");
+    match it.next() {Option::Some(x)=>{if x[0]!=120 {return 1;}},_=>{return 2;}}
+    match it.next() {Option::Some(y)=>{if y.len()!=2 {return 3;}},_=>{return 4;}}
+    match it.next() {Option::Some(z)=>{if z.len()!=0 {return 5;}},_=>{return 6;}}
+    match it.next() {Option::None=>{},_=>{return 7;}}
+    return 42;
+}

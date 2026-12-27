@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// These methods are in the primitive prelude. No import is needed.
+#(type:K with {
+    fn eq(self: read, other: read Self) bool;
+    fn hash(self: read) usize;
+})
+fn same(a: read K, b: read K) bool {
+    if !a.eq(b) { return false; }
+    return a.hash() == b.hash();
+}
+
+fn main() i64 {
+    let a: usize = 7;
+    let b: usize = 8;
+    if a.eq(b) { return 1; }
+    if a.hash() == b.hash() { return 2; }
+    if !same<i8>(-1, -1) { return 3; }
+    if !same<i16>(3, 3) { return 4; }
+    if !same<i32>(3, 3) { return 5; }
+    if !same<i64>(3, 3) { return 6; }
+    if !same<isize>(3, 3) { return 7; }
+    if !same<u8>(3, 3) { return 8; }
+    if !same<u16>(3, 3) { return 9; }
+    if !same<u32>(3, 3) { return 10; }
+    if !same<u64>(3, 3) { return 11; }
+    if !same<usize>(3, 3) { return 12; }
+    if !same<bool>(true, true) { return 13; }
+    if !same<char>('a', 'a') { return 14; }
+    if !same<f32>(0.0, -0.0) { return 15; }
+    if !same<f64>(1.5, 1.5) { return 16; }
+    if !same<str>("abc", "abc") { return 17; }
+    if same<str>("abc", "def") { return 18; }
+    if !same<str>("", "") { return 19; }
+    return 42;
+}

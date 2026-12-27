@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::collections::{Pool,PoolError};
+use std::Result;
+#(datastack:region_size=1K)
+fn main() i64 {
+    let pool=Pool<i64>::new();
+    while pool.len()<pool.capacity() {pool.insert(1);}
+    match pool.next_slot() {
+        Result::Err(PoolError::Full)=>{}, _=>{return 2;}
+    }
+    {let a=pool.get(0);}
+    match pool.next_slot() {
+        Result::Err(PoolError::Full)=>{}, _=>{return 4;}
+    }
+    pool.clear();
+    match pool.next_slot() {
+        Result::Ok(0)=>{}, _=>{return 3;}
+    }
+    pool.insert(42);
+    let a=pool.get(0);
+    let n=*a;
+    return n;
+}

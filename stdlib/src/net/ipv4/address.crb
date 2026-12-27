@@ -1,81 +1,142 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! IPv4 addresses and socket endpoints with dotted-decimal parsing.
+//! Packed IPv4 addresses and endpoints.
+use std::Result;
 
-/// Stores an IPv4 address as four packed octets.
+/// Four octets, with the first in the most significant byte.
 pub struct Addr {
-    /// IPv4 address bits in the representation used by from_parts and octet accessors.
-    bits: u32;
+    bits:u32;
 
-    /// Packs four IPv4 octets in network order.
-    fn new(a: u8, b: u8, c: u8, d: u8) Addr {
-        Addr { bits: ((a as u32) << 24) | ((b as u32) << 16) | ((c as u32) << 8) | (d as u32) }
+    pub new(a:read u8,b:read u8,c:read u8,d:read u8) {
+        self.bits=pack(a,b,c,d);
     }
 }
 
-/// Pairs a packed IPv4 address with a 16-bit port.
+/// An IPv4 address and its transport port. Port zero is preserved.
 pub struct SocketAddr {
-    /// IPv4 address bits in the representation used by from_parts and octet accessors.
-    bits: u32;
-    /// Transport port number, including zero before OS port allocation.
-    port_number: u16;
+    bits:u32;
+    port_number:u16;
 
-    /// Pairs an IPv4 address with the supplied port number.
-    fn new(ip: Addr, port: u16) SocketAddr {
-        SocketAddr { bits: ip.bits, port_number: port }
+    pub new(ip:read Addr,port:read u16) {
+        self.bits=ip.bits;
+        self.port_number=port;
     }
 
-    /// Returns the address with the first IPv4 octet in the high byte.
-    fn ipv4_bits(&self) u32 { (*self).bits }
-
-    /// Returns the socket endpoint's port number.
-    fn port(&self) u16 { (*self).port_number }
-
-    /// Parses an IPv4 endpoint written as four decimal octets, a colon and a decimal port.
-    fn parse(text: &str) Result<SocketAddr, ParseError> {
-        let bytes = text.as_bytes();
-        let mut index: usize = 0;
-        let mut octets: usize = 0;
-        let mut ip: u32 = 0;
-        let mut value: u16 = 0;
-        let mut has_digit = false;
-
-        while index < bytes.len() {
-            let byte = bytes[index];
+    /// Parse four decimal octets and a decimal port. Reject embedded NUL,
+    /// extra separators, non-ASCII digits and overflow before multiplication.
+    pub fn parse(text: read str) Result<SocketAddr,ParseError> {
+        let size = byte_count(text);
+        let at: usize = 0;
+        let octets: usize = 0;
+        let ip: u32 = 0;
+        let value: u16 = 0;
+        let present = false;
+        while at < size {
+            let byte = octet_at(text,at);
             if byte >= 48 && byte <= 57 {
-                let limit: u16 = if octets == 4 { 65535 } else { 255 };
-                let digit = byte as u16 - 48;
-                if value > (limit - digit) / 10 { return Err(ParseError.InvalidAddress); }
-                value = value * 10 + digit;
-                has_digit = true;
-            } else {
-                if !has_digit || octets == 4 { return Err(ParseError.InvalidAddress); }
-                if octets == 3 {
-                    if byte != 58 { return Err(ParseError.InvalidAddress); }
-                } else {
-                    if byte != 46 { return Err(ParseError.InvalidAddress); }
+                let limit: u16 = 255;
+                if octets == 4 { limit = 65535; }
+                let digit = byte - 48;
+                if value > (limit - digit) / 10 {
+                    return Result::Err(ParseError::InvalidAddress);
                 }
-                ip = (ip << 8) | (value as u32);
+                value = value * 10 + digit;
+                present = true;
+            } else {
+                if !present || octets == 4 { return Result::Err(ParseError::InvalidAddress); }
+                if octets == 3 {
+                    if byte != 58 { return Result::Err(ParseError::InvalidAddress); }
+                } else if byte != 46 { return Result::Err(ParseError::InvalidAddress); }
+                let widened: u32 = 0;
+                unchecked { @c++ { ${widened} = ${value}; } }
+                ip = (ip << 8) | widened;
                 octets += 1;
                 value = 0;
-                has_digit = false;
+                present = false;
             }
-            index += 1;
+            at += 1;
         }
-
-        if octets != 4 || !has_digit { return Err(ParseError.InvalidAddress); }
-        Ok(from_parts(ip, value))
+        if octets != 4 || !present { return Result::Err(ParseError::InvalidAddress); }
+        return Result::Ok(from_parts(ip,value));
     }
+
+    pub fn ipv4_bits(self:read) u32
+    #(return: self.bits) { return self.bits; }
+    pub fn port(self:read) u16
+    #(return: self.port_number) { return self.port_number; }
 }
 
-/// Reports invalid IPv4 endpoint syntax or an out-of-range address component.
-pub enum ParseError {
-    /// The IPv4 address or port text is malformed or out of range.
-    InvalidAddress;
+pub enum ParseError { InvalidAddress }
+
+/// Constructs an endpoint from packed bits without interpreting host byte order.
+pub fn from_parts(ip:read u32,port:read u16) SocketAddr {
+    let (a,b,c,d)=octets(ip);
+    let address=Addr::new(a,b,c,d);
+    return SocketAddr::new(address,port);
 }
 
+// Numeric conversions stay in this visible native boundary; no native aggregate
+// is copied into Corbo storage and no host struct layout defines the value ABI.
+fn pack(a:read u8,b:read u8,c:read u8,d:read u8) u32 {
+    let bits:u32=0;
+    unchecked {
+        let output=addrof(bits);
+        @c++(includes={"stdint.h"}) {
+            *static_cast<uint32_t*>(${output})=
+                (static_cast<uint32_t>(${a})<<24) |
+                (static_cast<uint32_t>(${b})<<16) |
+                (static_cast<uint32_t>(${c})<<8) |
+                static_cast<uint32_t>(${d});
+        }
+    }
+    return bits;
+}
 
+fn octets(ip:read u32) (u8,u8,u8,u8) {
+    let a:u8=0;
+    let b:u8=0;
+    let c:u8=0;
+    let d:u8=0;
+    unchecked {
+        let first=addrof(a);
+        let second=addrof(b);
+        let third=addrof(c);
+        let fourth=addrof(d);
+        @c++(includes={"stdint.h"}) {
+            *static_cast<uint8_t*>(${first})=static_cast<uint8_t>(${ip}>>24);
+            *static_cast<uint8_t*>(${second})=static_cast<uint8_t>(${ip}>>16);
+            *static_cast<uint8_t*>(${third})=static_cast<uint8_t>(${ip}>>8);
+            *static_cast<uint8_t*>(${fourth})=static_cast<uint8_t>(${ip});
+        }
+    }
+    return (a,b,c,d);
+}
 
-/// Constructs a socket endpoint from packed IPv4 bits and a port.
-pub fn from_parts(ip: u32, port: u16) SocketAddr {
-    SocketAddr { bits: ip, port_number: port }
+// The existing str ABI stores the immutable byte address and byte count in
+// consecutive 64-bit words. Copy only scalar metadata, never a descriptor or
+// payload. The pointer and its derived addresses stay inside unchecked.
+fn byte_count(text: read str) usize {
+    let count: usize = 0;
+    unchecked {
+        let descriptor = addrof(text);
+        @c++(includes={"stdint.h","string.h"}) {
+            memcpy(&${count},static_cast<const unsigned char*>(${descriptor})+8,8);
+        }
+    }
+    return count;
+}
+
+fn octet_at(text: read str, at: read usize) u16 {
+    let byte: u16 = 0;
+    unchecked {
+        let descriptor = addrof(text);
+        @c++(includes={"stdint.h","string.h","stdlib.h"}) {
+            const auto* words = static_cast<const unsigned char*>(${descriptor});
+            uint64_t address, size;
+            memcpy(&address,words,8);
+            memcpy(&size,words+8,8);
+            if (${at} >= size || !address) { abort(); }
+            ${byte} = reinterpret_cast<const unsigned char*>(address)[${at}];
+        }
+    }
+    return byte;
 }

@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Content equality for borrowed byte slices.
+//! Equality over initialized byte storage. No copy of the sequence backing.
 
-// Implementation of &[u8].content_eq().
-/// Compares all bytes and the length of two slices, with an early return on a difference.
-fn content_eq(left: &[u8], right: &[u8]) bool {
+/// Compares lengths, then bytes in order, returning at the first difference.
+/// Both ordinary read acquisitions are restituted when the call ends.
+pub fn content_eq(left: read [u8], right: read [u8]) bool {
     if left.len() != right.len() { return false; }
-
-    let mut index: usize = 0;
+    let index: usize = 0;
     while index < left.len() {
         if left[index] != right[index] { return false; }
-        index = index + 1;
+        index += 1;
     }
-    true
+    return true;
 }

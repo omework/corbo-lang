@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::collections::HashMap;
+use std::Option;
+#(datastack:region_size=4K)
+fn main() i64 {
+    let table = HashMap<i64,i64>::new();
+    if !table.is_empty() {return 1;}
+    table.insert(1,11);
+    table.insert(65,13);
+    table.insert(1,42);
+    if table.len()!=2 {return 2;}
+    match table.get(65) {Option::Some(13)=>{},_=>{return 3;}}
+    match table.get(129) {Option::None=>{},_=>{return 4;}}
+    match table.get(1) {Option::Some(n)=>{let code=n;return code;},_=>{return 5;}}
+}

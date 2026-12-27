@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::net::tcp::Listener;
+use std::net::ipv4::from_parts;
+use std::net::tls::openssl;
+use std::{Handle,Option};
+#(datastack:region_size=4K)
+struct Data { bytes:[u8]; new(){self.bytes.push(0);} }
+fn main() i64 {
+    let listener=Listener::bind(from_parts(2130706433,12345),Option::Some(1))?.return(1);
+    let socket=listener.accept()?.return(2);
+    let secure=openssl::accept(Handle::new(socket),"root.pem","key.pem")?.return(3);
+    let data=Data::new();
+    if secure.read(data.bytes)?.return(4)!=1 {return 5;}
+    if data.bytes[0]!=7 {return 6;}
+    data.bytes[0]=42;
+    if secure.write(data.bytes)?.return(7)!=1 {return 8;}
+    secure.close()?.return(9);
+    return 42;
+}

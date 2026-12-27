@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Key operations for scalar values. Equal keys must hash identically.
+extend i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize | bool | char {
+    pub fn eq(self: read, other: read Self) bool {
+        return self == other;
+    }
+
+    pub fn hash(self: read) usize {
+        let value = self;
+        let result: usize = 0;
+        unchecked {
+            @c++(includes={"stdint.h"}) {
+                ${result} = static_cast<uint64_t>(${value}) * 11400714819323198485ULL;
+            }
+        }
+        return result;
+    }
+}
+
+extend f32 | f64 {
+    // All NaNs form a single key. The ordinary == operator is unchanged.
+    pub fn eq(self: read, other: read Self) bool {
+        if self != self { return other != other; }
+        return self == other;
+    }
+
+    pub fn hash(self: read) usize {
+        let value = self;
+        let result: usize = 0;
+        unchecked {
+            @c++(includes={"stdint.h","string.h"}) {
+                double number = ${value};
+                uint64_t bits = 0;
+                static_assert(sizeof(bits) == sizeof(number));
+                if (number != number) bits = 0x7ff8000000000000ULL;
+                else if (number != 0) memcpy(&bits, &number, sizeof(bits));
+                bits ^= bits >> 32;
+                bits *= 11400714819323198485ULL;
+                ${result} = bits ^ (bits >> 32);
+            }
+        }
+        return result;
+    }
+}

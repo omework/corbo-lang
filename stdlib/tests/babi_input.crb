@@ -1,0 +1,9 @@
+use std::babi;
+
+async fn increment(n: retain i64) i64 {yield; return n+1;}
+
+fn main() i64 {
+    let n=41;
+    let h=babi::spawn(increment(n));
+    return h.join();
+}

@@ -1,0 +1,15 @@
+use std::babi;
+
+async fn offset() i64 { yield; return 1; }
+
+fn main() i64 {
+    let ready = babi::spawn({ yield; });
+    ready.join();
+    let n = 41;
+    let job = babi::spawn({
+        let delta = offset().await;
+        yield;
+        return n + delta;
+    });
+    return job.join();
+}

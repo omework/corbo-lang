@@ -1,0 +1,9 @@
+use std::Vector;
+#(datastack:region_size=1K)
+fn main() i64 {
+    let v=Vector<i64>::new();
+    v.push(42);
+    let item:=v.index(0);
+    v.drop_last();
+    return item;
+}

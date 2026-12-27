@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Babi schedules send futures. Local execution uses Future.join().
+
+pub fn start() {
+    unchecked { @c++ { corbo_babi_start(execution_runtime()); } }
+}
+
+pub fn shutdown() {
+    unchecked { @c++ { corbo_babi_shutdown(execution_runtime()); } }
+}
+
+// Keep the output check in the ordinary type system, including for generic
+// results. The waiter preserves the application's declared result.
+#(type:R)
+fn check_result(value: read send R) {}
+
+#(type:F)
+#(type:R)
+async fn completion(future: retain send F) R
+#(return: partial future) {
+    let value:R = future.await;
+    check_result(value);
+    return value;
+}
+
+#(type:F)
+fn submit(frame: Address<F>, blocking: read bool) {
+    unchecked {
+        @c++ {
+            if (!corbo_task_spawn_bound(execution_of(${frame}), ${blocking}))
+                fail("Babi launch failed");
+        }
+    }
+}
+
+#(type:F)
+#(type:R)
+pub fn spawn(future: retain send F) completion<F,R>
+#(return: future) {
+    unchecked { submit(addrof(future),false); }
+    return completion<F,R>(future);
+}
+
+#(type:F)
+#(type:R)
+pub fn spawn_blocking(future: retain send F) completion<F,R>
+#(return: future) {
+    unchecked { submit(addrof(future),true); }
+    return completion<F,R>(future);
+}

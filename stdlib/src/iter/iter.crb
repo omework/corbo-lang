@@ -1,155 +1,262 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Statically constrained iteration over an explicitly borrowed source.
+//! Iterator stages keep their predecessor for the lifetime of the chain.
+use std::{Handle,Option};
 
-#(type: V)
-#(type: T<V> with {
-    fn next(&mut self) Option<V>;
-})
-/// Borrows a source mutably without implying uniqueness. The source must outlive the iterator.
-pub struct Iter<T, V> {
-    /// Exclusively borrowed source; it must remain valid for the complete iterator lifetime.
-    source: &mut T;
+#(type:V)
+#(type:T with { fn next(self) Option<V>; })
+pub struct Iter {
+    // The caller supplies the handle so its scope covers the whole chain.
+    source: Handle<T>;
 
-    /// Captures the source reference when the iterator is constructed.
-    fn new(source: &mut T) Iter<T, V> {
-        Iter { source: source }
+    pub new(source: retain Handle<T>)
+    #(return: source) {
+        self.source = source;
     }
 
-    /// Requests one item through the source's statically resolved method.
-    fn next(&mut self) Option<V> {
-        let source = &mut *(*self).source;
-        source.next()
+    pub fn next(self) Option<V> {
+        return self.source.next();
     }
 
-    /// Consumes this chain and appends its remaining items to the destination.
-    #(type: D<V> with { fn push(&mut self, item: V); })
-    fn collect(mut self: Iter<T, V>, destination: &mut D) {
+    #(type:G)
+    pub fn filter(self: retain, action: retain G) Filter<V,Iter<V,T>,G>
+    #(return: (self,action)) {
+        return Filter<V,Iter<V,T>,G>::new(self,action);
+    }
+
+    #(type:U)
+    #(type:G)
+    pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Iter<V,T>,G>
+    #(return: (self,action)) {
+        return ScopedMap<V,U,Iter<V,T>,G>::new(self,action);
+    }
+
+    #(type:U)
+    #(type:G)
+    pub fn map(self: retain, action: retain G) Map<V,U,Iter<V,T>,G>
+    #(return: (self,action)) {
+        return Map<V,U,Iter<V,T>,G>::new(self,action);
+    }
+
+    #(type:G)
+    pub fn reduce(self: retain, action: retain G) Reduce<V,Iter<V,T>,G>
+    #(return: (self,action)) {
+        return Reduce<V,Iter<V,T>,G>::new(self,action);
+    }
+
+    // Consume this chain. The destination permanently accepts each item.
+    #(type:D with { fn push(self, item: retain V); })
+    pub fn collect(self: retain, destination: D) {
         loop {
-            match self.next() {
-                Some(item) => { destination.push(item); },
-                None => { break; },
-            }
+            let item = self.next()?.break;
+            destination.push(item);
         }
     }
 }
 
+#(type:V)
+#(type:T with { fn next(self) Option<V>; })
+pub fn iter(source: retain Handle<T>) Iter<V,T>
+#(return: source) {
+    return Iter<V,T>::new(source);
+}
 
-#(type: V)
-#(type: X)
-#(type: T<V> with { fn next(&mut self) Option<V>; })
-/// Owns its predecessor and mapper. Items retain their ordinary dependencies.
-pub struct Map<T, V, X> {
-    /// Owned preceding pipeline stage; dropping this stage also cleans up that predecessor.
+#(type:V)
+#(type:T with { fn next(self) Option<V>; })
+#(type:F)
+pub struct Filter {
+    // Rejected items end in the loop. Accepted items leave with the result.
     previous: T;
-    /// Stored transformation/predicate/reduction function and its captured state.
-    mapper: fn(V) X;
+    predicate: F;
 
-    /// Advances the predecessor once and transforms the yielded item.
-    fn next(&mut self) Option<X> {
-        match (*self).previous.next() {
-            Some(item) => { Some(((*self).mapper)(item)) },
-            None => { None },
+    pub new(previous: retain T, predicate: retain F)
+    #(return: (previous,predicate)) {
+        self.previous = previous;
+        self.predicate = predicate;
+    }
+
+    pub fn next(self) Option<V> {
+        loop {
+            let item = self.previous.next()?;
+            if self.predicate(item) { return Option::Some(item); }
         }
     }
 
-    /// Consumes this chain and appends its remaining items to the destination.
-    #(type: D<X> with { fn push(&mut self, item: X); })
-    fn collect(mut self: Map<T, V, X>, destination: &mut D) {
+    #(type:G)
+    pub fn filter(self: retain, action: retain G) Filter<V,Filter<V,T,F>,G>
+    #(return: (self,action)) {
+        return Filter<V,Filter<V,T,F>,G>::new(self,action);
+    }
+
+    #(type:U)
+    #(type:G)
+    pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Filter<V,T,F>,G>
+    #(return: (self,action)) {
+        return ScopedMap<V,U,Filter<V,T,F>,G>::new(self,action);
+    }
+
+    #(type:U)
+    #(type:G)
+    pub fn map(self: retain, action: retain G) Map<V,U,Filter<V,T,F>,G>
+    #(return: (self,action)) {
+        return Map<V,U,Filter<V,T,F>,G>::new(self,action);
+    }
+
+    #(type:G)
+    pub fn reduce(self: retain, action: retain G) Reduce<V,Filter<V,T,F>,G>
+    #(return: (self,action)) {
+        return Reduce<V,Filter<V,T,F>,G>::new(self,action);
+    }
+
+    // Consume this chain. The destination permanently accepts each item.
+    #(type:D with { fn push(self, item: retain V); })
+    pub fn collect(self: retain, destination: D) {
         loop {
-            match self.next() {
-                Some(item) => { destination.push(item); },
-                None => { break; },
-            }
+            let item = self.next()?.break;
+            destination.push(item);
         }
     }
 }
 
-
-#(type: V)
-#(type: T<V> with { fn next(&mut self) Option<V>; })
-/// Owns its predecessor and predicate; rejected items are destroyed normally.
-pub struct Filter<T, V> {
-    /// Owned preceding pipeline stage; dropping this stage also cleans up that predecessor.
+#(type:V)
+#(type:X)
+#(type:T with { fn next(self) Option<V>; })
+#(type:F)
+pub struct Map {
+    // Store the concrete callable, including its capture state.
     previous: T;
-    /// Stored transformation/predicate/reduction function and its captured state.
-    mapper: fn(&V) bool;
+    mapper: F;
 
-    /// Returns the next accepted item. The predicate borrows it for this call.
-    fn next(&mut self) Option<V> {
-        while true {
-            match (*self).previous.next() {
-                Some(item) => {
-                    let accepted = ((*self).mapper)(&item);
-                    if accepted { return Some(item); }
-                },
-                None => { return None; },
-            }
-        }
-        None
+    pub new(previous: retain T, mapper: retain F)
+    #(return: (previous,mapper)) {
+        self.previous = previous;
+        self.mapper = mapper;
     }
 
-    /// Consumes this chain and appends its remaining items to the destination.
-    #(type: D<V> with { fn push(&mut self, item: V); })
-    fn collect(mut self: Filter<T, V>, destination: &mut D) {
+    pub fn next(self) Option<X> {
+        let item: V = self.previous.next()?;
+        let mapped: X = self.mapper(item);
+        return Option::Some(mapped);
+    }
+
+    #(type:G)
+    pub fn filter(self: retain, action: retain G) Filter<X,Map<V,X,T,F>,G>
+    #(return: (self,action)) {
+        return Filter<X,Map<V,X,T,F>,G>::new(self,action);
+    }
+
+    #(type:U)
+    #(type:G)
+    pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<X,U,Map<V,X,T,F>,G>
+    #(return: (self,action)) {
+        return ScopedMap<X,U,Map<V,X,T,F>,G>::new(self,action);
+    }
+
+    #(type:U)
+    #(type:G)
+    pub fn map(self: retain, action: retain G) Map<X,U,Map<V,X,T,F>,G>
+    #(return: (self,action)) {
+        return Map<X,U,Map<V,X,T,F>,G>::new(self,action);
+    }
+
+    #(type:G)
+    pub fn reduce(self: retain, action: retain G) Reduce<X,Map<V,X,T,F>,G>
+    #(return: (self,action)) {
+        return Reduce<X,Map<V,X,T,F>,G>::new(self,action);
+    }
+
+    // Consume this chain. The destination permanently accepts each item.
+    #(type:D with { fn push(self, item: retain X); })
+    pub fn collect(self: retain, destination: D) {
         loop {
-            match self.next() {
-                Some(item) => { destination.push(item); },
-                None => { break; },
-            }
+            let item = self.next()?.break;
+            destination.push(item);
         }
     }
 }
 
-
-#(type: V)
-#(type: T<V> with { fn next(&mut self) Option<V>; })
-/// Reduces a source once, using its first item as the initial accumulator.
-pub struct Reduce<T, V> {
-    /// Owned preceding pipeline stage; dropping this stage also cleans up that predecessor.
+#(type:V)
+#(type:T with { fn next(self) Option<V>; })
+#(type:F)
+pub struct Reduce {
     previous: T;
-    /// Stored transformation/predicate/reduction function and its captured state.
-    mapper: fn(V, V) V;
-    /// Records that this reduction has already consumed its source and must yield no more items.
+    combine: F;
     finished: bool;
 
-    /// Consumes the remaining source and yields at most one accumulated item.
-    fn next(&mut self) Option<V> {
-        if (*self).finished { return None; }
-        let finished = &mut (*self).finished;
-        *finished = true;
-        match (*self).previous.next() {
-            Some(first) => { Some(self.remaining(first)) },
-            None => { None },
-        }
+    pub new(previous: retain T, combine: retain F)
+    #(return: (previous,combine)) {
+        self.previous = previous;
+        self.combine = combine;
+        self.finished = false;
     }
 
-    /// Folds the remainder into an existing accumulator without fabricating a default.
-    fn remaining(&mut self, mut accumulator: V) V {
-        while true {
-            match (*self).previous.next() {
-                Some(item) => { accumulator = ((*self).mapper)(accumulator, item); },
-                None => { return accumulator; },
-            }
-        }
-        accumulator
-    }
-
-    /// Consumes this chain and appends its remaining items to the destination.
-    #(type: D<V> with { fn push(&mut self, item: V); })
-    fn collect(mut self: Reduce<T, V>, destination: &mut D) {
+    // Seed with the first item. The empty case requires no default V.
+    pub fn next(self) Option<V> {
+        if self.finished { return Option::None; }
+        self.finished = true;
+        let accumulator = self.previous.next()?;
         loop {
-            match self.next() {
-                Some(item) => { destination.push(item); },
-                None => { break; },
-            }
+            let item = self.previous.next()?.break;
+            accumulator = self.combine(accumulator,item);
+        }
+        return Option::Some(accumulator);
+    }
+
+    #(type:G)
+    pub fn filter(self: retain, action: retain G) Filter<V,Reduce<V,T,F>,G>
+    #(return: (self,action)) {
+        return Filter<V,Reduce<V,T,F>,G>::new(self,action);
+    }
+
+    #(type:U)
+    #(type:G)
+    pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Reduce<V,T,F>,G>
+    #(return: (self,action)) {
+        return ScopedMap<V,U,Reduce<V,T,F>,G>::new(self,action);
+    }
+
+    #(type:U)
+    #(type:G)
+    pub fn map(self: retain, action: retain G) Map<V,U,Reduce<V,T,F>,G>
+    #(return: (self,action)) {
+        return Map<V,U,Reduce<V,T,F>,G>::new(self,action);
+    }
+
+    #(type:G)
+    pub fn reduce(self: retain, action: retain G) Reduce<V,Reduce<V,T,F>,G>
+    #(return: (self,action)) {
+        return Reduce<V,Reduce<V,T,F>,G>::new(self,action);
+    }
+
+    // Consume this chain. The destination permanently accepts each item.
+    #(type:D with { fn push(self, item: retain V); })
+    pub fn collect(self: retain, destination: D) {
+        loop {
+            let item = self.next()?.break;
+            destination.push(item);
         }
     }
 }
 
+/// The caller owns a capturing closure. Placing its scoped handle in the
+/// adapter keeps the callback alive and its inputs masked through iteration.
+#(type:V)
+#(type:U)
+#(type:T with {fn next(self) Option<V>;})
+#(type:F)
+pub struct ScopedMap {
+    source:T;
+    action:Handle<F>;
 
-#(type: V)
-#(type: T<V> with { fn next(&mut self) Option<V>; })
-/// Builds an iterator with explicit mutable permission and a dependency on its source.
-pub fn iter(source: &mut T) Iter<T, V> {
-    Iter::new(source)
+    pub new(source:retain T, action:retain Handle<F>)
+    #(return: (source,action)) {
+        self.source=source;
+        self.action=action;
+    }
+
+    pub fn next(self) Option<U> {
+        let item: V = self.source.next()?;
+        let apply: F := self.action.deref();
+        let value: U = apply(item);
+        return Option::Some(value);
+    }
 }

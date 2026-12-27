@@ -1,186 +1,184 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Handshake message transport across TCP and TLS record boundaries.
+//! Bounded assembly of TLS handshake messages. A cleartext hello must end
+//! at the record boundary. Encrypted records can contain several messages.
+use std::net::tls::record;
 
-/// Reports TLS handshake framing, negotiation, authentication or I/O failures.
-pub enum HandshakeError {
-    /// The caller-provided output buffer cannot hold the result.
-    BufferTooSmall;
-    /// The underlying TCP transport operation failed.
-    Transport;
-    /// The handshake message or negotiation violates the supported TLS profile.
-    Protocol;
-    /// The peer's handshake authentication failed.
-    Authentication;
-    /// An underlying cryptographic operation failed.
-    Crypto;
+fn has_workspace(wire: read usize, fragment: read usize, message: read usize) bool {
+    if wire < 16406 || fragment < 16385 { return false; }
+    return message >= 256;
 }
 
-#(if: target.os == "linux" && target.arch == "x86_64" && target.pointer_width == "64" || target.os == "macos" && target.arch == "aarch64" || target.os == "macos" && target.arch == "x86_64" || target.os == "windows" && target.arch == "aarch64" || target.os == "windows" && target.arch == "x86_64")
-    use std::net::tcp::Connection;
-    use std::net::tls::record::{RecordCipher, encode_plaintext, decode_plaintext, read_record,
-        write_record, HANDSHAKE, CHANGE_CIPHER_SPEC};
-    use std::net::tls::keys::Transcript;
+fn append_message(transcript: keys::Transcript, message: read [u8]) Result<(),HandshakeError> {
+    match transcript.append(message) {
+        Result::Ok(_) => { return Result::Ok(()); },
+        _ => { return Result::Err(HandshakeError::Crypto); }
+    }
+}
 
-    /// Tracks how much of the current handshake record remains to be consumed.
-    struct Flight {
-        /// Offset of the next unread handshake fragment byte.
-        offset: u64;
-        /// Exclusive end of buffered handshake bytes.
-        end: u64;
-        /// Whether a compatibility ChangeCipherSpec record was observed.
-        ccs: bool;
+// One cursor per direction. The caller keeps the same fragment until
+// empty() reports that the next authenticated record may overwrite it.
+struct Flight {
+    at: usize;
+    end: usize;
+    ccs: bool;
+
+    new() {
+        self.at = 0;
+        self.end = 0;
+        self.ccs = false;
     }
 
-    /// Creates an empty handshake record cursor.
-    fn new_flight() Flight { Flight { offset: 0, end: 0, ccs: false } }
+    fn empty(self: read) bool { return self.at == self.end; }
 
-    /// Checks whether the buffered handshake record has been consumed.
-    fn flight_empty(flight: &Flight) bool { (*flight).offset == (*flight).end }
+    fn compatibility(self, wire: read [u8]) bool {
+        if self.ccs || wire.len() != 6 { return false; }
+        if wire[0] != 20 || wire[5] != 1 { return false; }
+        self.ccs = true;
+        return true;
+    }
+}
 
-    /// Checks the minimum working buffer sizes used by the handshake.
-    fn has_workspace(wire: usize, fragment: usize, message: usize) bool {
-        wire >= 16406 && fragment >= 16385 && message >= 256
+struct MessageCursor {
+    written: usize;
+    needed: usize;
+
+    new() {
+        self.written = 0;
+        self.needed = 4;
     }
 
-    /// Adds one complete handshake message to the transcript.
-    fn append_message(transcript: &mut Transcript, message: &[u8]) Result<(), HandshakeError> {
-        let size = message.len();
-        match transcript.append(&message[0..size]) {
-            Ok(()) => { Ok(()) },
-            Err(error) => { drop(error); Err(HandshakeError.Crypto) },
-        }
-    }
-
-    /// Frames and writes a cleartext hello message to the TCP connection.
-    fn send_hello(socket: &mut Connection, initial: bool, message: &[u8], wire: &mut [u8]) Result<(), HandshakeError> {
-        let capacity = wire.len();
-        let length = message.len();
-        let total = match encode_plaintext(HANDSHAKE, initial, &message[0..length], &mut wire[0..capacity]) {
-            Ok(value) => { value },
-            Err(error) => { drop(error); return Err(HandshakeError.Protocol); },
-        };
-        match write_record(&mut *socket, &wire[0..total]) {
-            Ok(()) => {},
-            Err(error) => { drop(error); return Err(HandshakeError.Transport); },
-        };
-        Ok(())
-    }
-
-    /// Reads a cleartext hello message into the caller's handshake buffer.
-    fn receive_hello(socket: &mut Connection, expected: u8, wire: &mut [u8],
-                     message: &mut [u8]) Result<usize, HandshakeError> {
-        let capacity = wire.len();
-        let space = message.len();
-        let mut written: usize = 0;
-        let mut needed: usize = 4;
-        while written < needed {
-            let total = match read_record(&mut *socket, &mut wire[0..capacity]) {
-                Ok(value) => { value },
-                Err(error) => { drop(error); return Err(HandshakeError.Transport); },
-            };
-            let record = match decode_plaintext(&wire[0..total]) {
-                Ok(value) => { value },
-                Err(error) => { drop(error); return Err(HandshakeError.Protocol); },
-            };
-            if record.kind() != HANDSHAKE { return Err(HandshakeError.Protocol); }
-            let size = record.len() as usize;
-            let mut i: usize = 0;
-            while i < size {
-                if written == needed || written == space { return Err(HandshakeError.Protocol); }
-                message[written] = wire[5 + i];
-                written = written + 1;
-                i = i + 1;
-                if written == 4 {
-                    if message[0] != expected { return Err(HandshakeError.Protocol); }
-                    needed = 4 + get24(&message[0..4], 1);
-                    if needed > space { return Err(HandshakeError.BufferTooSmall); }
-                }
+    fn take(self, flight: Flight, bytes: read [u8], expected: read u8,
+            message: [u8]) Result<(),HandshakeError> {
+        if message.len() < self.needed { return Result::Err(HandshakeError::BufferTooSmall); }
+        if flight.end > bytes.len() { return Result::Err(HandshakeError::Protocol); }
+        while flight.at < flight.end {
+            if self.written == self.needed { break; }
+            message[self.written] = bytes[flight.at];
+            self.written += 1;
+            flight.at += 1;
+            if self.written == 4 {
+                if message[0] != expected { return Result::Err(HandshakeError::Protocol); }
+                self.needed = 4+get24(message,1);
+                if self.needed > message.len() { return Result::Err(HandshakeError::BufferTooSmall); }
             }
         }
-        Ok(written)
+        return Result::Ok(());
     }
+}
 
-    /// Fragments and sends a protected handshake message across record boundaries.
-    fn send_handshake_message(socket: &mut Connection, writer: &mut RecordCipher, message: &[u8],
-                              fragment: &mut [u8], wire: &mut [u8]) Result<(), HandshakeError> {
-        let end = message.len();
-        let space = fragment.len();
-        let capacity = wire.len();
-        let mut written: usize = 0;
-        while written < end {
-            let next: usize = if end - written > 16384 { written + 16384 } else { copy(end) };
-            match writer.send_record(&mut *socket, HANDSHAKE, &message[written..next], 0,
-                                      &mut fragment[0..space], &mut wire[0..capacity]) {
-                Ok(()) => {},
-                Err(error) => { drop(error); return Err(HandshakeError.Transport); },
-            };
-            written = next;
-        }
-        Ok(())
-    }
+#(type:E)
+#(type:T with {fn write(self, buffer: read [u8]) Result<usize,E>;})
+fn send_hello(stream: T, initial: read bool, message: read [u8], wire: [u8]) Result<(),HandshakeError> {
+    let n = record::encode_plaintext(22,initial,message,wire)?.return(Result::Err(HandshakeError::Protocol));
+    record::write_record<E,T>(stream,wire[0..n])?.return(Result::Err(HandshakeError::Transport));
+    return Result::Ok(());
+}
 
-    /// Reads and authenticates the next handshake fragment.
-    fn pull_handshake_record(socket: &mut Connection, reader: &mut RecordCipher, flight: &mut Flight,
-                             wire: &mut [u8], fragment: &mut [u8]) Result<(), HandshakeError> {
-        let capacity = wire.len();
-        let space = fragment.len();
-        while true {
-            let total = match read_record(&mut *socket, &mut wire[0..capacity]) {
-                Ok(value) => { value },
-                Err(error) => { drop(error); return Err(HandshakeError.Transport); },
-            };
-            if wire[0] == CHANGE_CIPHER_SPEC {
-                if (*flight).ccs || total != 6 || wire[5] != 1 { return Err(HandshakeError.Protocol); }
-                let seen = &mut (*flight).ccs;
-                *seen = true;
-                continue;
-            }
-            let record = match reader.open(&wire[0..total], &mut fragment[0..space]) {
-                Ok(value) => { value },
-                Err(error) => { drop(error); return Err(HandshakeError.Authentication); },
-            };
-            if record.kind() != HANDSHAKE { return Err(HandshakeError.Protocol); }
-            let start = &mut (*flight).offset;
-            *start = 0;
-            let end = &mut (*flight).end;
-            *end = record.len();
-            return Ok(());
-        }
-        Err(HandshakeError.Protocol)
-    }
+#(type:E)
+#(type:T with {fn read(self, buffer: [u8]) Result<usize,E>;})
+fn take_hello_record(stream: T, expected: read u8, wire: [u8], message: [u8],
+                     cursor: MessageCursor) Result<(),HandshakeError> {
+    let n = record::read_record<E,T>(stream,wire)?.return(Result::Err(HandshakeError::Transport));
+    let meta = record::decode_plaintext(wire[0..n])?.return(Result::Err(HandshakeError::Protocol));
+    if meta.kind() != 22 { return Result::Err(HandshakeError::Protocol); }
+    let flight = Flight::new();
+    flight.at = 5;
+    flight.end = n;
+    cursor.take(flight,wire,expected,message)?;
+    if !flight.empty() { return Result::Err(HandshakeError::Protocol); }
+    return Result::Ok(());
+}
 
-    /// Collects a complete handshake message across one or more protected records.
-    fn receive_handshake_message(socket: &mut Connection, reader: &mut RecordCipher, flight: &mut Flight,
-                                 expected: u8, wire: &mut [u8], fragment: &mut [u8],
-                                 message: &mut [u8]) Result<usize, HandshakeError> {
-        let capacity = wire.len();
-        let space = fragment.len();
-        let maximum = message.len();
-        let mut written: usize = 0;
-        let mut needed: usize = 4;
-        while written < needed {
-            if flight_empty(&*flight) {
-                match pull_handshake_record(&mut *socket, &mut *reader, &mut *flight,
-                                             &mut wire[0..capacity], &mut fragment[0..space]) {
-                    Ok(()) => {},
-                    Err(error) => { return Err(error); },
-                };
-            }
-            let mut cursor = (*flight).offset as usize;
-            let end = (*flight).end as usize;
-            while cursor < end && written < needed {
-                message[written] = fragment[cursor];
-                written = written + 1;
-                cursor = cursor + 1;
-                if written == 4 {
-                    if message[0] != expected { return Err(HandshakeError.Protocol); }
-                    needed = 4 + get24(&message[0..4], 1);
-                    if needed > maximum { return Err(HandshakeError.BufferTooSmall); }
-                }
-            }
-            let at = &mut (*flight).offset;
-            *at = cursor as u64;
+#(type:E)
+#(type:T with {fn read(self, buffer: [u8]) Result<usize,E>;})
+fn receive_hello(stream: T, expected: read u8, wire: [u8], message: [u8]) Result<usize,HandshakeError> {
+    let cursor = MessageCursor::new();
+    while cursor.written < cursor.needed {
+        match take_hello_record<E,T>(stream,expected,wire,message,cursor) {
+            Result::Ok(_) => {},
+            Result::Err(BufferTooSmall) => { return Result::Err(HandshakeError::BufferTooSmall); },
+            Result::Err(Transport) => { return Result::Err(HandshakeError::Transport); },
+            _ => { return Result::Err(HandshakeError::Protocol); }
         }
-        Ok(written)
     }
-#(endif)
+    let size = cursor.written;
+    return Result::Ok(size);
+}
+
+// A nonempty fragment advances by at least one byte on success.
+// Keep the acquired message interval local to this one record.
+#(type:E)
+#(type:T with {fn write(self, buffer: read [u8]) Result<usize,E>;})
+fn send_fragment(stream: T, writer: record::RecordCipher, message: read [u8],
+                 at: read usize, fragment: [u8], wire: [u8]) usize {
+    let end = message.len();
+    let next = end;
+    if end-at > 16384 { next = at+16384; }
+    let kind: u8 = 22;
+    let padding: usize = 0;
+    match record::send_record<E,T>(writer,stream,kind,message[at..next],padding,fragment,wire) {
+        Result::Ok(_) => { return next-at; },
+        _ => { return 0; }
+    }
+}
+
+#(type:E)
+#(type:T with {fn write(self, buffer: read [u8]) Result<usize,E>;})
+fn send_handshake_message(stream: T, writer: record::RecordCipher, message: read [u8],
+                          fragment: [u8], wire: [u8]) Result<(),HandshakeError> {
+    let end = message.len();
+    let at: usize = 0;
+    while at < end {
+        let n = send_fragment<E,T>(stream,writer,message,at,fragment,wire);
+        if n == 0 { return Result::Err(HandshakeError::Transport); }
+        at += n;
+    }
+    return Result::Ok(());
+}
+
+#(type:E)
+#(type:T with {fn read(self, buffer: [u8]) Result<usize,E>;})
+fn pull_handshake_record(stream: T, reader: record::RecordCipher, flight: Flight,
+                         wire: [u8], fragment: [u8]) Result<(),HandshakeError> {
+    // At most one compatibility record is legal. The next frame must
+    // be a protected record, even when both headers are already available.
+    let n = record::read_record<E,T>(stream,wire)?.return(Result::Err(HandshakeError::Transport));
+    if wire[0] == 20 {
+        if !flight.compatibility(wire[0..n]) { return Result::Err(HandshakeError::Protocol); }
+        n = record::read_record<E,T>(stream,wire)?.return(Result::Err(HandshakeError::Transport));
+        if wire[0] == 20 { return Result::Err(HandshakeError::Protocol); }
+    }
+    let meta = reader.open(wire[0..n],fragment)?.return(Result::Err(HandshakeError::Authentication));
+    if meta.kind() != 22 { return Result::Err(HandshakeError::Protocol); }
+    let size = meta.len();
+    let count: usize = 0;
+    unchecked { @c++ { ${count} = ${size}; } }
+    flight.at = 0;
+    flight.end = count;
+    return Result::Ok(());
+}
+
+#(type:E)
+#(type:T with {fn read(self, buffer: [u8]) Result<usize,E>;})
+fn receive_handshake_message(stream: T, reader: record::RecordCipher, flight: Flight,
+                             expected: read u8, wire: [u8], fragment: [u8],
+                             message: [u8]) Result<usize,HandshakeError> {
+    let cursor = MessageCursor::new();
+    while cursor.written < cursor.needed {
+        if flight.empty() {
+            match pull_handshake_record<E,T>(stream,reader,flight,wire,fragment) {
+                Result::Ok(_) => {},
+                Result::Err(Authentication) => { return Result::Err(HandshakeError::Authentication); },
+                Result::Err(Transport) => { return Result::Err(HandshakeError::Transport); },
+                _ => { return Result::Err(HandshakeError::Protocol); }
+            }
+        }
+        match cursor.take(flight,fragment,expected,message) {
+            Result::Ok(_) => {},
+            Result::Err(BufferTooSmall) => { return Result::Err(HandshakeError::BufferTooSmall); },
+            _ => { return Result::Err(HandshakeError::Protocol); }
+        }
+    }
+    let size = cursor.written;
+    return Result::Ok(size);
+}

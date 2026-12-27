@@ -1,3 +1,9 @@
+> **Édition antérieure.** Ce document conserve la spécification historique. Pour utiliser la bibliothèque actuelle avec corboc-rs, voir [le guide](README-fr.md) et [le modèle actuel](CURRENT_MODEL.md).
+
+<!-- earlier-edition -->
+
+---
+
 [English](LANGUAGE_RULES.md)
 
 

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Bounded access to immutable UTF-8 literal storage.
+pub fn byte_len(text: read str) usize {
+    let count: usize = 0;
+    unchecked {
+        let descriptor = addrof(text);
+        @c++(includes={"string.h"}) {
+            memcpy(&${count},static_cast<const unsigned char*>(${descriptor})+8,8);
+        }
+    }
+    return count;
+}
+
+pub fn byte_at(text: read str, index: read usize) u8 {
+    let byte: u8 = 0;
+    unchecked {
+        let descriptor = addrof(text);
+        @c++(includes={"stdint.h","string.h","stdlib.h"}) {
+            uint64_t words[2];
+            memcpy(words,${descriptor},sizeof(words));
+            if (!words[0] || ${index} >= words[1]) abort();
+            ${byte} = reinterpret_cast<const uint8_t*>(words[0])[${index}];
+        }
+    }
+    return byte;
+}

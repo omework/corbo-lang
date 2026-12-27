@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Insertion retains the supplied key. A duplicate replaces only the value.
+//! Lookup reads the key. Equal keys must produce the same hash.
+//! Separate chaining. Zero ends a chain. A link is a one-based item index.
+use std::Option;
+
+struct Buckets: storage<usize>(values) {
+    values: [usize];
+    new() {}
+    fn initialize(self) {
+        let limit = self.values.capacity();
+        if limit > 64 {limit = 64;}
+        while self.values.len() < limit { self.new(0); }
+    }
+    system fn offset(self) usize { return self.values.len()*usize::SIZE; }
+    fn head(self: read, i: read usize) usize { let h = self.values[i]; return h; }
+    fn set(self, i: read usize, n: read usize) { self.values[i] = n; }
+}
+
+#(type:K)
+#(type:V is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize | bool | f32 | f64)
+struct Entry {
+    key: K;
+    item: V;
+    previous: usize;
+
+    new(key: retain K, item: retain V, previous: read usize)
+    #(return: key) {
+        self.key = key;
+        self.item = item;
+        self.previous = previous;
+    }
+}
+
+#(type:K with {
+    fn eq(self: read, other: read Self) bool;
+    fn hash(self: read) usize;
+})
+#(type:V is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize | bool | f32 | f64)
+pub struct HashMap: storage<Entry<K,V>>(entries) {
+    heads: Buckets;
+    entries: [Entry<K,V>];
+
+    pub new() {
+        self.heads = Buckets::new();
+        self.heads.initialize();
+    }
+
+    system fn offset(self) usize { return self.entries.len() * Entry<K,V>::SIZE; }
+
+    fn bucket(self: read, key: read K) usize {
+        return key.hash() % self.heads.values.len();
+    }
+
+    pub fn len(self: read) usize { return self.entries.len(); }
+    pub fn is_empty(self: read) bool { return self.entries.len()==0; }
+
+    pub fn insert(self, key: retain K, value: retain V) {
+        let bucket = self.bucket(key);
+        let head = self.heads.head(bucket);
+        let link = head;
+        while link != 0 {
+            let at = link - 1;
+            let entry := self.entries[at];
+            if entry.key.eq(key) {
+                entry.item = value;
+                return;
+            }
+            link = entry.previous;
+        }
+        self.new(key,value,head);
+        let count = self.entries.len(); self.heads.set(bucket,count);
+    }
+
+    pub fn get(self: read, key: read K) Option<V> {
+        let bucket = self.bucket(key);
+        let link = self.heads.head(bucket);
+        while link != 0 {
+            let at = link - 1;
+            let entry := self.entries[at];
+            if entry.key.eq(key) {
+                let found = entry.item; return Option::Some(found);
+            }
+            link = entry.previous;
+        }
+        return Option::None;
+    }
+}

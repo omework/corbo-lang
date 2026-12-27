@@ -1,191 +1,142 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! AES-128-GCM and AES-256-GCM with detached tags and caller-provided output.
+//! AES-GCM with a detached 16-byte tag and 12-byte nonce.
+//! Use a distinct nonce for each encryption under a given key.
+use std::Result;
 
-/// Reports a length mismatch, an input limit violation, or a failed authentication tag.
-pub enum Error {
-    /// Input/output lengths violate the operation's fixed-size contract.
-    LengthMismatch;
-    /// Input length exceeds the algorithm's supported counter or encoding limit.
-    InputTooLong;
-    /// Authentication failed; the operation must not expose unauthenticated plaintext.
-    AuthenticationFailed;
+pub enum Error { LengthMismatch, InputTooLong, AuthenticationFailed }
+
+pub struct Tag {
+    pub data: [u8];
+
+    new(mask: read Block, auth: read Ghash) {
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        let i: usize = 0;
+        while i < 16 {
+            let word = auth.high;
+            if i >= 8 { word = auth.low; }
+            let part = word >> ((7-i%8)*8);
+            let octet: u8 = 0;
+            unchecked { @c++(includes={"stdint.h"}) { ${octet} = static_cast<uint8_t>(${part}); } }
+            self.data[i] = mask.data[i] ^ octet;
+            i += 1;
+        }
+    }
+
+    fn matches(self: read, supplied: read [u8]) bool {
+        let diff: u8 = 0;
+        let i: usize = 0;
+        while i < 16 {
+            diff = diff | (self.data[i] ^ supplied[i]);
+            i += 1;
+        }
+        return diff == 0;
+    }
 }
 
-/// Holds the expanded key and backend choice for AES-128-GCM.
+fn counter_block(schedule: read Schedule, nonce: read [u8], counter: read u32, block: Block) {
+    let i: usize = 0;
+    while i < 12 { block.data[i] = nonce[i]; i += 1; }
+    block.store(12,counter);
+    block.apply(schedule,false);
+}
+
+fn crypt(schedule: read Schedule, nonce: read [u8], input: read [u8], output: [u8]) {
+    let block = Block::new();
+    let at: usize = 0;
+    let size = input.len();
+    let counter: u32 = 1;
+    while at < size {
+        counter += 1;
+        counter_block(schedule,nonce,counter,block);
+        let i: usize = 0;
+        while i < 16 && at < size {
+            output[at] = input[at] ^ block.data[i];
+            i += 1;
+            at += 1;
+        }
+    }
+}
+
+fn compute_tag(schedule: read Schedule, nonce: read [u8], aad: read [u8], ciphertext: read [u8]) Tag {
+    let block = Block::new();
+    block.apply(schedule,false);
+    let auth = Ghash::new(block.data);
+    auth.update(aad);
+    auth.update(ciphertext);
+    auth.lengths(aad.len(),ciphertext.len());
+    counter_block(schedule,nonce,1,block);
+    return Tag::new(block,auth);
+}
+
+fn seal_message(schedule: read Schedule, nonce: read [u8], aad: read [u8],
+                plaintext: read [u8], ciphertext: [u8]) Result<Tag,Error> {
+    let n = plaintext.len();
+    if schedule.rounds == 0 || nonce.len() != 12 || n != ciphertext.len() {
+        return Result::Err(Error::LengthMismatch);
+    }
+    if n > 68719476704 || aad.len() > 2305843009213693951 {
+        return Result::Err(Error::InputTooLong);
+    }
+    crypt(schedule,nonce,plaintext,ciphertext);
+    return Result::Ok(compute_tag(schedule,nonce,aad,ciphertext));
+}
+
+fn open_message(schedule: read Schedule, nonce: read [u8], aad: read [u8],
+                ciphertext: read [u8], tag: read [u8], plaintext: [u8]) Result<(),Error> {
+    let n = ciphertext.len();
+    if schedule.rounds == 0 || nonce.len() != 12 || tag.len() != 16 || n != plaintext.len() {
+        return Result::Err(Error::LengthMismatch);
+    }
+    if n > 68719476704 || aad.len() > 2305843009213693951 {
+        return Result::Err(Error::InputTooLong);
+    }
+    let expected = compute_tag(schedule,nonce,aad,ciphertext);
+    if !expected.matches(tag) { return Result::Err(Error::AuthenticationFailed); }
+    crypt(schedule,nonce,ciphertext,plaintext);
+    return Result::Ok(());
+}
+
 pub struct AES128GCM {
-    /// Expanded AES round-key storage; unused tail bytes accommodate the larger key schedule.
-    schedule: [u8; 240];
-    /// Whether this instance uses the available hardware compression/encryption path.
-    accelerated: bool;
+    schedule: Schedule;
 
-    /// Builds a GCM context from a 16-byte AES key.
-    fn new(key: &[u8; 16]) AES128GCM {
-        let mut cipher = AES128GCM { schedule: [0; 240], accelerated: hardware_available() };
-        let mut i: u64 = 0;
-        while i < 16 {
-            let byte = &mut cipher.schedule[i];
-            *byte = (*key)[i];
-            i = i + 1;
-        }
-        expand_key(16, &mut cipher.schedule);
-        cipher
+    /// A key of the wrong length leaves the schedule invalid. Operations
+    /// return LengthMismatch before reading or writing message contents.
+    pub new(key: read [u8]) {
+        self.schedule = Schedule::new();
+        if key.len() == 16 { self.schedule.expand(key); }
     }
 
-    /// Encrypts into a ciphertext buffer the same size as the plaintext and returns the detached tag.
-    /// Use a unique 12-byte nonce for every message under the same key.
-    fn seal(&self, nonce: &[u8; 12], aad: &[u8], plaintext: &[u8],
-        ciphertext: &mut [u8]) Result<[u8; 16], Error> {
-        let accelerated = (*self).accelerated;
-        seal_message(&(*self).schedule, 10, accelerated, &*nonce,
-            &aad[0..aad.len()], &plaintext[0..plaintext.len()], &mut ciphertext[0..ciphertext.len()])
+    pub fn seal(self: read, nonce: read [u8], aad: read [u8],
+                plaintext: read [u8], ciphertext: [u8]) Result<Tag,Error> {
+        return seal_message(self.schedule,nonce,aad,plaintext,ciphertext);
     }
 
-    /// Authenticates the ciphertext and associated data before writing plaintext. Authentication failure leaves the output unchanged.
-    fn open(&self, nonce: &[u8; 12], aad: &[u8], ciphertext: &[u8], tag: &[u8; 16],
-        plaintext: &mut [u8]) Result<(), Error> {
-        let accelerated = (*self).accelerated;
-        open_message(&(*self).schedule, 10, accelerated, &*nonce,
-            &aad[0..aad.len()], &ciphertext[0..ciphertext.len()], &*tag, &mut plaintext[0..plaintext.len()])
+    pub fn open(self: read, nonce: read [u8], aad: read [u8],
+                ciphertext: read [u8], tag: read [u8], plaintext: [u8]) Result<(),Error> {
+        return open_message(self.schedule,nonce,aad,ciphertext,tag,plaintext);
     }
 }
 
-/// Holds the expanded key and backend choice for AES-256-GCM.
 pub struct AES256GCM {
-    /// Expanded AES round-key storage; unused tail bytes accommodate the larger key schedule.
-    schedule: [u8; 240];
-    /// Whether this instance uses the available hardware compression/encryption path.
-    accelerated: bool;
+    schedule: Schedule;
 
-    /// Builds a GCM context from a 32-byte AES key.
-    fn new(key: &[u8; 32]) AES256GCM {
-        let mut cipher = AES256GCM { schedule: [0; 240], accelerated: hardware_available() };
-        let mut i: u64 = 0;
-        while i < 32 {
-            let byte = &mut cipher.schedule[i];
-            *byte = (*key)[i];
-            i = i + 1;
-        }
-        expand_key(32, &mut cipher.schedule);
-        cipher
+    /// A key of the wrong length leaves the schedule invalid. Operations
+    /// return LengthMismatch before reading or writing message contents.
+    pub new(key: read [u8]) {
+        self.schedule = Schedule::new();
+        if key.len() == 32 { self.schedule.expand(key); }
     }
 
-    /// Encrypts into a ciphertext buffer the same size as the plaintext and returns the detached tag.
-    /// Use a unique 12-byte nonce for every message under the same key.
-    fn seal(&self, nonce: &[u8; 12], aad: &[u8], plaintext: &[u8],
-        ciphertext: &mut [u8]) Result<[u8; 16], Error> {
-        let accelerated = (*self).accelerated;
-        seal_message(&(*self).schedule, 14, accelerated, &*nonce,
-            &aad[0..aad.len()], &plaintext[0..plaintext.len()], &mut ciphertext[0..ciphertext.len()])
+    pub fn seal(self: read, nonce: read [u8], aad: read [u8],
+                plaintext: read [u8], ciphertext: [u8]) Result<Tag,Error> {
+        return seal_message(self.schedule,nonce,aad,plaintext,ciphertext);
     }
 
-    /// Authenticates the ciphertext and associated data before writing plaintext. Authentication failure leaves the output unchanged.
-    fn open(&self, nonce: &[u8; 12], aad: &[u8], ciphertext: &[u8], tag: &[u8; 16],
-        plaintext: &mut [u8]) Result<(), Error> {
-        let accelerated = (*self).accelerated;
-        open_message(&(*self).schedule, 14, accelerated, &*nonce,
-            &aad[0..aad.len()], &ciphertext[0..ciphertext.len()], &*tag, &mut plaintext[0..plaintext.len()])
+    pub fn open(self: read, nonce: read [u8], aad: read [u8],
+                ciphertext: read [u8], tag: read [u8], plaintext: [u8]) Result<(),Error> {
+        return open_message(self.schedule,nonce,aad,ciphertext,tag,plaintext);
     }
-}
-
-/// Checks the GCM counter limit and the encodable length of the associated data.
-fn within_limit(length: usize, aad: usize) bool {
-    (length as u64) <= 0xfffffffe0 && (aad as u64) <= 0x1fffffffffffffff
-}
-
-/// Applies GCM counter mode to the input and writes the same number of output bytes.
-fn crypt(schedule: &[u8; 240], rounds: u64, accelerated: bool, nonce: &[u8; 12],
-    input: &[u8], output: &mut [u8]) {
-    let length = input.len() as u64;
-    let mut position: u64 = 0;
-    let mut counter: u64 = 2;
-    while position < length {
-        let mut block: [u8; 16] = [0; 16];
-        let mut i: u64 = 0;
-        while i < 12 {
-            block[i] = (*nonce)[i];
-            i = i + 1;
-        }
-        while i < 16 {
-            block[i] = public_byte(counter >> ((15 - i) * 8));
-            i = i + 1;
-        }
-        encrypt_block(&*schedule, copy(rounds), copy(accelerated), &mut block);
-        i = 0;
-        while i < 16 && position < length {
-            output[position] = input[position] ^ block[i];
-            i = i + 1;
-            position = position + 1;
-        }
-        counter = counter + 1;
-    }
-}
-
-/// Computes the detached tag over associated data and ciphertext.
-fn compute_tag(schedule: &[u8; 240], rounds: u64, accelerated: bool, nonce: &[u8; 12],
-    aad: &[u8], ciphertext: &[u8]) [u8; 16] {
-    let mut hash_key: [u8; 16] = [0; 16];
-    encrypt_block(&*schedule, copy(rounds), copy(accelerated), &mut hash_key);
-    let h = polynomial(&hash_key);
-    let mut accumulator: [u8; 16] = [0; 16];
-    let aad_len = aad.len();
-    let ciphertext_len = ciphertext.len();
-    ghash_slice(&mut accumulator, &h, copy(accelerated), &aad[0..aad_len]);
-    ghash_slice(&mut accumulator, &h, copy(accelerated), &ciphertext[0..ciphertext_len]);
-    let aad_bits = (aad_len as u64) * 8;
-    let ciphertext_bits = (ciphertext_len as u64) * 8;
-    let mut lengths: [u8; 16] = [0; 16];
-    let mut i: u64 = 0;
-    while i < 8 {
-        let shift = (7 - i) * 8;
-        lengths[i] = public_byte(aad_bits >> shift);
-        lengths[8 + i] = public_byte(ciphertext_bits >> shift);
-        i = i + 1;
-    }
-    ghash_block(&mut accumulator, &h, copy(accelerated), &lengths);
-
-    let mut tag: [u8; 16] = [0; 16];
-    i = 0;
-    while i < 12 {
-        tag[i] = (*nonce)[i];
-        i = i + 1;
-    }
-    tag[15] = 1;
-    encrypt_block(&*schedule, rounds, accelerated, &mut tag);
-    i = 0;
-    while i < 16 {
-        tag[i] = tag[i] ^ reverse_byte(accumulator[i]);
-        i = i + 1;
-    }
-    tag
-}
-
-/// Checks sizes, encrypts the plaintext, and computes the detached tag.
-fn seal_message(schedule: &[u8; 240], rounds: u64, accelerated: bool, nonce: &[u8; 12],
-    aad: &[u8], plaintext: &[u8], ciphertext: &mut [u8]) Result<[u8; 16], Error> {
-    let length = plaintext.len();
-    let aad_len = aad.len();
-    if length != ciphertext.len() { return Err(Error.LengthMismatch); }
-    if !within_limit(copy(length), copy(aad_len)) { return Err(Error.InputTooLong); }
-    crypt(&*schedule, copy(rounds), copy(accelerated), &*nonce, &plaintext[0..length], &mut ciphertext[0..length]);
-    Ok(compute_tag(&*schedule, rounds, accelerated, &*nonce, &aad[0..aad_len], &ciphertext[0..length]))
-}
-
-/// Verifies the detached tag before decrypting the ciphertext into the output.
-fn open_message(schedule: &[u8; 240], rounds: u64, accelerated: bool, nonce: &[u8; 12],
-    aad: &[u8], ciphertext: &[u8], tag: &[u8; 16], plaintext: &mut [u8]) Result<(), Error> {
-    let length = ciphertext.len();
-    let aad_len = aad.len();
-    if length != plaintext.len() { return Err(Error.LengthMismatch); }
-    if !within_limit(copy(length), copy(aad_len)) { return Err(Error.InputTooLong); }
-    let expected = compute_tag(&*schedule, copy(rounds), copy(accelerated), &*nonce,
-        &aad[0..aad_len], &ciphertext[0..length]);
-    let mut difference: u8 = 0;
-    let mut i: u64 = 0;
-    while i < 16 {
-        difference = difference | ((*tag)[i] ^ expected[i]);
-        i = i + 1;
-    }
-    if difference != 0 { return Err(Error.AuthenticationFailed); }
-    crypt(&*schedule, rounds, accelerated, &*nonce, &ciphertext[0..length], &mut plaintext[0..length]);
-    Ok(())
 }

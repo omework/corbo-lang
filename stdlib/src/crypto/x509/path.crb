@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Structural prerequisites for a leaf-first P-256 server path. A path
+//! still needs a trust anchor, matching issuer names and valid signatures.
+
+fn signing_authority(rules: read Properties, depth: read u64) bool {
+    if !rules.is_ca || !rules.server_usage { return false; }
+    if depth > rules.path_limit { return false; }
+    return rules.usage == 256 || (rules.usage & 4) != 0;
+}
+
+fn server_leaf(rules: read Properties) bool {
+    if rules.is_ca || !rules.server_usage { return false; }
+    return rules.usage == 256 || (rules.usage & 128) != 0;
+}
+
+// Entries from TLS may have extensions between successive DER ranges.
+// Require an initialized pair for each nonempty, ordered certificate.
+fn valid_ranges(ranges: read [u64], count: read usize, size: read u64) bool {
+    if count == 0 || count > 8 { return false; }
+    if ranges.len() < count*2 { return false; }
+    let previous: u64 = 0;
+    let i: usize = 0;
+    while i < count {
+        let start = ranges[i*2];
+        let end = ranges[i*2+1];
+        if start < previous || end <= start || end > size { return false; }
+        previous = end;
+        i += 1;
+    }
+    return true;
+}
+
+// The standalone encoding has no gaps. Parse only the outer envelopes
+// here. Each certificate needs complete validation before its contents
+// may be used. On failure discard the entire set of offsets.
+struct ChainRanges {
+    pairs: [u64];
+    count: usize;
+
+    new() {
+        self.count = 0;
+        self.pairs.push(0); self.pairs.push(0); self.pairs.push(0); self.pairs.push(0);
+        self.pairs.push(0); self.pairs.push(0); self.pairs.push(0); self.pairs.push(0);
+        self.pairs.push(0); self.pairs.push(0); self.pairs.push(0); self.pairs.push(0);
+        self.pairs.push(0); self.pairs.push(0); self.pairs.push(0); self.pairs.push(0);
+    }
+
+    fn scan(self, chain: read [u8]) bool {
+        self.count = 0;
+        let size = extent(chain);
+        let at: u64 = 0;
+        while at < size {
+            if self.count == 8 { return false; }
+            let item = der(chain,at,size,48);
+            if item.end <= at { return false; }
+            let index = self.count*2;
+            self.pairs[index] = at;
+            self.pairs[index+1] = item.end;
+            at = item.end;
+            self.count += 1;
+        }
+        return self.count > 0;
+    }
+}
+
+// Compare successive names within one DER chain without acquiring two
+// runtime-selected ranges of the same storage at once.
+fn same_name_der(chain: read [u8], a: read usize, b: read usize,
+                 c: read usize, d: read usize) bool {
+    if b-a != d-c { return false; }
+    let i: usize = 0;
+    while i < b-a {
+        if chain[a+i] != chain[c+i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn verify_link(chain: read [u8], base: read usize, child: read ParsedCertificate,
+               parent: read usize, authority: read ParsedCertificate) bool {
+    let a = base + offset(child.issuer);
+    let b = base + offset(child.issuer_end);
+    let c = parent + offset(authority.subject);
+    let d = parent + offset(authority.subject_end);
+    if !same_name_der(chain,a,b,c,d) { return false; }
+    let at = parent + offset(authority.point);
+    let after = at + 65;
+    let key = PublicKey::from_p256_sec1(chain[at..after])?.return(false);
+    return verify_signed_bytes(key,chain,base,child);
+}
+
+fn check_path(chain: read [u8], ranges: read [u64], count: read usize,
+              anchor: read [u8], now: read i64) Result<(),CertificateError> {
+    let root = parse_certificate(anchor,now)?;
+    let i: usize = 0;
+    let depth: u64 = 0;
+    while i < count {
+        let start = offset(ranges[2*i]);
+        let end = offset(ranges[2*i+1]);
+        let child = parse_certificate(chain[start..end],now)?;
+        if child.rules.is_ca {
+            let a = start + offset(child.issuer);
+            let b = start + offset(child.issuer_end);
+            let c = start + offset(child.subject);
+            let d = start + offset(child.subject_end);
+            if !same_name_der(chain,a,b,c,d) { depth += 1; }
+        }
+        i += 1;
+        if i == count {
+            if !signing_authority(root.rules,depth) { return Result::Err(CertificateError::WrongUsage); }
+            if !verify_issuer(chain[start..end],child,anchor,root) {
+                return Result::Err(CertificateError::UntrustedChain);
+            }
+            return Result::Ok(());
+        }
+        let next = offset(ranges[2*i]);
+        let stop = offset(ranges[2*i+1]);
+        let parent = parse_certificate(chain[next..stop],now)?;
+        if !signing_authority(parent.rules,depth) { return Result::Err(CertificateError::WrongUsage); }
+        if !verify_link(chain,start,child,next,parent) { return Result::Err(CertificateError::UntrustedChain); }
+        if content_eq(chain[next..stop],anchor) {
+            if i+1 != count { return Result::Err(CertificateError::UntrustedChain); }
+            return Result::Ok(());
+        }
+    }
+    return Result::Err(CertificateError::UntrustedChain);
+}
+
+// TLS provides ordered half-open DER ranges, possibly separated by extensions.
+pub fn validate_server_path(chain: read [u8], ranges: read [u64], count: read usize,
+                            anchor: read [u8], hostname: read [u8], now: read i64)
+                            Result<PublicKey,CertificateError> {
+    if !valid_dns_name(hostname) { return Result::Err(CertificateError::NameMismatch); }
+    if !valid_ranges(ranges,count,extent(chain)) { return Result::Err(CertificateError::InvalidCertificate); }
+    let start = offset(ranges[0]);
+    let end = offset(ranges[1]);
+    let leaf = parse_certificate(chain[start..end],now)?;
+    if !server_leaf(leaf.rules) { return Result::Err(CertificateError::WrongUsage); }
+    if leaf.rules.san == 0 { return Result::Err(CertificateError::NameMismatch); }
+    if check_san(chain[start..end],leaf.rules.san,leaf.rules.san_end,hostname) != 2 {
+        return Result::Err(CertificateError::NameMismatch);
+    }
+    check_path(chain,ranges,count,anchor,now)?;
+    let at = start + offset(leaf.point);
+    let after = at + 65;
+    return PublicKey::from_p256_sec1(chain[at..after]);
+}
+
+// Standalone chains are contiguous, leaf first. The anchor may be omitted
+// from the chain, but it must always be supplied by the caller.
+pub fn validate_server_chain(chain: read [u8], anchor: read [u8], hostname: read [u8],
+                             now: read i64) Result<PublicKey,CertificateError> {
+    let ranges = ChainRanges::new();
+    if !ranges.scan(chain) { return Result::Err(CertificateError::InvalidCertificate); }
+    return validate_server_path(chain,ranges.pairs,ranges.count,anchor,hostname,now);
+}

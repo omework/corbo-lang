@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Test-only master secret and transcript. No public handshake bypass.
+use std::Option;
+use std::net::tcp::{Listener,connect};
+use std::net::ipv4::from_parts;
+#(datastack:region_size=4K)
+struct Buffers {
+    data: [u8];
+    new() {
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+    }
+}
+
+fn conversation(client: Connection, server: Connection) Result<i64,HandshakeError> {
+    let master = Buffers::new();
+    let hash = Buffers::new();
+    let wire = Buffers::new();
+    let fragment = Buffers::new();
+    let data = Buffers::new();
+    match application_session(master.data[0..31],hash.data,false) {
+        Result::Err(HandshakeError::Crypto) => {}, _ => { return Result::Ok(1); }
+    }
+    let a = application_session(master.data,hash.data,false)?;
+    let b = application_session(master.data,hash.data,true)?;
+    a.write_application(client,data.data[0..0],fragment.data,wire.data)?;
+    data.data[0] = 77;
+    a.write_application(client,data.data[0..1],fragment.data,wire.data)?;
+    data.data[0] = 0;
+    let count = b.read_application(server,wire.data,data.data)?;
+    if count != 1 || data.data[0] != 77 { return Result::Ok(2); }
+    data.data[0] = 88;
+    b.write_application(server,data.data[0..1],fragment.data,wire.data)?;
+    let reply = a.read_application(client,wire.data,data.data)?;
+    if reply != 1 || data.data[0] != 88 { return Result::Ok(3); }
+    a.shutdown(client,fragment.data,wire.data)?;
+    let end = b.read_application(server,wire.data,data.data)?;
+    if end != 0 { return Result::Ok(4); }
+    return Result::Ok(42);
+}
+
+fn exercise() Result<i64,SocketError> {
+    let listener = Listener::bind(from_parts(2130706433,0),Option::None)?;
+    let address = listener.addr();
+    let client = connect(address)?;
+    let server = listener.accept()?;
+    match conversation(client,server) {
+        Result::Ok(code) => { let n = code; return Result::Ok(n); },
+        _ => { return Result::Ok(5); }
+    }
+}
+
+fn main() i64 {
+    match exercise() {
+        Result::Ok(code) => { return code; },
+        _ => { return 6; }
+    }
+}

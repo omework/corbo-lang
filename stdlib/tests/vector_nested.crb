@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::Vector;
+#(datastack:region_size=4K)
+struct Data {
+    data:[u8];
+    pub new(v:read u8) {
+        let x=v;
+        self.data.push(x);
+    }
+    pub fn first(self:read) u8 {let n=self.data[0];return n;}
+    pub fn size(self:read) usize {return self.data.capacity();}
+}
+fn main() i64 {
+    let v=Vector<Data>::new();
+    let i:u8=40;
+    while i<43 {
+        v.push(i);
+        i+=1;
+    }
+    {
+        let a:=v.index(0);
+        if a.first()!=40 || a.size()!=4096 {return 1;}
+    }
+    {
+        let b:=v.index(2);
+        if b.first()!=42 || b.size()!=4096 {return 2;}
+    }
+    v.clear();
+    v.push(17);
+    let next:=v.index(0);
+    if next.first()!=17 {return 3;}
+    return 42;
+}

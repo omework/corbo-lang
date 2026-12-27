@@ -1,115 +1,150 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Shared SHA-384 and SHA-512 message schedule and compression rounds.
+//! Shared SHA-384 and SHA-512 compression. Retain the newest sixteen words.
 
-/// Mask for the low 32 bits of a 64-bit compression word.
-const LOW_32_BITS: u64 = 0xffffffff;
-/// Largest 64-bit value used when computing modular addition.
-const U64_MAX: u64 = 0xffffffffffffffff;
-
-// The SHA-512 family adds words modulo 2^64. Each intermediate sum
-// occupies at most 33 bits and therefore fits Corbo's checked arithmetic.
-/// Adds two compression words modulo 2^64.
-fn add_word(left: u64, right: u64) u64 {
-    let low = (left & LOW_32_BITS) + (right & LOW_32_BITS);
-    let high = (left >> 32) + (right >> 32) + (low >> 32);
-    ((high & LOW_32_BITS) << 32) | (low & LOW_32_BITS)
+// The intermediate additions each fit in 33 bits.
+fn add_word(a: read u64, b: read u64) u64 {
+    let low = (a & 4294967295) + (b & 4294967295);
+    let high = (a >> 32) + (b >> 32) + (low >> 32);
+    return ((high & 4294967295) << 32) | (low & 4294967295);
 }
 
-/// Rotates a 64-bit compression word to the right.
-fn rotate_right(word: u64, count: u64) u64 {
-    let shift: u64 = 64 - copy(count);
-    (word >> count) | ((word & (U64_MAX >> copy(shift))) << shift)
+fn rotate(word: read u64, count: read usize) u64 {
+    return (word >> count) | ((word & (18446744073709551615 >> (64 - count))) << (64 - count));
 }
 
-/// Expands one 128-byte block into 80 SHA-512 schedule words.
-fn schedule(block: &[u8; 128]) [u64; 80] {
-    let mut words: [u64; 80] = [0; 80];
-    let mut i: u64 = 0;
-    while i < 16 {
-        let mut word: u64 = 0;
-        let mut byte: u64 = 0;
-        while byte < 8 {
-            word = (word << 8) | ((*block)[i * 8 + byte] as u64);
-            byte = byte + 1;
+// FIPS 180-4 section 4.2.3.
+fn round_constant(i: read usize) u64 {
+    let k: u64 = 0;
+    match i {
+        0 => { k = 4794697086780616226; },
+        1 => { k = 8158064640168781261; },
+        2 => { k = 13096744586834688815; },
+        3 => { k = 16840607885511220156; },
+        4 => { k = 4131703408338449720; },
+        5 => { k = 6480981068601479193; },
+        6 => { k = 10538285296894168987; },
+        7 => { k = 12329834152419229976; },
+        8 => { k = 15566598209576043074; },
+        9 => { k = 1334009975649890238; },
+        10 => { k = 2608012711638119052; },
+        11 => { k = 6128411473006802146; },
+        12 => { k = 8268148722764581231; },
+        13 => { k = 9286055187155687089; },
+        14 => { k = 11230858885718282805; },
+        15 => { k = 13951009754708518548; },
+        16 => { k = 16472876342353939154; },
+        17 => { k = 17275323862435702243; },
+        18 => { k = 1135362057144423861; },
+        19 => { k = 2597628984639134821; },
+        20 => { k = 3308224258029322869; },
+        21 => { k = 5365058923640841347; },
+        22 => { k = 6679025012923562964; },
+        23 => { k = 8573033837759648693; },
+        24 => { k = 10970295158949994411; },
+        25 => { k = 12119686244451234320; },
+        26 => { k = 12683024718118986047; },
+        27 => { k = 13788192230050041572; },
+        28 => { k = 14330467153632333762; },
+        29 => { k = 15395433587784984357; },
+        30 => { k = 489312712824947311; },
+        31 => { k = 1452737877330783856; },
+        32 => { k = 2861767655752347644; },
+        33 => { k = 3322285676063803686; },
+        34 => { k = 5560940570517711597; },
+        35 => { k = 5996557281743188959; },
+        36 => { k = 7280758554555802590; },
+        37 => { k = 8532644243296465576; },
+        38 => { k = 9350256976987008742; },
+        39 => { k = 10552545826968843579; },
+        40 => { k = 11727347734174303076; },
+        41 => { k = 12113106623233404929; },
+        42 => { k = 14000437183269869457; },
+        43 => { k = 14369950271660146224; },
+        44 => { k = 15101387698204529176; },
+        45 => { k = 15463397548674623760; },
+        46 => { k = 17586052441742319658; },
+        47 => { k = 1182934255886127544; },
+        48 => { k = 1847814050463011016; },
+        49 => { k = 2177327727835720531; },
+        50 => { k = 2830643537854262169; },
+        51 => { k = 3796741975233480872; },
+        52 => { k = 4115178125766777443; },
+        53 => { k = 5681478168544905931; },
+        54 => { k = 6601373596472566643; },
+        55 => { k = 7507060721942968483; },
+        56 => { k = 8399075790359081724; },
+        57 => { k = 8693463985226723168; },
+        58 => { k = 9568029438360202098; },
+        59 => { k = 10144078919501101548; },
+        60 => { k = 10430055236837252648; },
+        61 => { k = 11840083180663258601; },
+        62 => { k = 13761210420658862357; },
+        63 => { k = 14299343276471374635; },
+        64 => { k = 14566680578165727644; },
+        65 => { k = 15097957966210449927; },
+        66 => { k = 16922976911328602910; },
+        67 => { k = 17689382322260857208; },
+        68 => { k = 500013540394364858; },
+        69 => { k = 748580250866718886; },
+        70 => { k = 1242879168328830382; },
+        71 => { k = 1977374033974150939; },
+        72 => { k = 2944078676154940804; },
+        73 => { k = 3659926193048069267; },
+        74 => { k = 4368137639120453308; },
+        75 => { k = 4836135668995329356; },
+        76 => { k = 5532061633213252278; },
+        77 => { k = 6448918945643986474; },
+        78 => { k = 6902733635092675308; },
+        _ => { k = 7801388544844847127; }
+    }
+    return k;
+}
+
+fn compress(state: [u64], words: [u64]) {
+    let a = state[0]; let b = state[1];
+    let c = state[2]; let d = state[3];
+    let e = state[4]; let f = state[5];
+    let g = state[6]; let h = state[7];
+    let i: usize = 0;
+    while i < 80 {
+        let slot = i % 16;
+        if i >= 16 {
+            let x = words[(i-15) % 16];
+            let y = words[(i-2) % 16];
+            let s0 = rotate(x,1) ^ rotate(x,8) ^ (x >> 7);
+            let s1 = rotate(y,19) ^ rotate(y,61) ^ (y >> 6);
+            let next = add_word(add_word(words[slot],s0),add_word(words[(i-7) % 16],s1));
+            words[slot] = next;
         }
-        words[i] = word;
-        i = i + 1;
-    }
-    while i < 80 {
-        let x = words[i - 15];
-        let y = words[i - 2];
-        let s0 = rotate_right(copy(x), 1) ^ rotate_right(copy(x), 8) ^ (x >> 7);
-        let s1 = rotate_right(copy(y), 19) ^ rotate_right(copy(y), 61) ^ (y >> 6);
-        words[i] = add_word(add_word(words[i - 16], s0), add_word(words[i - 7], s1));
-        i = i + 1;
-    }
-    words
-}
-
-/// Applies 80 compression rounds and adds the result to the chaining state.
-fn compress_rounds(state: &mut [u64; 8], words: &[u64; 80]) {
-    let constants: [u64; 80] = [
-        0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc,
-        0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118,
-        0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2,
-        0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694,
-        0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
-        0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5,
-        0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4,
-        0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70,
-        0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df,
-        0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
-        0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30,
-        0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8,
-        0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8,
-        0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3,
-        0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
-        0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b,
-        0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178,
-        0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b,
-        0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c,
-        0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817,
-    ];
-    let mut a = (*state)[0];
-    let mut b = (*state)[1];
-    let mut c = (*state)[2];
-    let mut d = (*state)[3];
-    let mut e = (*state)[4];
-    let mut f = (*state)[5];
-    let mut g = (*state)[6];
-    let mut h = (*state)[7];
-    let mut i: u64 = 0;
-    while i < 80 {
-        let sum1 = rotate_right(copy(e), 14) ^ rotate_right(copy(e), 18) ^ rotate_right(copy(e), 41);
-        let choose = (e & f) ^ ((e ^ U64_MAX) & g);
-        let t1 = add_word(add_word(h, sum1), add_word(choose, add_word(constants[i], (*words)[i])));
-        let sum0 = rotate_right(copy(a), 28) ^ rotate_right(copy(a), 34) ^ rotate_right(copy(a), 39);
+        let sum1 = rotate(e,14) ^ rotate(e,18) ^ rotate(e,41);
+        let choose = (e & f) ^ ((e ^ 18446744073709551615) & g);
+        let t1 = add_word(add_word(h,sum1),add_word(choose,add_word(round_constant(i),words[slot])));
+        let sum0 = rotate(a,28) ^ rotate(a,34) ^ rotate(a,39);
         let majority = (a & b) ^ (a & c) ^ (b & c);
         h = g;
         g = f;
         f = e;
-        e = add_word(d, copy(t1));
+        e = add_word(d,t1);
         d = c;
         c = b;
         b = a;
-        a = add_word(t1, add_word(sum0, majority));
-        i = i + 1;
+        a = add_word(t1,add_word(sum0,majority));
+        i += 1;
     }
-
-    let output = &mut (*state)[0];
-    *output = add_word(*output, a);
-    let output = &mut (*state)[1];
-    *output = add_word(*output, b);
-    let output = &mut (*state)[2];
-    *output = add_word(*output, c);
-    let output = &mut (*state)[3];
-    *output = add_word(*output, d);
-    let output = &mut (*state)[4];
-    *output = add_word(*output, e);
-    let output = &mut (*state)[5];
-    *output = add_word(*output, f);
-    let output = &mut (*state)[6];
-    *output = add_word(*output, g);
-    let output = &mut (*state)[7];
-    *output = add_word(*output, h);
+    let old_a = state[0];
+    state[0] = add_word(old_a,a);
+    let old_b = state[1];
+    state[1] = add_word(old_b,b);
+    let old_c = state[2];
+    state[2] = add_word(old_c,c);
+    let old_d = state[3];
+    state[3] = add_word(old_d,d);
+    let old_e = state[4];
+    state[4] = add_word(old_e,e);
+    let old_f = state[5];
+    state[5] = add_word(old_f,f);
+    let old_g = state[6];
+    state[6] = add_word(old_g,g);
+    let old_h = state[7];
+    state[7] = add_word(old_h,h);
 }

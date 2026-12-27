@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Exercise record framing over real sockets with fixed test keys.
+//! This client tests the record layer only. It performs no handshake.
+use std::{Option,Result};
+use std::net::SocketError;
+use std::net::tcp::{Connection,Listener,connect};
+use std::net::ipv4::from_parts;
+use std::net::tls::record::{RecordCipher,Error};
+
+#(datastack:region_size=4K)
+struct Bytes {
+    data:[u8];
+    new(){
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+        self.data.push(0); self.data.push(0); self.data.push(0); self.data.push(0);
+    }
+}
+
+fn exchange() Result<i64,SocketError> {
+    let server = Listener::bind(from_parts(2130706433,0),Option::None)?;
+    let address = server.addr();
+    let client = connect(address)?;
+    let stream = server.accept()?;
+    let key = Bytes::new();
+    let iv = Bytes::new();
+    let out = Bytes::new();
+    let wire = Bytes::new();
+    let incoming = Bytes::new();
+    let writer = RecordCipher::writer(key.data[0..16],iv.data[0..12]);
+    let reader = RecordCipher::reader(key.data[0..16],iv.data[0..12]);
+    match writer.close_notify<SocketError,Connection>(client,out.data,wire.data) {
+        Result::Ok(_) => {},
+        _ => { return Result::Ok(2); }
+    }
+    match reader.receive_record<SocketError,Connection>(stream,incoming.data,out.data) {
+        Result::Ok(meta) => { if !meta.is_close_notify() { return Result::Ok(3); } },
+        _ => { return Result::Ok(4); }
+    }
+    match writer.close_notify<SocketError,Connection>(client,out.data,wire.data) {
+        Result::Err(Error::Closed) => {},
+        _ => { return Result::Ok(5); }
+    }
+    return Result::Ok(42);
+}
+
+fn main() i64 {
+    match exchange() {
+        Result::Ok(code) => { return code; },
+        _ => { return 1; }
+    }
+}

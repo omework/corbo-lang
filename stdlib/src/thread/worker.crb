@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! OS threads use the shared typed frame and an independent native thread.
+#(type:F)
+#(type:R)
+async fn execute(action: retain send F) R {
+    let value:R = action();
+    return value;
+}
+
+#(type:R)
+fn check_result(value: read send R) {}
+
+#(type:P)
+#(type:R)
+async fn completion(pending: retain P) R {
+    let value:R = pending.await;
+    check_result(value);
+    return value;
+}
+
+#(type:P)
+fn start(frame: Address<P>) {
+    unchecked {
+        @c++ {
+            if (!corbo_thread_spawn(execution_of(${frame}))) fail("thread launch failed");
+        }
+    }
+}
+
+/// Start the synchronous action now. Joining consumes the worker.
+#(type:F)
+#(type:R)
+pub fn spawn(action: retain send F) completion<execute<F,R>,R>
+#(return: action) {
+    let pending = execute<F,R>(action);
+    unchecked { start(addrof(pending)); }
+    return completion<execute<F,R>,R>(pending);
+}
+
+#(type:F)
+pub fn run(action: retain send F) i64 {
+    let pending = execute<F,i64>(action);
+    unchecked { start(addrof(pending)); }
+    let value:i64 = pending.join();
+    return value;
+}
+
+#(type:T)
+#(type:F)
+async fn execute_with(action: retain send F, value: retain send T) i64 {
+    let code:i64 = action(value);
+    return code;
+}
+
+#(type:T)
+#(type:F)
+pub fn run_with(action: retain send F, value: retain send T) i64 {
+    let pending = execute_with(action,value);
+    unchecked { start(addrof(pending)); }
+    let code:i64 = pending.join();
+    return code;
+}

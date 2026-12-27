@@ -1,0 +1,4 @@
+use std::babi;
+struct Local: !send {new(){}}
+async fn task() Local {yield;return Local::new();}
+fn main() {let worker=babi::spawn_blocking(task());}

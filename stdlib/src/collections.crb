@@ -1,102 +1,48 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Root STD exports for the existing native collection types.
-//! Files in this directory belong to `std`, so import with `use std::{Pool, PoolError, Vector, HashMap, String};`.
-//! These declarations bind compiler-provided types, not empty record layouts.
-//! Storage, operations and dependency tracking retain their existing native implementation.
+//! Region-backed collections. Each vector owns its initialized sequence.
 
-use std::text::Utf8Error;
-use std::collections::{VectorValue, StringValue};
+#(type:T)
+pub struct Vector: storage<T>(data) {
+    data: [T];
 
-/// A contiguous, region-backed sequence of owned values of type T, initially empty.
-/// `Vector::new()` creates a standalone descriptor for values and references;
-/// its payload uses the construction scope's region and owns element cleanup.
-/// Retained references preserve their lifetime/access dependencies. Pool construction remains
-/// available as `Pool<Vector<T>>::new(...).new()` and returns A<Vector<T>>.
-pub struct Vector<T> {
-}
+    pub new() {}
 
-/// A region-backed map with integer or boolean keys and stable entry storage.
-/// `insert` moves its arguments; `get` and `get_mut` borrow values by borrowed key.
-pub struct HashMap<K, V> {
-}
+    alias push = new;
 
-/// An owned, region-backed UTF-8 string with the existing String operations.
-/// `String::new()` creates a standalone descriptor, with bytes in a region.
-/// Pool construction remains available; borrowed views retain their owner.
-/// `split(separator)` returns `std::text::Split`, yielding borrowed `&str` pieces.
-pub struct String {
-}
+    system fn offset(self) usize {
+        let count = self.data.len();
 
-/// Fixed-capacity typed slot storage on the datastack; allocations retain its lifetime.
-/// `Pool<T>::new(capacity)` creates storage; `new` allocates or terminates on exhaustion.
-/// `try` returns `Result<A<T>, PoolError>` and consumes its supplied value on both paths.
-pub struct Pool<T> {
-}
-
-/// Recoverable failure to allocate a slot in an existing typed pool.
-pub enum PoolError {
-    /// No free slot remains in the selected enum arm (or ordinary element pool).
-    Full;
-}
-
-/// Reports content exceeding a bounded inline string's byte capacity.
-pub enum BoundedStringError {
-    /// The full UTF-8 input does not fit; the destination remains unchanged.
-    TooLong;
-}
-
-/// Fixed-layout template selected by String<N>; length plus N inline bytes.
-/// Import std::String to make the bounded spelling available to a package.
-/// No field is writable outside this STD module; constructors retain UTF-8.
-pub struct BoundedString<N> {
-    /// Current UTF-8 byte count, always no greater than N.
-    length: usize;
-    /// Inline storage; unused bytes are zeroed by construction and set.
-    data: [u8; N];
-
-    /// Constructs an empty inline string without an allocation.
-    fn new() BoundedString<N> {
-        BoundedString { length: 0, data: [0; N] }
-    }
-    /// Copies a complete UTF-8 input or returns TooLong without truncation.
-    fn try_from(text: &str) Result<BoundedString<N>, BoundedStringError> {
-        let mut value = BoundedString<N>::new();
-        match value.set(text) {
-            Ok(()) => { Ok(value) },
-            Err(error) => { Err(error) },
+        if T::SIZE == 0 {
+            return count;
         }
+
+        return count * T::SIZE;
     }
-    /// Returns the compile-time byte capacity.
-    fn capacity(&self) usize { N }
-    /// Returns the current byte length, not a character count.
-    fn len(&self) usize { (*self).length }
-    /// Replaces the content, retaining the old value if the input is too long.
-    fn set(&mut self, text: &str) Result<(), BoundedStringError> {
-        let bytes = text.as_bytes();
-        if bytes.len() > N { return Err(BoundedStringError.TooLong); }
-        let mut i: usize = 0;
-        while i < bytes.len() {
-            let slot = &mut (*self).data[i];
-            *slot = bytes[i];
-            i += 1;
-        }
-        while i < N {
-            let slot = &mut (*self).data[i];
-            *slot = 0;
-            i += 1;
-        }
-        let length = &mut (*self).length;
-        *length = bytes.len();
-        Ok(())
+
+    pub fn len(self: read) usize {
+        return self.data.len();
     }
-    /// Borrows validated UTF-8 text without allocating or copying its payload.
-    fn as_str(&self) Result<&str, Utf8Error> {
-        let bytes = self.as_bytes();
-        str::from_utf8(bytes)
+
+    pub fn capacity(self: read) usize {
+        return self.data.capacity();
     }
-    /// Borrows the used bytes; mutation and moves respect the ordinary loan rules.
-    fn as_bytes(&self) &[u8] {
-        let length = (*self).length;
-        &(*self).data[..length]
+
+    pub fn is_empty(self: read) bool {
+        return self.data.len() == 0;
+    }
+
+    /// Destroy the last element in place and return the new length.
+    /// The vector must be nonempty and all item acquisitions must have ended.
+    pub fn drop_last(self) usize {
+        return self.data.drop_last();
+    }
+
+    pub fn clear(self) {
+        while self.data.len() > 0 { self.data.drop_last(); }
+    }
+
+    pub fn index(self, i: read usize) T
+    #(return: partial self.data in scope(i: unique)) {
+        return self.data[i];
     }
 }

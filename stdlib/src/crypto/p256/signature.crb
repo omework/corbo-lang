@@ -1,199 +1,176 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Deterministic nonce generation and ECDSA signature arithmetic for P-256.
+//! P-256 ECDSA with the SHA-256 deterministic nonce from RFC 6979.
+use std::crypto::sha256;
 
-use std::crypto::sha256::{digest, hmac};
+fn hash_scalar(input: read [u8]) Result<Limbs,Error> {
+    let bytes = ScalarBytes::new();
+    match sha256::digest(input) {
+        Result::Ok(hash) => {
+            let i: usize = 0;
+            while i < 32 { bytes.data[i] = hash.index(i); i += 1; }
+        },
+        _ => { return Result::Err(Error::InputTooLong); }
+    }
+    let raw = read_words(bytes.data,0);
+    let order = modulus(true);
+    return Result::Ok(reduce_once(raw.data,0,order.data));
+}
 
-/// Holds the HMAC key and value for deterministic ECDSA nonce generation.
+/// Nonce updates hash at most 97 bytes per invocation.
+fn authenticate(key: read [u8], message: read [u8], out: [u8]) bool {
+    match sha256::hmac(key,message) {
+        Result::Ok(tag) => {
+            let i: usize = 0;
+            while i < 32 { out[i] = tag.index(i); i += 1; }
+            return true;
+        },
+        _ => { return false; }
+    }
+}
+
 struct Nonce {
-    /// Current deterministic nonce-generator HMAC key.
-    key: [u8; 32];
-    /// Current deterministic nonce-generator HMAC value.
-    value: [u8; 32];
-}
+    key: ScalarBytes;
+    value: ScalarBytes;
+    new() {
+        self.key = ScalarBytes::new();
+        self.value = ScalarBytes::new();
+        let i: usize = 0;
+        while i < 32 { self.value.data[i] = 1; i += 1; }
+    }
 
-// RFC 6979 section 3.2, steps d–g.
-/// Updates the RFC 6979 HMAC state with the supplied data and control byte.
-fn nonce_update(state: &mut Nonce, input: &[u8], flag: u8) Result<(), Error> {
-    let mut key: [u8; 32] = [0; 32];
-    let mut value: [u8; 32] = [0; 32];
-    let mut cursor: usize = 0;
-    while cursor < 32 {
-        key[cursor] = (*state).key[cursor];
-        value[cursor] = (*state).value[cursor];
-        cursor = cursor + 1;
+    fn update(self, seed: read [u8], flag: read u8) bool {
+        let input = PrivateEncoding::new();
+        input.initialize();
+        copy_key_bytes(self.value.data,input.bytes,0);
+        input.bytes[32] = flag;
+        copy_key_bytes(seed,input.bytes,33);
+        let size = 33+seed.len();
+        let next = ScalarBytes::new();
+        if !authenticate(self.key.data,input.bytes[0..size],next.data) { return false; }
+        copy_key_bytes(next.data,self.key.data,0);
+        return self.advance();
     }
-    let size = input.len();
-    let mut seed: [u8; 97] = [0; 97];
-    let mut i: usize = 0;
-    while i < 32 {
-        seed[i] = value[i];
-        i = i + 1;
-    }
-    seed[32] = flag;
-    i = 0;
-    while i < size {
-        seed[33 + i] = input[i];
-        i = i + 1;
-    }
-    let next_key = match fixed_hmac(&key[..], &seed[..33 + size]) {
-        Ok(bytes) => { bytes },
-        Err(error) => { return Err(error); },
-    };
-    let next_value = match fixed_hmac(&next_key[..], &value[..]) {
-        Ok(bytes) => { bytes },
-        Err(error) => { return Err(error); },
-    };
-    i = 0;
-    while i < 32 {
-        let k = &mut (*state).key[i];
-        *k = next_key[i];
-        let v = &mut (*state).value[i];
-        *v = next_value[i];
-        i = i + 1;
-    }
-    Ok(())
-}
 
-// All HMAC invocations for nonce derivation use at most 97 input bytes
-// and a 32-byte key, so SHA-256 length overflow is unreachable here.
-/// Computes HMAC-SHA-256 for deterministic nonce generation.
-fn fixed_hmac(key: &[u8], input: &[u8]) Result<[u8; 32], Error> {
-    let size = input.len();
-    match hmac(&key[0..32], &input[0..size]) {
-        Ok(hash) => { Ok(hash) },
-        Err(error) => { drop(error); Err(Error.InputTooLong) },
+    fn advance(self) bool {
+        let next = ScalarBytes::new();
+        if !authenticate(self.key.data,self.value.data,next.data) { return false; }
+        copy_key_bytes(next.data,self.value.data,0);
+        return true;
     }
 }
 
-/// Produces the next valid nonce scalar from the RFC 6979 state.
-fn nonce_next(state: &mut Nonce) Result<[u64; 8], Error> {
-    let mut key: [u8; 32] = [0; 32];
-    let mut value: [u8; 32] = [0; 32];
-    let mut cursor: usize = 0;
-    while cursor < 32 {
-        key[cursor] = (*state).key[cursor];
-        value[cursor] = (*state).value[cursor];
-        cursor = cursor + 1;
-    }
-    let next = match fixed_hmac(&key[..], &value[..]) {
-        Ok(bytes) => { bytes },
-        Err(error) => { return Err(error); },
-    };
-    let mut i: usize = 0;
-    while i < 32 {
-        let v = &mut (*state).value[i];
-        *v = next[i];
-        i = i + 1;
-    }
-    let candidate = read_words(&next[..], 0);
-    Ok(candidate)
-}
-
-/// Hashes the message with SHA-256 and reduces the digest modulo the curve order.
-fn hash_scalar(message: &[u8]) Result<[u64; 8], Error> {
-    let size = message.len();
-    let hash = match digest(&message[0..size]) {
-        Ok(value) => { value },
-        Err(error) => { drop(error); return Err(Error.InputTooLong); },
-    };
-    let words = read_words(&hash[..], 0);
-    let order = modulus(true);
-    let reduced = reduce_once(&words[..], 0, &order[..]);
-    Ok(reduced)
-}
-
-/// Constructs ECDSA scalars with a deterministic nonce and encodes the resulting signature.
-fn sign_message(secret: &[u64], message: &[u8], output: &mut [u8]) Result<usize, Error> {
-    let length = message.len();
-    let z = match hash_scalar(&message[0..length]) {
-        Ok(value) => { value },
-        Err(error) => { return Err(error); },
-    };
-    let d = to_montgomery(&secret[0..8], true);
-    let zm = to_montgomery(&z[..], true);
-    let order = modulus(true);
-    let mut seed: [u8; 64] = [0; 64];
-    write_words(&secret[0..8], &mut seed[..], 0);
-    write_words(&z[..], &mut seed[..], 32);
-    let mut nonce = Nonce { key: [0; 32], value: [1; 32] };
-    match nonce_update(&mut nonce, &seed[..], 0) {
-        Ok(()) => {},
-        Err(error) => { return Err(error); },
-    };
-    match nonce_update(&mut nonce, &seed[..], 1) {
-        Ok(()) => {},
-        Err(error) => { return Err(error); },
-    };
-    let empty: [u8; 0] = [];
+fn sign_candidate(secret: read [u64], hash: read [u64], nonce: read [u8], output: [u8]) usize {
+    let k = read_words(nonce,0);
+    if !valid_scalar(k.data) { return 0; }
     let base = generator();
-    while true {
-        let k = match nonce_next(&mut nonce) {
-            Ok(bytes) => { bytes },
-            Err(error) => { return Err(error); },
-        };
-        if valid_scalar(&k[..]) {
-            let point = scalar_multiply(&base[..], &k[..]);
-            let x = affine_x(&point[..]);
-            let r = reduce_once(&x[..], 0, &order[..]);
-            let rm = to_montgomery(&r[..], true);
-            let km = to_montgomery(&k[..], true);
-            let inverse = modular_inverse(&km[..], true);
-            let rd = montgomery_mul(&rm[..], &d[..], true);
-            let sum = modular_add(&zm[..], &rd[..], true);
-            let sm = montgomery_mul(&inverse[..], &sum[..], true);
-            let s = from_montgomery(&sm[..], true);
-            if (zero_bit(&r[..]) | zero_bit(&s[..])) == 0 {
-                let used = encode_signature(&r[..], &s[..], &mut output[0..72]);
-                return Ok(used);
-            }
-        }
-        match nonce_update(&mut nonce, &empty[..], 0) {
-            Ok(()) => {},
-            Err(error) => { return Err(error); },
-        };
-    }
-    Err(Error.InvalidSignature)
+    let point = scalar_multiply(base.data,k.data);
+    let x = affine_x(point.data);
+    let order = modulus(true);
+    let r = reduce_once(x.data,0,order.data);
+    let rm = to_montgomery(r.data,true);
+    let km = to_montgomery(k.data,true);
+    let inverse = modular_inverse(km.data,true);
+    let rd = montgomery_mul(rm.data,secret,true);
+    let sum = modular_add(hash,rd.data,true);
+    let sm = montgomery_mul(inverse.data,sum.data,true);
+    let s = from_montgomery(sm.data,true);
+    if (zero_bit(r.data) | zero_bit(s.data)) != 0 { return 0; }
+    return encode_signature(r.data,s.data,output);
 }
 
-/// Validates and verifies an ECDSA signature against the supplied point and message.
-fn verify_message(point: &[u64], message: &[u8], signature: &[u8]) Result<bool, Error> {
-    let size = signature.len();
-    if size < 8 || size > 72 { return Err(Error.InvalidSignature); }
-    if signature[0] != 48 || (signature[1] as usize) + 2 != size {
-        return Err(Error.InvalidSignature);
-    }
-    let mut rb: [u8; 32] = [0; 32];
-    let mut sb: [u8; 32] = [0; 32];
-    let next = decode_integer(&signature[0..size], 2, &mut rb[..]);
-    if next == 0 { return Err(Error.InvalidSignature); }
-    let end = decode_integer(&signature[0..size], next, &mut sb[..]);
-    if end != size { return Err(Error.InvalidSignature); }
-    let r = read_words(&rb[..], 0);
-    let s = read_words(&sb[..], 0);
-    if !valid_scalar(&r[..]) || !valid_scalar(&s[..]) { return Err(Error.InvalidSignature); }
+fn sign_message(secret: read [u64], input: read [u8], output: [u8]) Result<usize,Error> {
+    if output.len() < 72 { return Result::Err(Error::BufferTooSmall); }
+    let z = hash_scalar(input)?;
+    let n = sign_digest(secret,z.data,output);
+    if n == 0 { return Result::Err(Error::InputTooLong); }
+    return Result::Ok(n);
+}
 
-    let length = message.len();
-    let z = match hash_scalar(&message[0..length]) {
-        Ok(value) => { value },
-        Err(error) => { return Err(error); },
-    };
-    let rm = to_montgomery(&r[..], true);
-    let sm = to_montgomery(&s[..], true);
-    let zm = to_montgomery(&z[..], true);
-    let inverse = modular_inverse(&sm[..], true);
-    let left_scalar = montgomery_mul(&zm[..], &inverse[..], true);
-    let right_scalar = montgomery_mul(&rm[..], &inverse[..], true);
-    let u1 = from_montgomery(&left_scalar[..], true);
-    let u2 = from_montgomery(&right_scalar[..], true);
+// Keep the HMAC state and seed alive together until the retry loop ends.
+// Only a hash input error can leave the result length at zero.
+fn sign_digest(secret: read [u64], hash: read [u64], output: [u8]) usize {
+    let d = to_montgomery(secret,true);
+    let zm = to_montgomery(hash,true);
+    let seed = PrivateEncoding::new();
+    seed.initialize();
+    write_words(secret,seed.bytes,0);
+    write_words(hash,seed.bytes,32);
+    let nonce = Nonce::new();
+    let count: usize = 0;
+    let valid = nonce.update(seed.bytes[0..64],0);
+    if valid { valid = nonce.update(seed.bytes[0..64],1); }
+    while valid {
+        if !nonce.advance() { break; }
+        count = sign_candidate(d.data,zm.data,nonce.value.data,output);
+        if count != 0 { break; }
+        valid = nonce.update(seed.bytes[0..0],0);
+    }
+    return count;
+}
+
+// Both scalars and the input point are validated before the group operations.
+fn check_signature(point: read [u64], z: read [u64], r: read [u64], s: read [u64]) bool {
+    let rm = to_montgomery(r,true);
+    let sm = to_montgomery(s,true);
+    let zm = to_montgomery(z,true);
+    let inverse = modular_inverse(sm.data,true);
+    let left_scalar = montgomery_mul(zm.data,inverse.data,true);
+    let right_scalar = montgomery_mul(rm.data,inverse.data,true);
+    let u1 = from_montgomery(left_scalar.data,true);
+    let u2 = from_montgomery(right_scalar.data,true);
     let base = generator();
-    let left = scalar_multiply(&base[..], &u1[..]);
-    let right = scalar_multiply(&point[0..24], &u2[..]);
-    let combined = point_add(&left[..], &right[..]);
-    let combined_z = coordinate(&combined[..], 16);
-    if zero_bit(&combined_z[..]) == 1 { return Ok(false); }
-    let x = affine_x(&combined[..]);
+    let left = scalar_multiply(base.data,u1.data);
+    let right = scalar_multiply(point,u2.data);
+    let combined = point_add(left.data,right.data);
+    let combined_z = coordinate(combined.data,16);
+    if zero_bit(combined_z.data) == 1 { return false; }
+    let x = affine_x(combined.data);
     let order = modulus(true);
-    let reduced = reduce_once(&x[..], 0, &order[..]);
-    let difference = modular_sub(&reduced[..], &r[..], true);
-    Ok(zero_bit(&difference[..]) == 1)
+    let reduced = reduce_once(x.data,0,order.data);
+    let difference = modular_sub(reduced.data,r,true);
+    return zero_bit(difference.data) == 1;
+}
+
+// Keep the signed bytes and canonical signature in independent read scopes.
+// This also serves encoded containers where both belong to the same input.
+fn signature_scalars(signature: read [u8], left: Limbs, right: Limbs) bool {
+    let size = extent(signature);
+    if size < 8 || size > 72 { return false; }
+    let envelope = der(signature,0,size,48);
+    if envelope.body != 2 || envelope.end != size { return false; }
+    let rb = ScalarBytes::new();
+    let sb = ScalarBytes::new();
+    let next = decode_integer(signature,2,rb.data);
+    if next == 0 { return false; }
+    if decode_integer(signature,next,sb.data) != size { return false; }
+    let r = read_words(rb.data,0);
+    let s = read_words(sb.data,0);
+    if !valid_scalar(r.data) || !valid_scalar(s.data) { return false; }
+    word_copy(left.data,r.data);
+    word_copy(right.data,s.data);
+    return true;
+}
+
+pub fn verify_sha256(key: read PublicKey, message: read [u8], signature: read [u8]) Result<bool,Error> {
+    let r = Limbs::new();
+    let s = Limbs::new();
+    if !signature_scalars(signature,r,s) { return Result::Err(Error::InvalidSignature); }
+    let z = hash_scalar(message)?;
+    let valid = check_signature(key.point.data,z.data,r.data,s.data);
+    return Result::Ok(valid);
+}
+
+// Internal std integration for signed containers. All offsets are exclusive
+// at the upper end. The gap between message and signature is not hashed.
+pub fn verify_sha256_ranges(key: read PublicKey, input: read [u8],
+                            start: read usize, end: read usize,
+                            signature: read usize, stop: read usize) Result<bool,Error> {
+    if start > end || end > signature { return Result::Err(Error::InvalidSignature); }
+    if signature >= stop || stop > input.len() { return Result::Err(Error::InvalidSignature); }
+    let r = Limbs::new();
+    let s = Limbs::new();
+    if !signature_scalars(input[signature..stop],r,s) { return Result::Err(Error::InvalidSignature); }
+    let z = hash_scalar(input[start..end])?;
+    let valid = check_signature(key.point.data,z.data,r.data,s.data);
+    return Result::Ok(valid);
 }

@@ -1,54 +1,59 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Shared socket errors and metadata for incoming UDP datagrams.
+//! Ordinary socket errors and metadata. No socket or allocation is hidden here.
+use std::net::ipv4::{SocketAddr,from_parts};
 
-#(if: target.os == "linux" && target.arch == "x86_64" && target.pointer_width == "64")
-    use std::sys::unix::linux::x86_64::socket as raw;
-#(endif)
-#(if: target.os == "macos" && target.arch == "aarch64" || target.os == "macos" && target.arch == "x86_64")
-    use std::sys::unix::native::socket as raw;
-#(endif)
-#(if: target.os == "windows" && target.arch == "aarch64" || target.os == "windows" && target.arch == "x86_64")
-    use std::sys::win::native::socket as raw;
-#(endif)
-#(if: target.os == "linux" && target.arch == "x86_64" && target.pointer_width == "64" || target.os == "macos" && target.arch == "aarch64" || target.os == "macos" && target.arch == "x86_64" || target.os == "windows" && target.arch == "aarch64" || target.os == "windows" && target.arch == "x86_64")
-    use std::net::ipv4::{SocketAddr, from_parts};
-
-    /// Reports platform errors and socket conditions such as an occupied address or an oversized datagram.
-    pub enum SocketError {
-        /// Preserves the native operating-system error code in code.
-        Os {
-            /// Native operating-system status code preserved by this error.
-            code: i64;
-        };
-        /// The requested local endpoint is already in use.
-        AddressInUse;
-        /// The remote endpoint refused the connection.
-        ConnectionRefused;
-        /// The received datagram exceeded the supplied buffer and was consumed.
-        DatagramTooLarge;
-    }
-
-    /// Stores the received datagram's byte count and sender address.
-    pub struct Datagram {
-        /// Number of received datagram payload bytes.
-        size: u64;
-        /// Packed sender IPv4 address and port, decoded by the public peer accessor.
-        peer: u64;
-
-        /// Returns how many payload bytes were received.
-        fn count(&self) usize { (*self).size as usize }
-
-        /// Returns the datagram's source IPv4 address and port.
-        fn sender(&self) SocketAddr {
-            let (ip, port) = raw::decode_peer((*self).peer);
-            from_parts(ip, port)
-        }
-
+pub enum SocketError {
+    Os(i64),
+    AddressInUse,
+    ConnectionRefused,
+    DatagramTooLarge
 }
 
+/// The byte count and packed sender reported by a datagram receive operation.
+pub struct Datagram {
+    size:u64;
+    peer:u64;
 
-    /// Creates metadata for the byte count and sender returned by a receive operation.
-    pub fn datagram(size: u64, peer: u64) Datagram {
-        Datagram { size: size, peer: peer }
+    new(size:read u64,peer:read u64) {
+        self.size=size;
+        self.peer=peer;
     }
-#(endif)
+
+    pub fn count(self:read) usize {
+        let size=self.size;
+        let count:usize=0;
+        unchecked {
+            let output=addrof(count);
+            @c++(includes={"stdint.h","stdlib.h"}) {
+                if(${size}>SIZE_MAX) { abort(); }
+                *static_cast<uintptr_t*>(${output})=static_cast<uintptr_t>(${size});
+            }
+        }
+        return count;
+    }
+
+    pub fn sender(self:read) SocketAddr {
+        let peer=self.peer;
+        let (ip,port)=decode_peer(peer);
+        return from_parts(ip,port);
+    }
+}
+
+pub fn datagram(size:read u64,peer:read u64) Datagram {
+    return Datagram::new(size,peer);
+}
+
+// The saved peer format is (IPv4 bits << 16) | port on every platform.
+fn decode_peer(peer:read u64) (u32,u16) {
+    let ip:u32=0;
+    let port:u16=0;
+    unchecked {
+        let ip_output=addrof(ip);
+        let port_output=addrof(port);
+        @c++(includes={"stdint.h"}) {
+            *static_cast<uint32_t*>(${ip_output})=static_cast<uint32_t>(${peer}>>16);
+            *static_cast<uint16_t*>(${port_output})=static_cast<uint16_t>(${peer});
+        }
+    }
+    return (ip,port);
+}

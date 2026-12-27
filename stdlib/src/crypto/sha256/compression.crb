@@ -1,79 +1,88 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Portable SHA-256 message scheduling and compression rounds.
+//! SHA-256 over bounded bytes. Keep only the last sixteen schedule words.
 
-/// Mask for reducing intermediate values to a SHA-256 word.
-const WORD_MASK: u64 = 0xffffffff;
+const WORD_MASK: u64 = 4294967295;
 
-/// Rotates a 32-bit SHA-256 word right by the requested count.
-fn rotate(word: u64, count: u64) u64 {
-    (copy(word) >> copy(count)) | ((word << (32 - count)) & WORD_MASK)
+fn rotate(word: read u64, count: read usize) u64 {
+    return (word >> count) | ((word << (32 - count)) & WORD_MASK);
 }
 
-/// Expands a 64-byte input block to the 64 SHA-256 schedule words.
-fn schedule(input: &[u8; 64]) [u64; 64] {
-    let constants: [u64; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-    ];
-    let mut words: [u64; 64] = [0; 64];
-    let mut index: u64 = 0;
-    while index < 16 {
-        let offset = index * 4;
-        words[index] = (((*input)[offset] as u64) << 24)
-                     | (((*input)[offset + 1] as u64) << 16)
-                     | (((*input)[offset + 2] as u64) << 8)
-                     | ((*input)[offset + 3] as u64);
-        index = index + 1;
+// FIPS 180-4 section 4.2.2. These constants are independent of each hasher.
+fn round_constant(i: read usize) u64 {
+    let k: u64 = 0;
+    match i {
+        0=>{ k = 1116352408; }, 1=>{ k = 1899447441; },
+        2=>{ k = 3049323471; }, 3=>{ k = 3921009573; },
+        4=>{ k = 961987163; }, 5=>{ k = 1508970993; },
+        6=>{ k = 2453635748; }, 7=>{ k = 2870763221; },
+        8=>{ k = 3624381080; }, 9=>{ k = 310598401; },
+        10=>{ k = 607225278; }, 11=>{ k = 1426881987; },
+        12=>{ k = 1925078388; }, 13=>{ k = 2162078206; },
+        14=>{ k = 2614888103; }, 15=>{ k = 3248222580; },
+        16=>{ k = 3835390401; }, 17=>{ k = 4022224774; },
+        18=>{ k = 264347078; }, 19=>{ k = 604807628; },
+        20=>{ k = 770255983; }, 21=>{ k = 1249150122; },
+        22=>{ k = 1555081692; }, 23=>{ k = 1996064986; },
+        24=>{ k = 2554220882; }, 25=>{ k = 2821834349; },
+        26=>{ k = 2952996808; }, 27=>{ k = 3210313671; },
+        28=>{ k = 3336571891; }, 29=>{ k = 3584528711; },
+        30=>{ k = 113926993; }, 31=>{ k = 338241895; },
+        32=>{ k = 666307205; }, 33=>{ k = 773529912; },
+        34=>{ k = 1294757372; }, 35=>{ k = 1396182291; },
+        36=>{ k = 1695183700; }, 37=>{ k = 1986661051; },
+        38=>{ k = 2177026350; }, 39=>{ k = 2456956037; },
+        40=>{ k = 2730485921; }, 41=>{ k = 2820302411; },
+        42=>{ k = 3259730800; }, 43=>{ k = 3345764771; },
+        44=>{ k = 3516065817; }, 45=>{ k = 3600352804; },
+        46=>{ k = 4094571909; }, 47=>{ k = 275423344; },
+        48=>{ k = 430227734; }, 49=>{ k = 506948616; },
+        50=>{ k = 659060556; }, 51=>{ k = 883997877; },
+        52=>{ k = 958139571; }, 53=>{ k = 1322822218; },
+        54=>{ k = 1537002063; }, 55=>{ k = 1747873779; },
+        56=>{ k = 1955562222; }, 57=>{ k = 2024104815; },
+        58=>{ k = 2227730452; }, 59=>{ k = 2361852424; },
+        60=>{ k = 2428436474; }, 61=>{ k = 2756734187; },
+        62=>{ k = 3204031479; },
+        _=>{ k = 3329325298; }
     }
-    while index < 64 {
-        let x = words[index - 15];
-        let y = words[index - 2];
-        let s0 = rotate(copy(x), 7) ^ rotate(copy(x), 18) ^ (x >> 3);
-        let s1 = rotate(copy(y), 17) ^ rotate(copy(y), 19) ^ (y >> 10);
-        let word = words[index - 16] + s0 + words[index - 7] + s1;
-        words[index] = word & WORD_MASK;
-        index = index + 1;
-    }
-    index = 0;
-    while index < 64 {
-        let word = words[index];
-        words[index] = (word + constants[index]) & WORD_MASK;
-        index = index + 1;
-    }
-    words
+    return k;
 }
 
-/// Updates the SHA-256 chaining words with the scheduled compression rounds.
-fn compress_rounds(state: &mut [u64; 8], words: &[u64; 64], accelerated: bool) {
-    if accelerated {
-        hardware_rounds(&mut *state, &*words);
-    } else {
-        portable_rounds(&mut *state, &*words);
-    }
-}
-
-/// Processes one block with the portable SHA-256 schedule and rounds.
-fn portable_rounds(state: &mut [u64; 8], words: &[u64; 64]) {
-    let mut a = (*state)[0];
-    let mut b = (*state)[1];
-    let mut c = (*state)[2];
-    let mut d = (*state)[3];
-    let mut e = (*state)[4];
-    let mut f = (*state)[5];
-    let mut g = (*state)[6];
-    let mut h = (*state)[7];
-    let mut index: u64 = 0;
-    while index < 64 {
-        let sum1 = rotate(copy(e), 6) ^ rotate(copy(e), 11) ^ rotate(copy(e), 25);
+// The input block already occupies the first sixteen big-endian words.
+// The oldest word is consumed before its cell is replaced.
+fn compress(state: [u64], words: [u64], accelerated: read bool) {
+    let a = state[0]; let b = state[1];
+    let c = state[2]; let d = state[3];
+    let e = state[4]; let f = state[5];
+    let g = state[6]; let h = state[7];
+    let i: usize = 0;
+    while i < 64 {
+        let slot = i % 16;
+        if i >= 16 {
+            let x = words[(i-15) % 16];
+            let y = words[(i-2) % 16];
+            let s0 = rotate(x,7) ^ rotate(x,18) ^ (x >> 3);
+            let s1 = rotate(y,17) ^ rotate(y,19) ^ (y >> 10);
+            let next = words[slot] + s0 + words[(i-7) % 16] + s1;
+            words[slot] = next & WORD_MASK;
+        }
+        // The hardware rounds mutate state, leaving a..h as the
+        // original chaining words. The portable rounds do the reverse.
+        if accelerated {
+            if slot % 4 == 3 {
+                let w0 = words[slot-3] + round_constant(i-3);
+                let w1 = words[slot-2] + round_constant(i-2);
+                let w2 = words[slot-1] + round_constant(i-1);
+                let w3 = words[slot] + round_constant(i);
+                four_rounds(state,w0,w1,w2,w3);
+            }
+            i += 1;
+            continue;
+        }
+        let sum1 = rotate(e,6) ^ rotate(e,11) ^ rotate(e,25);
         let choose = (e & f) ^ ((e ^ WORD_MASK) & g);
-        let t1 = h + sum1 + choose + (*words)[index];
-        let sum0 = rotate(copy(a), 2) ^ rotate(copy(a), 13) ^ rotate(copy(a), 22);
+        let t1 = h + sum1 + choose + words[slot] + round_constant(i);
+        let sum0 = rotate(a,2) ^ rotate(a,13) ^ rotate(a,22);
         let majority = (a & b) ^ (a & c) ^ (b & c);
         h = g;
         g = f;
@@ -83,22 +92,14 @@ fn portable_rounds(state: &mut [u64; 8], words: &[u64; 64]) {
         c = b;
         b = a;
         a = (t1 + sum0 + majority) & WORD_MASK;
-        index = index + 1;
+        i += 1;
     }
-    let output = &mut (*state)[0];
-    *output = (*output + a) & WORD_MASK;
-    let output = &mut (*state)[1];
-    *output = (*output + b) & WORD_MASK;
-    let output = &mut (*state)[2];
-    *output = (*output + c) & WORD_MASK;
-    let output = &mut (*state)[3];
-    *output = (*output + d) & WORD_MASK;
-    let output = &mut (*state)[4];
-    *output = (*output + e) & WORD_MASK;
-    let output = &mut (*state)[5];
-    *output = (*output + f) & WORD_MASK;
-    let output = &mut (*state)[6];
-    *output = (*output + g) & WORD_MASK;
-    let output = &mut (*state)[7];
-    *output = (*output + h) & WORD_MASK;
+    state[0] = (state[0] + a) & WORD_MASK;
+    state[1] = (state[1] + b) & WORD_MASK;
+    state[2] = (state[2] + c) & WORD_MASK;
+    state[3] = (state[3] + d) & WORD_MASK;
+    state[4] = (state[4] + e) & WORD_MASK;
+    state[5] = (state[5] + f) & WORD_MASK;
+    state[6] = (state[6] + g) & WORD_MASK;
+    state[7] = (state[7] + h) & WORD_MASK;
 }

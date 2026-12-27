@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::{String,Result,Option};
+use std::text::SliceError;
+#(datastack:region_size=4K)
+fn main() i64 {
+    let s=String::new();
+    s.push_str("é.x");
+    match s.slice(0,1) {Result::Err(SliceError::NotCharBoundary)=>{},_=>{return 1;}}
+    match s.slice(2,7) {Result::Err(SliceError::OutOfBounds)=>{},_=>{return 2;}}
+    match s.slice(0,2) {Result::Ok(piece)=>{if piece[1]!=169 {return 3;}},_=>{return 4;}}
+    {
+        let it=s.split(".");
+        match it.next() {Option::Some(x)=>{if x.len()!=2 {return 5;}},_=>{return 6;}}
+        match it.next() {Option::Some(y)=>{if y[0]!=120 {return 7;}},_=>{return 8;}}
+    }
+    s.clear();
+    if !s.is_empty() {return 9;}
+    s.push_str("text");
+    if s.len()!=4 {return 10;}
+    return 42;
+}

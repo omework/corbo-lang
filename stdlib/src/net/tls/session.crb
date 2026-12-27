@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Application traffic state. Only the handshake module can install the keys.
+use std::net::tcp::Connection;
+use std::net::SocketError;
+
+pub struct Session {
+    reader: record::RecordCipher;
+    writer: record::RecordCipher;
+
+    new(reader: retain record::RecordCipher, writer: retain record::RecordCipher)
+    #(return: (reader,writer)) {
+        self.reader = reader;
+        self.writer = writer;
+    }
+
+    pub fn write_application(self, stream: Connection, content: read [u8],
+                             fragment: [u8], wire: [u8]) Result<(),HandshakeError> {
+        self.writer.send_record<SocketError,Connection>(
+            stream,record::APPLICATION_DATA,content,0,fragment,wire
+        )?.return(Result::Err(HandshakeError::Transport));
+        return Result::Ok(());
+    }
+
+    // Empty application records carry no bytes. Only an authenticated
+    // close_notify maps to EOF. A truncated TCP stream is a transport error.
+    pub fn read_application(self, stream: Connection, wire: [u8],
+                            output: [u8]) Result<u64,HandshakeError> {
+        let count: u64 = 0;
+        let state: u8 = Session::EMPTY;
+        while state == Session::EMPTY {
+            state = self.read_one(stream,wire,output,count);
+        }
+        if state == Session::DELIVER { return Result::Ok(count); }
+        if state == Session::UNEXPECTED { return Result::Err(HandshakeError::Protocol); }
+        return Result::Err(HandshakeError::Transport);
+    }
+
+    const EMPTY: u8 = 0;
+    const DELIVER: u8 = 1;
+    const UNEXPECTED: u8 = 2;
+    const FAILED: u8 = 3;
+
+    // The record and its payload acquisition end before the next read.
+    fn read_one(self, stream: Connection, wire: [u8], output: [u8], count: u64) u8 {
+        match self.reader.receive_record<SocketError,Connection>(stream,wire,output) {
+            Result::Ok(frame) => {
+                if frame.is_close_notify() { count = 0; return Session::DELIVER; }
+                if frame.kind() != record::APPLICATION_DATA { return Session::UNEXPECTED; }
+                count = frame.len();
+                if count == 0 { return Session::EMPTY; }
+                return Session::DELIVER;
+            },
+            _ => { return Session::FAILED; }
+        }
+    }
+
+    pub fn shutdown(self, stream: Connection, fragment: [u8], wire: [u8]) Result<(),HandshakeError> {
+        self.writer.close_notify<SocketError,Connection>(stream,fragment,wire)
+            ?.return(Result::Err(HandshakeError::Transport));
+        return Result::Ok(());
+    }
+}
+
+fn cipher(secret: read [u8], sending: read bool) Result<record::RecordCipher,HandshakeError> {
+    let key = keys::aes128_key(secret)?.return(Result::Err(HandshakeError::Crypto));
+    let iv = keys::traffic_iv(secret)?.return(Result::Err(HandshakeError::Crypto));
+    if sending { return Result::Ok(record::RecordCipher::writer(key.data,iv.data)); }
+    return Result::Ok(record::RecordCipher::reader(key.data,iv.data));
+}
+
+// Both directions use the same transcript snapshot. The local role only
+// selects which traffic secret supplies each independent sequence counter.
+fn application_session(master: read [u8], hash: read [u8], server: read bool) Result<Session,HandshakeError> {
+    if master.len() != 32 || hash.len() != 32 { return Result::Err(HandshakeError::Crypto); }
+    let client = keys::traffic_secret(master,hash,keys::Traffic::ClientApplication)
+        ?.return(Result::Err(HandshakeError::Crypto));
+    let peer = keys::traffic_secret(master,hash,keys::Traffic::ServerApplication)
+        ?.return(Result::Err(HandshakeError::Crypto));
+    if server {
+        let reader = cipher(client.data,false)?.return(Result::Err(HandshakeError::Crypto));
+        let writer = cipher(peer.data,true)?.return(Result::Err(HandshakeError::Crypto));
+        return Result::Ok(Session::new(reader,writer));
+    }
+    let reader = cipher(peer.data,false)?.return(Result::Err(HandshakeError::Crypto));
+    let writer = cipher(client.data,true)?.return(Result::Err(HandshakeError::Crypto));
+    return Result::Ok(Session::new(reader,writer));
+}

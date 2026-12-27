@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::{String,Option};
+
+// Observe the payload address only while the descriptor is live.
+fn backing(bytes: read [u8]) usize {
+    let n: usize = 0;
+    unchecked {
+        let p = addrof(bytes);
+        @c++(includes={"string.h"}) { memcpy(&${n}, ${p}, sizeof(${n})); }
+    }
+    return n;
+}
+
+#(datastack:region_size=4K)
+fn main() i64 {
+    let text = String::new();
+    text.push_str("é.x..y.");
+    let base = backing(text.as_bytes());
+    {
+        let pieces = text.split(".");
+        match pieces.next() {
+            Option::Some(first) => {
+                if first.len() != 2 { return 1; }
+                if backing(first) != base { return 2; }
+            },
+            _ => { return 3; }
+        }
+        match pieces.next() {
+            Option::Some(second) => {
+                if second.capacity() != 1 { return 4; }
+                if backing(second) != base + 3 { return 5; }
+                if second[0] != 120 { return 6; }
+            },
+            _ => { return 7; }
+        }
+        match pieces.next() { Option::Some(x) => {if x.len()!=0 {return 8;}}, _ => {return 9;} }
+        match pieces.next() {
+            Option::Some(y) => { if backing(y) != base + 6 {return 10;} },
+            _ => {return 11;}
+        }
+        match pieces.next() { Option::Some(x) => {if x.len()!=0 {return 12;}}, _ => {return 13;} }
+        match pieces.next() { Option::None => {}, _ => {return 14;} }
+    }
+    if backing(text.as_bytes()) != base { return 15; }
+    {
+        let sub = text[0..4];
+        let parts = sub.split("");
+        match parts.next() { Option::Some(x) => {if x.len()!=0 {return 16;}}, _ => {return 17;} }
+        match parts.next() { Option::Some(x) => {if x.len()!=2 {return 18;}}, _ => {return 19;} }
+    }
+    text.push_str("!");
+    if text.len()!=9 {return 20;}
+    return 42;
+}

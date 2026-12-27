@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Both split iterators preserve empty and trailing pieces. Literal input
+//! is materialized by Split. StringSplit holds the original sequence.
+use std::{Handle,Option};
+
+struct Input: storage<u8>(data) {
+    data: [u8];
+    new() {}
+    alias append = new;
+    system fn offset(self) usize { return self.data.len(); }
+
+    fn fill(self, text: read str) {
+        let n = byte_len(text);
+        let i: usize = 0;
+        while i < n {
+            let b = byte_at(text,i);
+            self.append(b);
+            i += 1;
+        }
+    }
+}
+
+/// Keep the separator and the position in the scan independent of input
+/// ownership. A literal separator has no named restitution target.
+pub struct SplitState {
+    delimiter: Input;
+    cursor: SplitCursor;
+
+    pub new(separator: read str) {
+        self.delimiter = Input::new();
+        self.delimiter.fill(separator);
+        self.cursor = SplitCursor::new();
+    }
+
+    fn step(self, bytes: read [u8]) (bool,usize,usize) {
+        return self.cursor.step(bytes, self.delimiter.data);
+    }
+}
+
+/// Each piece must be restored before this iterator advances.
+pub struct StringSplit: scope !send {
+    source: Handle<[u8]>;
+    scan: SplitState;
+
+    pub new(source: retain Handle<[u8]>, scan: retain SplitState)
+    #(return: (source, scan)) {
+        self.source = source;
+        self.scan = scan;
+    }
+
+    pub fn next(self) Option<[u8]>
+    #(return: self.source) {
+        let bytes := *self.source;
+        let (found,start,end) = self.scan.step(bytes);
+        if !found { return Option::None; }
+        return Option::Some(bytes[start..end]);
+    }
+}
+
+/// An independent snapshot for input that has no named restitution target.
+pub struct Split {
+    text: Input;
+    scan: SplitState;
+
+    pub new(text: read str, separator: read str) {
+        self.text = Input::new();
+        self.scan = SplitState::new(separator);
+        self.text.fill(text);
+    }
+
+    pub fn next(self) Option<[u8]>
+    #(return: self.text.data) {
+        let (found,start,end) = self.scan.step(self.text.data);
+        if !found {return Option::None;}
+        return Option::Some(self.text.data[start..end]);
+    }
+}
+
+pub fn split(text: read str, separator: read str) Split {
+    return Split::new(text,separator);
+}
+
+/// Split initialized bytes with a UTF-8 delimiter. The input is copied
+/// explicitly so the iterator does not mask the caller's storage.
+pub fn split_bytes(bytes:read [u8], separator:read str) Split {
+    let parts=Split::new("",separator);
+    let at:usize=0;
+    while at<bytes.len() {
+        let byte=bytes[at];
+        parts.text.append(byte);
+        at+=1;
+    }
+    return parts;
+}

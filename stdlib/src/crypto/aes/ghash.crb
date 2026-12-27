@@ -1,123 +1,133 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! GHASH arithmetic and block processing for AES-GCM.
+//! GHASH in network byte order. The first bit of the high word is the
+//! coefficient of x^0. Shifting right multiplies by x in this encoding.
 
-// GHASH transmits coefficient zero as the high bit of byte zero.
-/// Reverses the bit order of a byte for the polynomial representation.
-fn reverse_byte(value: u8) u8 {
-    let pairs = ((copy(value) & 0x55) << 1) | ((value >> 1) & 0x55);
-    let nibbles = ((copy(pairs) & 0x33) << 2) | ((pairs >> 2) & 0x33);
-    shift_byte(copy(nibbles), 4) | (nibbles >> 4)
+fn length64(n: read usize) u64 {
+    let value: u64 = 0;
+    unchecked { @c++ { ${value} = ${n}; } }
+    return value;
 }
 
-// Convert only public lengths and counter bytes. Corbo's exact casts
-// do not narrow integers, so this helper spells out the conversion.
-/// Extracts the low octet of a public word.
-fn public_byte(value: u64) u8 {
-    let mut remaining = value;
-    let mut result: u8 = 0;
-    let mut bit: u64 = 0;
-    while bit < 8 {
-        let unit: u8 = if (remaining & 1) == 0 { 0 } else { 1 };
-        result = result | (unit << bit);
-        remaining = remaining >> 1;
-        bit = bit + 1;
+fn read_padded(data: read [u8], at: read usize, size: read usize) u64 {
+    let result: u64 = 0;
+    let i: usize = 0;
+    while i < size {
+        let b = data[at+i];
+        let word: u64 = 0;
+        unchecked { @c++ { ${word} = ${b}; } }
+        result = result | (word << ((7-i)*8));
+        i += 1;
     }
-    result
+    return result;
 }
 
-/// Converts a serialized block to the words used in carryless multiplication.
-fn polynomial(block: &[u8; 16]) [u8; 16] {
-    let mut coefficients: [u8; 16] = [0; 16];
-    let mut i: u64 = 0;
-    while i < 16 {
-        coefficients[i] = reverse_byte((*block)[i]);
-        i = i + 1;
-    }
-    coefficients
-}
+struct Ghash {
+    h: u64;
+    l: u64;
+    high: u64;
+    low: u64;
 
-/// Computes the GHASH field product using portable arithmetic.
-fn portable_product(accumulator: &mut [u8; 16], h: &[u8; 16]) {
-    let mut power: [u8; 16] = [0; 16];
-    let mut product: [u8; 16] = [0; 16];
-    let mut i: u64 = 0;
-    while i < 16 {
-        power[i] = (*h)[i];
-        i = i + 1;
+    new(key: read [u8]) {
+        self.h = read_padded(key,0,8);
+        self.l = read_padded(key,8,8);
+        self.high = 0;
+        self.low = 0;
     }
-    let mut bit: u64 = 0;
-    while bit < 128 {
-        let flag = ((*accumulator)[bit / 8] >> (bit % 8)) & 1;
-        let mask = flag * 255;
-        let reduction = (power[15] >> 7) * 0x87;
-        let mut carry: u8 = 0;
-        i = 0;
-        while i < 16 {
-            let current = power[i];
-            product[i] = product[i] ^ (current & mask);
-            power[i] = shift_byte(copy(current), 1) | carry;
-            carry = current >> 7;
-            i = i + 1;
+
+    fn absorb(self, a: read u64, b: read u64) {
+        let first = self.high ^ a;
+        let last = self.low ^ b;
+        let top = self.h;
+        let bottom = self.l;
+        if product_available() {
+            let (high,low) = accelerated_product(first,last,top,bottom);
+            self.high = high;
+            self.low = low;
+            return;
         }
-        power[0] = power[0] ^ reduction;
-        bit = bit + 1;
-    }
-    i = 0;
-    while i < 16 {
-        let byte = &mut (*accumulator)[i];
-        *byte = product[i];
-        i = i + 1;
-    }
-}
-
-// Fold the upper 128 coefficients with x^128 = x^7 + x^2 + x + 1.
-// The carry after the first fold has at most seven bits.
-/// Computes the GHASH field product with the available multiplication backend.
-fn accelerated_product(accumulator: &mut [u8; 16], h: &[u8; 16]) {
-    let mut product: [u8; 32] = [0; 32];
-    hardware_product(&*accumulator, &*h, &mut product);
-    let mut carry: u8 = 0;
-    let mut i: u64 = 0;
-    while i < 16 {
-        let high = product[16 + i];
-        let byte = &mut (*accumulator)[i];
-        *byte = product[i] ^ high ^ shift_byte(copy(high), 1) ^ shift_byte(copy(high), 2) ^ shift_byte(copy(high), 7) ^ carry;
-        carry = (high >> 7) ^ (high >> 6) ^ (high >> 1);
-        i = i + 1;
-    }
-    let low = &mut (*accumulator)[0];
-    *low = *low ^ carry ^ shift_byte(copy(carry), 1) ^ shift_byte(copy(carry), 2) ^ shift_byte(copy(carry), 7);
-    let next = &mut (*accumulator)[1];
-    *next = *next ^ (carry >> 7) ^ (carry >> 6) ^ (carry >> 1);
-}
-
-/// Folds one block into the running GHASH accumulator.
-fn ghash_block(accumulator: &mut [u8; 16], h: &[u8; 16], accelerated: bool, block: &[u8; 16]) {
-    let mut i: u64 = 0;
-    while i < 16 {
-        let byte = &mut (*accumulator)[i];
-        *byte = *byte ^ reverse_byte((*block)[i]);
-        i = i + 1;
-    }
-    if accelerated {
-        accelerated_product(&mut *accumulator, &*h);
-    } else {
-        portable_product(&mut *accumulator, &*h);
-    }
-}
-
-/// Folds a byte slice into GHASH, padding a final partial block with zeros.
-fn ghash_slice(accumulator: &mut [u8; 16], h: &[u8; 16], accelerated: bool, data: &[u8]) {
-    let length = data.len() as u64;
-    let mut cursor: u64 = 0;
-    while cursor < length {
-        let mut block: [u8; 16] = [0; 16];
-        let mut i: u64 = 0;
-        while i < 16 && cursor < length {
-            block[i] = data[cursor];
-            i = i + 1;
-            cursor = cursor + 1;
+        let x: u64 = 0;
+        let y: u64 = 0;
+        let i: usize = 0;
+        while i < 128 {
+            let word = first;
+            if i >= 64 { word = last; }
+            let mask = ((word >> (63-i%64)) & 1)*18446744073709551615;
+            x = x ^ (top & mask);
+            y = y ^ (bottom & mask);
+            let reduction = (bottom & 1)*16212958658533785600;
+            bottom = (bottom >> 1) | ((top & 1) << 63);
+            top = (top >> 1) ^ reduction;
+            i += 1;
         }
-        ghash_block(&mut *accumulator, &*h, copy(accelerated), &block);
+        self.high = x;
+        self.low = y;
     }
+
+    // Each call pads its own final partial block, separating AAD from text.
+    fn update(self, input: read [u8]) {
+        let at: usize = 0;
+        let n = input.len();
+        while at < n {
+            let size = n-at;
+            if size > 16 { size = 16; }
+            let a = size;
+            if a > 8 { a = 8; }
+            let x = read_padded(input,at,a);
+            let y = read_padded(input,at+a,size-a);
+            self.absorb(x,y);
+            at += size;
+        }
+    }
+
+    fn lengths(self, aad: read usize, size: read usize) {
+        let a = length64(aad)*8;
+        let b = length64(size)*8;
+        self.absorb(a,b);
+    }
+}
+
+// GHASH numbers coefficients from the most significant transmitted bit.
+// PMULL and PCLMUL number them from the least significant bit.
+fn reverse_word(value: read u64) u64 {
+    let x = value;
+    let mask: u64 = 6148914691236517205;
+    x = ((x & mask) << 1) | ((x >> 1) & mask);
+    mask = 3689348814741910323;
+    x = ((x & mask) << 2) | ((x >> 2) & mask);
+    mask = 1085102592571150095;
+    x = ((x & mask) << 4) | ((x >> 4) & mask);
+    mask = 71777214294589695;
+    x = ((x & mask) << 8) | ((x >> 8) & mask);
+    mask = 281470681808895;
+    x = ((x & mask) << 16) | ((x >> 16) & mask);
+    return ((x & 4294967295) << 32) | (x >> 32);
+}
+
+fn fold(value: read u64) u64 {
+    // Shift only bits which fit the low word. carry() receives the rest.
+    let one = (value & 9223372036854775807) << 1;
+    let two = (value & 4611686018427387903) << 2;
+    let seven = (value & 144115188075855871) << 7;
+    return value ^ one ^ two ^ seven;
+}
+
+fn carry(value: read u64) u64 {
+    return (value >> 63) ^ (value >> 62) ^ (value >> 57);
+}
+
+// As in the original std, fold the upper 128 coefficients and then
+// the at-most-seven bits that crossed the boundary during that fold.
+fn accelerated_product(first: read u64, last: read u64, top: read u64, bottom: read u64) (u64,u64) {
+    let a = reverse_word(first);
+    let b = reverse_word(last);
+    let c = reverse_word(top);
+    let d = reverse_word(bottom);
+    let (p0,p1) = carryless(a,c);
+    let (q0,q1) = carryless(a,d);
+    let (r0,r1) = carryless(b,c);
+    let (s0,s1) = carryless(b,d);
+    let middle = s0 ^ q1 ^ r1;
+    let x = p0 ^ fold(middle) ^ fold(carry(s1));
+    let y = p1 ^ q0 ^ r0 ^ fold(s1) ^ carry(middle);
+    return (reverse_word(x),reverse_word(y));
 }

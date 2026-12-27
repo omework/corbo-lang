@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::collections::Pool;
+fn main() {
+    let pool=Pool<i64>::new();
+    pool.insert(1);
+    let first=pool.get(0);
+    let conflict=pool.get(0);
+}

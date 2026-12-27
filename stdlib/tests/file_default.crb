@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::io::{File,FileMode,FilePerm};
+#(datastack:region_size=4K)
+fn main() i64 {
+    {
+        let f = File::create("file-default", FileMode::READ_WRITE | FileMode::CREATE_NEW,
+                             FilePerm::DefaultMode)?.return(1);
+        let info = f.stats()?.return(2);
+        if info.size()!=0 {return 3;}
+    }
+    File::delete("file-default")?.return(4);
+    return 42;
+}

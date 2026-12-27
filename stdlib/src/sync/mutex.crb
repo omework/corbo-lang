@@ -1,60 +1,83 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Blocking mutexes with native-thread-bound guards.
+//! Endpoints synchronize access to an integer. A guard can be finalized on
+//! any worker and holds the resource alive until it releases the gate.
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+pub struct Mutex {
+    raw:usize;
+    new(handle:read usize) {self.raw=handle;}
 
-/// Owns a value and a stable native synchronization resource.
-#(type: T)
-pub struct Mutex<T> {
-    /// Native synchronization handle; never copied as a native mutex object.
-    raw: usize;
-    /// Owned payload cleaned after the mutex's own destructor.
-    value: T;
-
-    /// Takes ownership of the payload and constructs its synchronization resource.
-    fn new(value: T) Mutex<T> {
-        let raw = mutex_create_binding(false);
-        Mutex { raw: raw, value: value }
+    pub fn create(initial: read T) Mutex<T> {
+        let handle:usize=0;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                ${handle}=reinterpret_cast<uintptr_t>(new corbo_sync::Gate(static_cast<uint64_t>(${initial})));
+            }
+        }
+        return Mutex<T>::new(handle);
     }
-    /// Blocks this thread until it acquires the native mutex.
-    #(lock: on=self, through_result=true)
-    fn lock(&self) MutexGuard<T> {
-        let raw = (*self).raw;
-        mutex_acquire_binding(copy(raw));
-        // Native lock ownership permits this tracked interior-mutable borrow.
-        @unchecked {
-            return MutexGuard { raw: raw, data: &mut (*self).value };
+
+    pub fn endpoint(self:read) Mutex<T> {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->retain();
+            }
+        }
+        return Mutex<T>::new(handle);
+    }
+
+    pub fn lock(self) MutexGuard<T> {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->acquire();
+            }
+        }
+        return MutexGuard<T>::new(handle);
+    }
+
+    fn clean(self) {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->release();
+            }
         }
     }
-    /// Destroys unlocked native state; checked borrows keep active guards/waiters alive.
-    fn drop(&mut self) { let raw = (*self).raw; mutex_destroy_binding(raw); }
 }
 
-/// Holds the lock until destruction and borrows its owner's payload.
-#(type: T)
-#(thread: transfer=false)
-pub struct MutexGuard<T> {
-    /// Borrowed native resource identity; the payload borrow retains its owner.
-    raw: usize;
-    /// Mutable payload access under the retained lock contract.
-    data: &mut T;
+#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
+pub struct MutexGuard {
+    raw:usize;
+    new(handle: read usize) {self.raw=handle;}
 
-    /// Borrows the protected value for reading.
-    fn ref(&self) &T { &*(*self).data }
-    /// Reborrows the protected value with mutation permission.
-    fn mut_ref(&mut self) &mut T { &mut *(*self).data }
-    /// Releases ownership before the guard's reference fields are discarded.
-    fn drop(&mut self) { let raw = (*self).raw; mutex_release_binding(raw); }
-}
+    pub fn get(self:read) T {
+        let handle=self.raw;
+        let value:T=0;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                const auto bits=reinterpret_cast<corbo_sync::Gate*>(${handle})->value;
+                memcpy(&${value},&bits,sizeof(${value}));
+            }
+        }
+        return value;
+    }
 
-// Private bridge: raw resource identities are not a public checked API.
-/// Private binding: allocates stable native state for the selected blocking or asynchronous policy.
-fn mutex_create_binding(asynchronous: bool) usize {
-    let mut raw: usize = 0;
-    @unchecked { @c { ${raw}=mutex_create(${asynchronous}); } }
-    raw
+    pub fn set(self, value:read T) {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->value=static_cast<uint64_t>(${value});
+            }
+        }
+    }
+
+    fn clean(self) {
+        let handle=self.raw;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::Gate*>(${handle})->leave();
+            }
+        }
+    }
 }
-/// Private binding: acquires the synchronous native mutex on this thread.
-fn mutex_acquire_binding(raw: usize) { @unchecked { @c { mutex_acquire(${raw}); } } }
-/// Private binding: releases a native-thread guard or an asynchronous logical guard.
-fn mutex_release_binding(raw: usize) { @unchecked { @c { mutex_release(${raw}); } } }
-/// Private binding: destroys native state once no guard or pending lock future can use it.
-fn mutex_destroy_binding(raw: usize) { @unchecked { @c { mutex_destroy(${raw}); } } }

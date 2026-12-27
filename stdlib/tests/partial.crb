@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::Vector;
+
+#(datastack:region_size=1K)
+struct Batch {
+    bytes: Vector<u8>;
+    status: i64;
+
+    new() {
+        self.bytes = Vector<u8>::new();
+        self.status = 0;
+    }
+}
+
+async fn fill(batch: Batch{bytes}) {
+    yield;
+    batch.bytes.push(42);
+}
+
+fn main() i64 {
+    let batch = Batch::new();
+    let pending = fill(batch);
+    batch.status = 1;
+    pending.join();
+    if batch.status != 1 { return 1; }
+    if batch.bytes.len() != 1 { return 2; }
+    if batch.bytes[0] != 42 { return 3; }
+    batch.bytes.drop_last();
+    if !batch.bytes.is_empty() { return 4; }
+    return 42;
+}

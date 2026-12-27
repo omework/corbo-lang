@@ -1,0 +1,9 @@
+struct Data {value:i64; new(){self.value=42;}}
+async fn pass(n:Data) Data #(return:n) {yield;return n;}
+fn main() i64 {
+    let n=Data::new();
+    let a=pass(n).join();
+    n.value=5;
+    let b=a.value;
+    return b;
+}

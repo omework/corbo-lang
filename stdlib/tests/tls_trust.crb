@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::net::tls::Certificate;
+// The same signed leaf as cert_trust, framed as a TLS Certificate message.
+fn check_path_fixture(message: [u8], anchor: [u8], name: [u8]) i64 {
+    let certificate=Certificate::from_message(message)?.return(1);
+    if certificate.count()!=1 {return 2;}
+    match certificate.server_key(message,anchor,name,1800000000) {
+        Result::Ok(_) => {return 42;}, _ => {return 3;}
+    }
+}
