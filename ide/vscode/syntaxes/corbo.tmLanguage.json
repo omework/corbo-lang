@@ -187,7 +187,7 @@
           "match": "\\b(struct)\\s+([A-Z][a-zA-Z0-9]*)\\b",
           "captures": {
             "1": { "name": "storage.type.corbo" },
-            "2": { "name": "entity.name.type.corbo" }
+            "2": { "name": "entity.name.type.struct.corbo" }
           }
         },
         {

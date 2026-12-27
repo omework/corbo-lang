@@ -1,3 +1,11 @@
+## IntelliJ integration and struct colors
+
+[Editor verification](cycles/INTELLIJ_0_1.md) covers the plugin ZIP, the
+JetBrains TextMate reader, compiler discovery, semantic struct tokens and the
+shared grammar. A headless IDEA test verified file recognition, the icon
+resource, the RustRover-style palette in Islands Dark and Darcula, light type colors,
+nested block folding and editor token read-back for both extensions. Interactive rendering remains unverified.
+
 ## VS Code 0.3.0 and corboc lsp
 
 [Editor verification](cycles/VSCODE_0_3.md) covers the grammar, extension

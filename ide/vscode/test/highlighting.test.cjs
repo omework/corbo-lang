@@ -37,6 +37,7 @@ test('constructors, storage, fields, partial inputs and scoped returns', () => {
         struct Lease: scope !send {}
         fn first(batch: read Batch{values}) scope Lease
         #(return: partial batch.values in scope(i: unique)) {}`);
+    has('Slots', 'entity.name.type.struct.corbo');
     has('Vector', 'entity.name.type.corbo');
     has('storage', 'storage.modifier.provider.corbo');
     has('new', 'entity.name.function.constructor.corbo');
@@ -119,6 +120,18 @@ test('native headers, nested braces, interpolations and assembly', () => {
     has('x0', 'variable.language.register.assembly');
     has('return', 'keyword.control.corbo');
     has('true', 'constant.language.boolean.corbo');
+});
+
+test('struct names retain the Corbo Night color with or without semantic tokens', () => {
+    const theme = require('../themes/corbo-night.json');
+    assert.equal(theme.semanticTokenColors.struct, '#A7C9FA');
+    for (const line of ['struct Item {}', 'let value: Item;', 'Item::new()', 'Vector<Item>']) {
+        const { tokens } = grammar.tokenizeLine2(line, null);
+        const at = line.indexOf('Item');
+        let i = 0;
+        while (i + 2 < tokens.length && tokens[i + 2] <= at) i += 2;
+        assert.equal(colors[(tokens[i + 1] >>> 15) & 511], theme.semanticTokenColors.struct, line);
+    }
 });
 
 test('Corbo Night distinguishes keywords, names, types, fields, numbers and strings', () => {

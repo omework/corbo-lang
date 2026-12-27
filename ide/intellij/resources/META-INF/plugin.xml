@@ -1,0 +1,27 @@
+<idea-plugin>
+  <id>org.omework.corbo</id>
+  <name>Corbo</name>
+  <vendor url="https://github.com/omework/corbo-lang">omework</vendor>
+  <version>0.1.4</version>
+  <idea-version since-build="263"/>
+  <description>Corbo syntax highlighting for .crb and .corbo files. In trusted projects, the installed corboc language server provides diagnostics, completion, semantic colors and navigation.</description>
+
+  <depends>com.intellij.modules.platform</depends>
+  <depends>org.jetbrains.plugins.textmate</depends>
+  <depends optional="true" config-file="corbo-lsp.xml">com.intellij.modules.lsp</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <fileType name="Corbo" language="Corbo" extensions="crb;corbo"
+              implementationClass="org.omework.corbo.CorboFileType" fieldName="INSTANCE"/>
+    <lang.parserDefinition language="Corbo" implementationClass="org.omework.corbo.CorboParserDefinition"/>
+    <lang.foldingBuilder language="Corbo" implementationClass="org.omework.corbo.CorboFoldingBuilder"/>
+    <lang.syntaxHighlighterFactory language="Corbo" implementationClass="org.omework.corbo.CorboHighlighterFactory"/>
+    <!-- TextMate scopes have no global IElementType index. This provider stores
+         the scopes themselves so the editor can read each token back. -->
+    <editorHighlighterProvider filetype="Corbo"
+        implementationClass="org.jetbrains.plugins.textmate.language.syntax.highlighting.TextMateEditorHighlighterProvider"/>
+    <textmate.bundleProvider implementation="org.omework.corbo.CorboBundleProvider"/>
+    <additionalTextAttributes scheme="Default" file="colors/CorboLight.xml"/>
+    <additionalTextAttributes scheme="Darcula" file="colors/CorboDark.xml"/>
+  </extensions>
+</idea-plugin>

@@ -16,7 +16,10 @@ The earlier compiler and runtime in this tree are historical.
 [Run the first example](#build-and-run) · [Bound a vector](#bound-a-vector) · [Slice text](#slice-text) · [Schedule two tasks](#schedule-two-tasks)
 
 All four programs are Corbo. The snippets use Rust highlighting on GitHub.
-For diagnostics, navigation and syntax highlighting in VS Code, see the [Corbo extension](ide/vscode/README.md). Compiler services require a version of `corboc` with `lsp` support.
+For syntax highlighting and automatic language server setup, see the
+[IntelliJ IDEA and RustRover plugin](ide/intellij/README.md) or the
+[VS Code extension](ide/vscode/README.md). Compiler services require a version
+of `corboc` with `lsp` support.
 
 ## A field at a time
 

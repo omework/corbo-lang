@@ -1,0 +1,5 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="com.intellij">
+    <platform.lsp.integrationProvider implementation="org.omework.corbo.CorboLspProvider"/>
+  </extensions>
+</idea-plugin>

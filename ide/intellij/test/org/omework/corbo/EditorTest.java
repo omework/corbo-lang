@@ -1,0 +1,131 @@
+package org.omework.corbo;
+
+import com.intellij.lang.folding.LanguageFolding;
+import com.intellij.openapi.application.ApplicationStarter;
+import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.editor.impl.DocumentImpl;
+import com.intellij.openapi.project.ProjectManager;
+import com.intellij.psi.PsiFileFactory;
+import com.intellij.openapi.editor.colors.EditorColorsManager;
+import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
+import com.intellij.openapi.fileTypes.FileTypeManager;
+import com.intellij.testFramework.LightVirtualFile;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.HashSet;
+import com.intellij.openapi.editor.colors.EditorColorsScheme;
+import com.intellij.openapi.editor.colors.impl.EditorColorsSchemeImpl;
+import com.intellij.openapi.util.JDOMUtil;
+
+/** Test-only headless starter. Exercise the read-back step used to open an editor tab. */
+public final class EditorTest implements ApplicationStarter {
+    @Override public boolean isHeadless() { return true; }
+
+    @Override public void main(List<String> args) {
+        try {
+            var sample = """
+                struct Item { x: i64; }
+                enum Mode { Ready }
+                fn get() { let x = Item::new(); let n = 42; let s = "abc"; } // sample""";
+            var colors = EditorColorsManager.getInstance();
+            var darcula = colors.getScheme("Darcula");
+            var islands = colors.getScheme("Islands Dark");
+            // Headless startup may omit UI themes. Load this IDE's real scheme in that case.
+            if (islands == null) {
+                var loaded = new EditorColorsSchemeImpl(darcula);
+                loaded.readExternal(JDOMUtil.load(EditorTest.class, "/themes/islands/IslandSchemeDark.xml"));
+                islands = loaded;
+            }
+            var dark = Map.of("struct", 0xCF8E6D, "i64", 0xCF8E6D, "Item", 0xBCBEC4,
+                "x", 0xBCBEC4, "get", 0x56A8F5, "new", 0x56A8F5, "Ready", 0xC77DBB,
+                "42", 0x2AACB8, "abc", 0x6AAB73, "// sample", 0x7A7E85);
+            for (var name : List.of("item.crb", "item.corbo")) {
+                highlight(name, sample, darcula, dark);
+                highlight(name, sample, islands, dark);
+                highlight(name, sample, colors.getScheme("Default"), Map.of("Item", 0x36383D, "i64", 0x95451D));
+                ReadAction.run(() -> checkFolding(name));
+            }
+            for (var arg : args.subList(1, args.size())) {
+                var path = Path.of(arg);
+                highlight(path.getFileName().toString(), Files.readString(path), islands, Map.of());
+            }
+            System.out.println("Corbo editor checks passed.");
+            System.exit(0);
+        } catch (Throwable failure) {
+            failure.printStackTrace();
+            System.exit(1);
+        }
+    }
+
+    private static void checkFolding(String name) {
+        var type = FileTypeManager.getInstance().getFileTypeByFileName(name);
+        var project = ProjectManager.getInstance().getDefaultProject();
+        var text = """
+            struct Item {
+                new() {
+                    let s = "}";
+                    if true {
+                        let c = '{'; // }
+                    }
+                    if false {}
+                }
+            }
+            fn incomplete() {
+            """;
+        var psi = PsiFileFactory.getInstance(project).createFileFromText(name, type, text);
+        var builder = LanguageFolding.INSTANCE.forLanguage(psi.getLanguage());
+        if (!"Corbo".equals(psi.getLanguage().getID()) || builder == null) {
+            throw new AssertionError("No Corbo folding for " + psi.getLanguage());
+        }
+        var document = new DocumentImpl(text);
+        var regions = LanguageFolding.buildFoldingDescriptors(builder, psi, document, false);
+        var pairs = new java.util.HashSet<String>();
+        for (var region : regions) {
+            var range = region.getRange();
+            if (!"{…}".equals(region.getPlaceholderText()) || builder.isCollapsedByDefault(region)) {
+                throw new AssertionError(region);
+            }
+            pairs.add(document.getLineNumber(range.getStartOffset()) + "-" +
+                      document.getLineNumber(range.getEndOffset() - 1));
+        }
+        if (regions.length != 3 || !pairs.equals(java.util.Set.of("0-8", "1-7", "3-5"))) {
+            throw new AssertionError(pairs);
+        }
+        System.out.println("Nested folding passed for " + name);
+    }
+
+    private static void highlight(String name, String text, EditorColorsScheme scheme, Map<String, Integer> expected) {
+        var type = FileTypeManager.getInstance().getFileTypeByFileName(name);
+        if (!"Corbo".equals(type.getName()) || type.getIcon() == null) throw new AssertionError(name);
+        var file = new LightVirtualFile(name, type, text);
+        var editor = EditorHighlighterFactory.getInstance().createEditorHighlighter(file, scheme, null);
+        editor.setText(text);
+        var missing = new HashSet<>(expected.keySet());
+        int end = 0, items = 0;
+        for (var token = editor.createIterator(0); !token.atEnd(); token.advance()) {
+            if (token.getStart() != end || token.getEnd() <= end) throw new AssertionError(name);
+            // 0.1.1 crashed here when the default storage looked up token index -1.
+            var color = token.getTextAttributes().getForegroundColor();
+            end = token.getEnd();
+            var word = text.substring(token.getStart(), end);
+            int rgb = color == null ? -1 : color.getRGB() & 0xFFFFFF;
+            // The lexer may include the closing quote with the string content.
+            if (expected.containsKey("abc") && word.contains("abc")) word = "abc";
+            if (expected.containsKey(word)) {
+                if (rgb != expected.get(word)) throw new AssertionError(scheme.getName() + " " + word + " " + color);
+                if (word.equals("Ready") && token.getTextAttributes().getFontType() != java.awt.Font.ITALIC) {
+                    throw new AssertionError("Expected italic enum variant");
+                }
+                if (word.equals("Item")) items++;
+                missing.remove(word);
+            }
+        }
+        if (end != text.length() || !missing.isEmpty() || (!expected.isEmpty() && items != 2)) {
+            throw new AssertionError(name + " missing " + missing);
+        }
+        System.out.println("Highlighted " + name + " in " + scheme.getName());
+    }
+}

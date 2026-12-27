@@ -32,7 +32,9 @@ keep highlighting and themes with no compiler process.
 
 Corbo Night uses a charcoal editor with mint keywords and contracts, pale blue
 types, gold functions, lilac fields and constants, pink strings and green
-annotations. Try the [batch example](../../examples/current/src/main.crb)
+annotations. Struct declarations and uses keep the same pale blue in
+Corbo Night whether the server is running or the grammar is working alone.
+Try the [batch example](../../examples/current/src/main.crb)
 or [Vector](../../stdlib/src/collections.crb).
 
 ```corbo
