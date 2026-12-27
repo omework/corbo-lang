@@ -12,6 +12,17 @@ See the [cycle report](cycles/STDLIB_45B3684.md) and [guides](README.md). Earlie
 
 ---
 
+## Exhaustive C++ generation from PostAST
+
+- [x] Make the typed PostAST and physical memory plan the only C++ inputs.
+- [x] Inventory every `Operation` variant with an explicit backend disposition.
+- [x] Inventory nested type, predicate, call, iteration, async, foreign and runtime-check variants.
+- [x] Inventory native layouts, value storage, backing storage, datastacks, budgets, cursors and cleanup actions.
+- [x] Audit each concrete handoff before emission and reject leaked abstract-only representations.
+- [x] Emit control from execution moments/edges and storage from the physical plan without semantic re-resolution.
+- [x] Apply planned cleanup for `break`, `continue` and `return` paths.
+- [x] Keep the test suite as validation evidence rather than as the scope definition.
+
 ## PostAST rule verification — current work
 
 - [x] Separate PostAST-only verifier and guarded-flow foundation.

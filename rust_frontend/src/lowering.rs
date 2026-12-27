@@ -5,7 +5,7 @@
 //! memory planning. It does not inspect source syntax or resolve names/types.
 
 use crate::{memory_plan, post_ast::*};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoweringPreparationError {
@@ -29,123 +29,6 @@ pub fn prepare(planned: PlannedPostAst) -> Result<LoweringReadyPostAst, Vec<Lowe
             errors.push(LoweringPreparationError::MissingEntryBody(entry));
         }
     }
-    let layout_by_type = planned
-        .layouts
-        .layouts
-        .iter()
-        .map(|layout| (layout.ty, layout.id))
-        .collect::<HashMap<_, _>>();
-
-    let mut frames = vec![];
-    for frame in &post.async_frames {
-        let Some(&layout) = layout_by_type.get(&frame.state_type) else {
-            errors.push(LoweringPreparationError::MissingLayout(frame.state_type));
-            continue;
-        };
-        let physical_layout = &planned.layouts.layouts[layout.0 as usize];
-        let Some(state_offset) = physical_layout
-            .fields
-            .iter()
-            .find(|field| field.field == frame.state_field)
-            .map(|field| field.byte_offset)
-        else {
-            errors.push(LoweringPreparationError::MissingLayout(frame.state_type));
-            continue;
-        };
-        let live = frame
-            .suspensions
-            .iter()
-            .flat_map(|id| &post.execution.suspensions[id.0 as usize].live_values)
-            .copied()
-            .collect::<HashSet<_>>();
-        let mut saved = vec![];
-        for slot in &frame.slots {
-            let value = live.iter().copied().find(|value| {
-                matches!(
-                    post.values.entries[value.0 as usize].definition,
-                    ValueDefinition::Parameter(binding) if binding == slot.binding
-                ) || matches!(
-                    post.values.provenance[post.values.entries[value.0 as usize].provenance.0 as usize].kind,
-                    ProvenanceKind::Binding(binding) if binding == slot.binding
-                )
-            });
-            // The semantic frame is deliberately conservative and contains
-            // every body binding. Only bindings proven live at a suspension
-            // become saved state. Non-live slots need no lowering entry.
-            let Some(value) = value else { continue; };
-            saved.push(SavedStateValue {
-                value,
-                field: slot.field,
-                byte_offset: physical_layout
-                    .fields
-                    .iter()
-                    .find(|field| field.field == slot.field)
-                    .map(|field| field.byte_offset)
-                    .expect("async fields are members of the planned state type"),
-                dependencies: post.values.entries[value.0 as usize].dependencies,
-            });
-        }
-        let transitions = frame
-            .suspensions
-            .iter()
-            .enumerate()
-            .flat_map(|(index, suspension)| {
-                let point = &post.execution.suspensions[suspension.0 as usize];
-                std::iter::once(&point.resumptions.first)
-                    .chain(&point.resumptions.rest)
-                    .map(move |resume| AsyncTransition {
-                        suspension: *suspension,
-                        resume: resume.moment,
-                        discriminant: index as u64 + 1,
-                    })
-            })
-            .collect();
-        frames.push(AsyncFrameLayout {
-            body: frame.body,
-            ty: frame.state_type,
-            layout,
-            state_field: frame.state_field,
-            state_offset,
-            completed_discriminant: frame.suspensions.len() as u64 + 1,
-            saved,
-            transitions,
-        });
-    }
-
-    let mut operands = vec![];
-    let mut seen_operands = HashSet::new();
-    for body in &post.bodies {
-        for operation in &body.operations {
-            let foreign_operands: &[ForeignOperand] = match operation {
-                Operation::ForeignC(operation) => &operation.operands,
-                Operation::ForeignCpp(operation) => &operation.operands,
-                Operation::ForeignAssembly(operation) => &operation.operands,
-                _ => continue,
-            };
-            let region = match operation {
-                Operation::ForeignC(operation) => operation.region,
-                Operation::ForeignCpp(operation) => operation.region,
-                Operation::ForeignAssembly(operation) => operation.region,
-                _ => unreachable!(),
-            };
-            for operand in foreign_operands {
-                if !seen_operands.insert(operand.id) {
-                    continue;
-                }
-                let Some(&layout) = layout_by_type.get(&operand.ty) else {
-                    errors.push(LoweringPreparationError::MissingLayout(operand.ty));
-                    continue;
-                };
-                operands.push(ForeignOperandLayout {
-                    operand: operand.id,
-                    region,
-                    value: operand.value,
-                    layout,
-                });
-            }
-        }
-    }
-
     let used_intrinsics = post
         .bodies
         .iter()
@@ -167,11 +50,8 @@ pub fn prepare(planned: PlannedPostAst) -> Result<LoweringReadyPostAst, Vec<Lowe
     }
     let reachable_functions = reachable_functions(post);
     Ok(LoweringReadyPostAst {
-        foreign: ForeignEmissionPlan {
-            regions: post.foreign_regions.clone(),
-            operands,
-        },
-        async_states: AsyncStatePlan { frames },
+        foreign: planned.foreign.clone(),
+        async_states: planned.async_states.clone(),
         runtime,
         reachable_functions,
         planned,

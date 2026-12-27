@@ -17,12 +17,34 @@ static inline bool vector_pop(CorboRegion *region, void *output) {
     memcpy(output, region->data + region->len * region->width, region->width);
     return true;
 }
+static inline void corbo_region_clear(CorboRegion *region) {
+    if (region->destroy != NULL)
+        for (size_t at = region->len; at != 0;)
+            region->destroy(region->data + --at * region->width);
+    corbo_region_shrink(region, region->len);
+}
 static inline void vector_remove(CorboRegion *region, size_t index, void *output) {
     if (index >= region->len) corbo_fail("corbo: vector index out of bounds");
     memcpy(output, region->data + index * region->width, region->width);
     corbo_region_shrink(region, 1);
     memmove(region->data + index * region->width, region->data + (index + 1) * region->width,
             (region->len - index) * region->width);
+}
+static inline void vector_insert(CorboRegion *region, size_t index, const void *input) {
+    if (index > region->len) corbo_fail("corbo: vector insertion index out of bounds");
+    size_t previous = region->len;
+    corbo_region_append(region, 1);
+    memmove(region->data + (index + 1) * region->width,
+            region->data + index * region->width,
+            (previous - index) * region->width);
+    memcpy(region->data + index * region->width, input, region->width);
+}
+static inline void vector_replace(CorboRegion *region, size_t index,
+                                  const void *input, void *previous) {
+    if (index >= region->len) corbo_fail("corbo: vector replacement index out of bounds");
+    void *slot = region->data + index * region->width;
+    memcpy(previous, slot, region->width);
+    memcpy(slot, input, region->width);
 }
 static inline void region_append(CorboRegion *region, const void *bytes, size_t count) {
     void *destination = corbo_region_append(region, count);

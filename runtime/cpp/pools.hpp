@@ -20,6 +20,14 @@ struct corbo_allocation {
     uint8_t *slot;
     size_t index;
 };
+// Query capacity without mutating the pool. Runtime checks use the same
+// cursor/hole policy as `corbo_pool_take`; code generation never reconstructs
+// this bookkeeping from source-level pool syntax.
+static inline bool corbo_pool_can_take(const corbo_pool *descriptor, size_t required) {
+    if (descriptor == NULL || descriptor->state == NULL) return false;
+    const corbo_pool_state *pool = descriptor->state;
+    return required <= pool->capacity - pool->live_count;
+}
 // Initialize a pool from addresses selected by the compiler's memory plan.
 // No cursor movement or hidden storage choice is allowed in this entry point.
 static inline void corbo_pool_init_planned(corbo_pool *descriptor,

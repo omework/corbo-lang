@@ -645,6 +645,12 @@ pub struct PlannedPostAst {
     pub sharing: Vec<ExclusiveReservationGroup>,
     pub storage: StoragePlan,
     pub cleanup: CleanupPlan,
+    /// Physical state-machine layouts derived from resolved async frames and
+    /// target layouts.  Backends consume this table directly and never
+    /// reconstruct liveness or frame offsets.
+    pub async_states: AsyncStatePlan,
+    /// Physical layouts for every operand crossing a foreign boundary.
+    pub foreign: ForeignEmissionPlan,
     pub physical_proofs: Vec<PhysicalPlanningProof>,
     pub realization: Vec<PhysicalPlacementEvidence>,
 }

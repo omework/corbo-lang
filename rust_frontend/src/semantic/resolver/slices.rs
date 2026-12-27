@@ -247,6 +247,17 @@ impl Resolver<'_> {
             .unwrap();
         let out_of_bounds = error.variants.first;
         let not_char_boundary = error.variants.rest[0];
+        let result_shape = self
+            .p
+            .declarations
+            .enums
+            .iter()
+            .find(|enumeration| enumeration.ty == output)
+            .expect("result type was materialized above");
+        let success = result_shape.variants.first;
+        let failure = result_shape.variants.rest[0];
+        let success_payload = self.p.declarations.variants[success.0 as usize].fields[0];
+        let failure_payload = self.p.declarations.variants[failure.0 as usize].fields[0];
         self.cover(
             range,
             SyntaxDisposition::Operations(NonEmpty {
@@ -261,6 +272,10 @@ impl Resolver<'_> {
             end,
             length,
             valid,
+            success,
+            failure,
+            success_payload,
+            failure_payload,
             out_of_bounds,
             not_char_boundary,
             view,

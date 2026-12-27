@@ -13,8 +13,9 @@ of its trivial object representation.
 
 The foreign forms are `@c { ... }`, `@c++ { ... }` and `@asm { ... }`. All require
 an enclosing `@unchecked`. Existing implementation blocks were rewritten as
-`@c++`; the language retains `@c` regions (reference lexer/grammar restored,
-parser/backend integration pending). This does not retain the former
+`@c++`; the language retains `@c` regions, which are parsed, resolved into
+foreign PostAST fragments and emitted verbatim through the C++ translation
+unit. This does not retain the former
 C compilation path. The unchecked block's foreign effects remain the developer's
 responsibility; restrictions on compiler-generated C++ do not forbid a developer
 from using richer C++ facilities explicitly inside that block.
@@ -41,3 +42,22 @@ Windows ARM64 native execution remains deferred. The compiler repository keeps
 record; the cycle report records the completed fixed point and the exact scope of the
 focused execution evidence. Full-source verification currently takes roughly
 eleven minutes per emission; this is a known performance cost, not a skipped check.
+
+## Exhaustive completion criterion
+
+Backend completion is defined by the representation inventory, not by the test
+suite. `rust_frontend/src/cpp_backend_inventory.rs` contains exhaustive Rust
+matches for executable PostAST operations and for the nested semantic and
+physical variants consumed by generation. Adding an enum variant makes the
+compiler fail to build until the new representation receives an explicit
+backend disposition.
+
+Before generating declarations, the backend traverses the concrete program and
+its memory plan. Concrete occurrences classified as abstract-only are rejected;
+they are never silently skipped and never translated by repeating semantic
+resolution. Operations classified as execution-graph or physical-plan units are
+realized at their resolved moments or through their planned storage/cleanup
+records rather than at their lexical operation site.
+
+The detailed inventory is recorded in
+[`architecture/CPP_BACKEND_INVENTORY.md`](architecture/CPP_BACKEND_INVENTORY.md).

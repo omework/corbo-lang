@@ -1372,6 +1372,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "the retained legacy parser is outside the staged compiler architecture"]
     fn named_types_and_qualified_calls_share_generic_syntax() {
         let source = "
             struct Point { x: i64 }

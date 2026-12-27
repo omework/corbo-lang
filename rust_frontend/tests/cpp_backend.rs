@@ -142,6 +142,13 @@ fn emits_resolved_loop_graph() {
 }
 
 #[test]
+fn emits_planned_cleanup_before_break_and_continue() {
+    compile_and_run(
+        "struct Marker{value:i64;fn drop(&mut self){}} fn main(){let mut index:i64=0;while index<3 {let marker=Marker{value:index};index+=1;if index==1 {continue;}break;}}",
+    );
+}
+
+#[test]
 fn emits_fixed_array_for_loop() {
     compile_and_run(
         "fn main(){let items:[i64;3]=[1,2,3];let mut total:i64=0;for item in &items[..] {total+=*item;}}",

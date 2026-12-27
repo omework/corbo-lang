@@ -594,7 +594,7 @@ impl Renderer {
         match ty {
             Type::Void => format!("void{}", if name.is_empty() { "" } else { " " }) + name,
             Type::Bool => format!("bool{}", if name.is_empty() { "" } else { " " }) + name,
-            Type::Char => format!("unsigned char{}", if name.is_empty() { "" } else { " " }) + name,
+            Type::Char => format!("char{}", if name.is_empty() { "" } else { " " }) + name,
             Type::Signed { bits } => {
                 format!("std::int{bits}_t{}", if name.is_empty() { "" } else { " " }) + name
             }

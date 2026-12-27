@@ -3,7 +3,7 @@
 //! `translate` builds a typed C++ IR from `PlannedPostAst`; `emit` only renders
 //! that IR. No AST, token or source-text access is permitted in this module.
 
-use crate::{cpp_ir, memory_plan, post_ast::*};
+use crate::{cpp_backend_inventory as inventory, cpp_ir, memory_plan, post_ast::*};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -35,6 +35,11 @@ pub enum CppBackendError {
         operation: OperationId,
         representation: &'static str,
     },
+    UnlowerableConcreteRepresentation {
+        operation: Option<OperationId>,
+        representation: &'static str,
+    },
+    UnsupportedExternalType(TypeId),
 }
 
 pub fn emit(program: &PlannedPostAst) -> Result<CppTranslationUnit, Vec<CppBackendError>> {
@@ -54,6 +59,8 @@ struct Backend<'a> {
     post: &'a PostAst,
     layouts: HashMap<TypeId, &'a TypeLayout>,
     errors: Vec<CppBackendError>,
+    current_async: Option<BodyId>,
+    cleanup_emission: u64,
 }
 
 impl<'a> Backend<'a> {
@@ -70,6 +77,8 @@ impl<'a> Backend<'a> {
             post,
             layouts,
             errors: Vec::new(),
+            current_async: None,
+            cleanup_emission: 0,
         }
     }
 
@@ -85,19 +94,23 @@ impl<'a> Backend<'a> {
             self.errors.push(CppBackendError::MissingEntryPoint);
             return Err(self.errors);
         };
+        self.audit_representation_inventory();
 
         let mut generated = Vec::new();
         generated.extend(self.runtime_helpers());
         generated.extend(self.type_representations());
         generated.extend(self.function_declarations());
         generated.extend(self.destructor_declarations());
+        generated.extend(self.launch_adapters());
         generated.extend(self.function_definitions());
         generated.extend(self.destructor_definitions());
 
-        let mut declarations = vec![cpp_ir::Declaration::Namespace(cpp_ir::Namespace {
+        let mut declarations = self.foreign_headers();
+        declarations.extend(self.external_declarations());
+        declarations.push(cpp_ir::Declaration::Namespace(cpp_ir::Namespace {
             name: "corbo_generated".to_owned(),
             declarations: generated,
-        })];
+        }));
         if let Some(main) = self.entry_definition(entry) {
             declarations.push(cpp_ir::Declaration::Function(main));
         }
@@ -110,17 +123,444 @@ impl<'a> Backend<'a> {
                 cpp_ir::Include::System("cstddef"),
                 cpp_ir::Include::System("cstdint"),
                 cpp_ir::Include::System("cstring"),
+                cpp_ir::Include::System("cmath"),
+                cpp_ir::Include::System("limits"),
+                cpp_ir::Include::System("type_traits"),
+                cpp_ir::Include::System("utility"),
                 cpp_ir::Include::Local("corbo_runtime.hpp".to_owned()),
             ],
             declarations,
         })
     }
 
+    /// Audit the complete semantic/physical handoff before emitting code.
+    ///
+    /// The exhaustive matches live in `cpp_backend_inventory`; this traversal
+    /// proves that every representation present in this concrete program has
+    /// been classified and that abstract-only forms do not leak into C++.
+    fn audit_representation_inventory(&mut self) {
+        inventory::planned_handoff(self.planned);
+        for ty in &self.post.types.entries {
+            let _ = inventory::ty(&ty.kind);
+            if let TypeDefinition::Numeric(numeric) = &ty.kind {
+                let _ = inventory::numeric(*numeric);
+            }
+        }
+        for constant in &self.post.declarations.constants {
+            let _ = inventory::constant(&constant.value);
+        }
+        for place in &self.post.objects.places {
+            let _ = inventory::place_root(&place.root);
+            for projection in &place.projections {
+                let _ = inventory::place_projection(projection);
+            }
+        }
+        for moment in &self.post.execution.execution_moments {
+            let _ = inventory::execution_phase(&moment.phase);
+        }
+        for instance in &self.post.declarations.instances {
+            let _ = inventory::instance_resolution(&instance.resolution);
+        }
+        for default in &self.post.declarations.defaults {
+            let _ = inventory::default_initialization(&default.kind);
+        }
+        for equality in &self.post.contracts.equality {
+            let _ = inventory::equality(&equality.kind);
+        }
+        for transfer in &self.post.transfers {
+            let _ = inventory::transfer(&transfer.mode);
+        }
+        for predicate in &self.post.execution.predicates {
+            let _ = inventory::predicate(&predicate.kind);
+        }
+        for edge in &self.post.execution.edges {
+            let _ = inventory::execution_edge(edge);
+        }
+        for check in &self.post.runtime_checks {
+            let _ = inventory::runtime_check(check);
+        }
+        for layout in &self.planned.layouts.layouts {
+            let size = inventory::layout_size(&layout.size);
+            if size.coverage == inventory::Coverage::AbstractOnly {
+                self.errors
+                    .push(CppBackendError::UnlowerableConcreteRepresentation {
+                        operation: None,
+                        representation: size.name,
+                    });
+            }
+            if let Some(native) = &layout.native {
+                let _ = inventory::native_layout(native);
+            }
+        }
+        for value in &self.planned.storage.values {
+            for alternative in
+                std::iter::once(&value.alternatives.first).chain(&value.alternatives.rest)
+            {
+                let _ = inventory::value_storage(&alternative.kind);
+                if let ValueStorageKind::None(absence) = &alternative.kind {
+                    let _ = inventory::storage_absence(absence);
+                }
+            }
+        }
+        for origin in &self.post.storage_origins {
+            let _ = inventory::storage_creation(&origin.creation);
+        }
+        for stack in &self.planned.storage.stacks {
+            let _ = inventory::stack_kind(&stack.kind);
+            let _ = inventory::memory_budget(&stack.capacity);
+        }
+        for region in &self.planned.storage.regions {
+            let _ = inventory::memory_budget(&region.size);
+        }
+        for backing in &self.planned.storage.backings {
+            let _ = inventory::backing(&backing.kind);
+        }
+        for cursor in &self.planned.storage.cursors {
+            let _ = inventory::cursor(&cursor.kind);
+        }
+        for exit in &self.planned.cleanup.exits {
+            for action in &exit.actions {
+                let _ = inventory::cleanup(action);
+            }
+        }
+        for region in &self.planned.foreign.regions {
+            for fragment in &region.fragments {
+                let _ = inventory::foreign_fragment(fragment);
+            }
+        }
+        for body in &self.post.bodies {
+            let _ = inventory::body_owner(&body.owner);
+            let concrete = match body.owner {
+                BodyOwner::Declaration(_) => false,
+                BodyOwner::Instance(instance) => matches!(
+                    self.post.declarations.instances[instance.0 as usize].resolution,
+                    InstanceResolution::Concrete
+                ),
+            };
+            for operation in &body.operations {
+                let entry = inventory::operation(operation);
+                if concrete && entry.coverage == inventory::Coverage::AbstractOnly {
+                    self.errors
+                        .push(CppBackendError::UnlowerableConcreteRepresentation {
+                            operation: Some(operation.site().id),
+                            representation: entry.name,
+                        });
+                }
+                match operation {
+                    Operation::NativeOperation(native) => {
+                        let _ = inventory::native_operation(&native.kind);
+                        if let NativeOperationKind::Primitive(primitive) = &native.kind {
+                            let _ = inventory::primitive(primitive);
+                            if let PrimitiveOperation::Runtime { kind, .. } = primitive {
+                                let _ = inventory::runtime_primitive(kind);
+                            }
+                        }
+                        if let NativeOperationKind::RuntimeLaunch { kind, .. } = &native.kind {
+                            let _ = inventory::runtime_launch(kind);
+                        }
+                        if let NativeOperationKind::Collection {
+                            operation,
+                            position: Some(position),
+                            ..
+                        } = &native.kind
+                        {
+                            let _ = inventory::collection_operation(operation);
+                            let _ = inventory::position(position);
+                        } else if let NativeOperationKind::Collection { operation, .. } =
+                            &native.kind
+                        {
+                            let _ = inventory::collection_operation(operation);
+                        }
+                    }
+                    Operation::ForControl(control) => {
+                        let _ = inventory::iteration(&control.iteration);
+                    }
+                    Operation::AwaitValue(awaited) => {
+                        let protocol = inventory::await_protocol(&awaited.protocol.protocol);
+                        if concrete
+                            && protocol.coverage == inventory::Coverage::AbstractOnly
+                            && !matches!(
+                                awaited.protocol.protocol,
+                                AwaitProtocol::ContractMethod {
+                                    target: MethodTarget::Concrete(_),
+                                    ..
+                                }
+                            )
+                        {
+                            self.errors
+                                .push(CppBackendError::UnlowerableConcreteRepresentation {
+                                    operation: Some(awaited.site.id),
+                                    representation: protocol.name,
+                                });
+                        }
+                    }
+                    Operation::IndexPlace(index) => {
+                        let _ = inventory::index_access(&index.access);
+                        if concrete && matches!(index.access, ResolvedIndexAccess::Intrinsic { .. })
+                        {
+                            self.errors
+                                .push(CppBackendError::UnlowerableConcreteRepresentation {
+                                    operation: Some(index.site.id),
+                                    representation: "IntrinsicIndexAccess",
+                                });
+                        }
+                    }
+                    Operation::SliceView(slice) => {
+                        let _ = inventory::slice_access(&slice.access);
+                        if concrete && matches!(slice.access, ResolvedSliceAccess::Intrinsic { .. })
+                        {
+                            self.errors
+                                .push(CppBackendError::UnlowerableConcreteRepresentation {
+                                    operation: Some(slice.site.id),
+                                    representation: "IntrinsicSliceAccess",
+                                });
+                        }
+                    }
+                    Operation::RuntimeCheckOperation(check) => {
+                        let _ = inventory::failure(&check.failure);
+                    }
+                    Operation::Dereference(value) => {
+                        let _ = inventory::dereference(&value.access);
+                    }
+                    Operation::RepeatArray(value) => {
+                        let replication = inventory::replication(&value.replication.strategy);
+                        if concrete && replication.coverage == inventory::Coverage::AbstractOnly {
+                            self.errors
+                                .push(CppBackendError::UnlowerableConcreteRepresentation {
+                                    operation: Some(value.site.id),
+                                    representation: replication.name,
+                                });
+                        }
+                    }
+                    Operation::PropagateResult(value) => {
+                        let _ = inventory::error_conversion(&value.conversion);
+                    }
+                    Operation::PatternMatches(value) => {
+                        let _ = inventory::pattern_test(&value.test);
+                    }
+                    Operation::InitializeDefault(value) if concrete => {
+                        if self.default_plan_requires_runtime_binding(value.plan) {
+                            self.errors
+                                .push(CppBackendError::UnlowerableConcreteRepresentation {
+                                    operation: Some(value.site.id),
+                                    representation: "IntrinsicDefaultInitialization",
+                                });
+                        }
+                    }
+                    Operation::ForeignC(foreign) => {
+                        let _ = inventory::foreign_effects(&foreign.effects);
+                        for operand in &foreign.operands {
+                            let _ = inventory::foreign_operand(&operand.mode);
+                        }
+                    }
+                    Operation::ForeignCpp(foreign) => {
+                        let _ = inventory::foreign_effects(&foreign.effects);
+                        for operand in &foreign.operands {
+                            let _ = inventory::foreign_operand(&operand.mode);
+                        }
+                    }
+                    Operation::ForeignAssembly(foreign) => {
+                        let _ = inventory::foreign_effects(&foreign.effects);
+                        for operand in &foreign.operands {
+                            let _ = inventory::foreign_operand(&operand.mode);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn default_plan_requires_runtime_binding(&self, plan: DefaultPlanId) -> bool {
+        match &self.post.declarations.defaults[plan.0 as usize].kind {
+            DefaultInitializationKind::Intrinsic(_) => true,
+            DefaultInitializationKind::Struct(fields)
+            | DefaultInitializationKind::Variant { fields, .. } => fields
+                .iter()
+                .any(|field| self.default_plan_requires_runtime_binding(field.plan)),
+            DefaultInitializationKind::Tuple(elements) => elements
+                .iter()
+                .any(|element| self.default_plan_requires_runtime_binding(*element)),
+            DefaultInitializationKind::Array { element, .. } => {
+                self.default_plan_requires_runtime_binding(*element)
+            }
+            DefaultInitializationKind::EmptyNative | DefaultInitializationKind::Constant(_) => {
+                false
+            }
+        }
+    }
+
+    fn foreign_headers(&self) -> Vec<cpp_ir::Declaration> {
+        let mut headers = self
+            .planned
+            .foreign
+            .regions
+            .iter()
+            .flat_map(|region| region.headers.iter().cloned())
+            .collect::<Vec<_>>();
+        headers.sort();
+        headers.dedup();
+        headers
+            .into_iter()
+            .map(|header| {
+                let directive = if header.starts_with('<') || header.starts_with('"') {
+                    format!("#include {header}")
+                } else {
+                    format!("#include <{header}>")
+                };
+                cpp_ir::Declaration::Verbatim(directive)
+            })
+            .collect()
+    }
+
+    fn external_declarations(&mut self) -> Vec<cpp_ir::Declaration> {
+        let mut definitions = self
+            .post
+            .declarations
+            .functions
+            .iter()
+            .filter(|function| matches!(function.body, FunctionImplementation::External { .. }))
+            .collect::<Vec<_>>();
+        definitions.sort_by_key(|function| function.id.0);
+        definitions
+            .into_iter()
+            .filter_map(|function| {
+                let signature = &self.post.declarations.signatures[function.signature.0 as usize];
+                let Some(result) = external_type_spelling(
+                    &self.post.types.entries[signature.result.0 as usize].kind,
+                ) else {
+                    self.errors
+                        .push(CppBackendError::UnsupportedExternalType(signature.result));
+                    return None;
+                };
+                let mut parameters = Vec::new();
+                for parameter in &signature.parameters {
+                    let Some(spelling) = external_type_spelling(
+                        &self.post.types.entries[parameter.ty.0 as usize].kind,
+                    ) else {
+                        self.errors
+                            .push(CppBackendError::UnsupportedExternalType(parameter.ty));
+                        return None;
+                    };
+                    parameters.push(spelling);
+                }
+                let symbol = &self.post.symbols.entries[function.symbol.0 as usize].spelling;
+                Some(cpp_ir::Declaration::Verbatim(format!(
+                    "extern \"C\" {result} {symbol}({});",
+                    parameters.join(", ")
+                )))
+            })
+            .collect()
+    }
+
     fn runtime_helpers(&self) -> Vec<cpp_ir::Declaration> {
-        vec![cpp_ir::Declaration::Verbatim(
-            "static inline std::size_t corbo_align_size(std::size_t value, std::size_t alignment) {\n    const std::size_t mask = alignment - 1;\n    return (value + mask) & ~mask;\n}\nstatic inline std::size_t corbo_max_size(std::size_t left, std::size_t right) {\n    return left > right ? left : right;\n}\nstatic inline void corbo_store_pointer(void* destination, void* pointer) {\n    std::memcpy(destination, &pointer, sizeof(pointer));\n}\nstatic inline void* corbo_load_pointer(const void* source) {\n    void* pointer = nullptr;\n    std::memcpy(&pointer, source, sizeof(pointer));\n    return pointer;\n}\nstatic inline std::uint64_t corbo_read_discriminant(const void* value, std::size_t bytes) {\n    std::uint64_t result = 0;\n    std::memcpy(&result, value, bytes);\n    return result;\n}\nstatic inline void corbo_write_discriminant(void* value, std::size_t bytes, std::uint64_t discriminant) {\n    std::memcpy(value, &discriminant, bytes);\n}"
-                .to_owned(),
-        )]
+        let representation = r#"static inline std::size_t corbo_align_size(std::size_t value, std::size_t alignment) {
+    const std::size_t mask = alignment - 1;
+    return (value + mask) & ~mask;
+}
+static inline std::size_t corbo_max_size(std::size_t left, std::size_t right) {
+    return left > right ? left : right;
+}
+static inline void corbo_store_pointer(void* destination, void* pointer) {
+    std::memcpy(destination, &pointer, sizeof(pointer));
+}
+static inline void* corbo_load_pointer(const void* source) {
+    void* pointer = nullptr;
+    std::memcpy(&pointer, source, sizeof(pointer));
+    return pointer;
+}
+static inline std::uint64_t corbo_read_discriminant(const void* value, std::size_t bytes) {
+    std::uint64_t result = 0;
+    std::memcpy(&result, value, bytes);
+    return result;
+}
+static inline void corbo_write_discriminant(void* value, std::size_t bytes, std::uint64_t discriminant) {
+    std::memcpy(value, &discriminant, bytes);
+}
+struct corbo_generated_view { const std::uint8_t* data; std::size_t length; };
+static inline bool corbo_valid_text_range(const void* raw, std::size_t start, std::size_t end) {
+    const auto* view = reinterpret_cast<const corbo_generated_view*>(raw);
+    if (start > end || end > view->length) return false;
+    const bool start_boundary = start == view->length || (view->data[start] & 0xc0u) != 0x80u;
+    const bool end_boundary = end == view->length || (view->data[end] & 0xc0u) != 0x80u;
+    return start_boundary && end_boundary;
+}
+static inline bool corbo_valid_text_boundary(const void* raw, std::size_t boundary) {
+    const auto* view = reinterpret_cast<const corbo_generated_view*>(raw);
+    return boundary <= view->length && (boundary == view->length || (view->data[boundary] & 0xc0u) != 0x80u);
+}
+static inline bool corbo_task_await_value(void* raw, void* output, std::size_t bytes, corbo_context* context) {
+    auto* child = reinterpret_cast<corbo_task_value*>(raw)->state;
+    if (!corbo_task_await(child, context, &context->task->child_waiter)) return false;
+    if (child->failed) corbo_fail("corbo: awaited task failed");
+    if (bytes != 0) std::memcpy(output, child->result, bytes);
+    return true;
+}"#;
+        let checks = r#"template <typename Target, typename Source>
+static inline bool corbo_can_exact_numeric(Source source) {
+    if constexpr (std::is_integral_v<Source> && std::is_integral_v<Target>) {
+        if (!std::in_range<Target>(source)) return false;
+    } else if constexpr (std::is_floating_point_v<Source>) {
+        if (!std::isfinite(source)) return false;
+        const long double value = static_cast<long double>(source);
+        if (value < static_cast<long double>(std::numeric_limits<Target>::lowest()) || value > static_cast<long double>(std::numeric_limits<Target>::max())) return false;
+    }
+    const Target converted = static_cast<Target>(source);
+    return static_cast<Source>(converted) == source;
+}
+template <typename Target, typename Source>
+static inline bool corbo_exact_numeric(Source source, Target* output) {
+    if (!corbo_can_exact_numeric<Target>(source)) return false;
+    *output = static_cast<Target>(source);
+    return true;
+}
+template <typename T> static inline bool corbo_add_valid(T a, T b) {
+    if constexpr (std::is_unsigned_v<T>) return a <= std::numeric_limits<T>::max() - b;
+    if (b > 0) return a <= std::numeric_limits<T>::max() - b;
+    if (b < 0) return a >= std::numeric_limits<T>::lowest() - b;
+    return true;
+}
+template <typename T> static inline bool corbo_sub_valid(T a, T b) {
+    if constexpr (std::is_unsigned_v<T>) return a >= b;
+    if (b > 0) return a >= std::numeric_limits<T>::lowest() + b;
+    if (b < 0) return a <= std::numeric_limits<T>::max() + b;
+    return true;
+}
+template <typename T> static inline bool corbo_mul_valid(T a, T b) {
+    if (a == 0 || b == 0) return true;
+    if constexpr (std::is_unsigned_v<T>) return a <= std::numeric_limits<T>::max() / b;
+    if (a == T(-1)) return b != std::numeric_limits<T>::lowest();
+    if (b == T(-1)) return a != std::numeric_limits<T>::lowest();
+    if (a > 0) return b > 0 ? a <= std::numeric_limits<T>::max() / b : b >= std::numeric_limits<T>::lowest() / a;
+    return b > 0 ? a >= std::numeric_limits<T>::lowest() / b : a >= std::numeric_limits<T>::max() / b;
+}
+template <typename T> static inline bool corbo_neg_valid(T value) {
+    if constexpr (std::is_unsigned_v<T>) return value == 0;
+    return value != std::numeric_limits<T>::lowest();
+}
+template <typename T> static inline bool corbo_div_valid(T left, T right) {
+    return right != 0 && (!std::is_signed_v<T> || left != std::numeric_limits<T>::lowest() || right != T(-1));
+}
+static inline bool corbo_utf8_bytes_valid(const unsigned char* data, std::size_t length) {
+    std::size_t at = 0;
+    while (at < length) {
+        const unsigned char first = data[at++];
+        if (first < 0x80u) continue;
+        std::size_t extra = first >= 0xc2u && first <= 0xdfu ? 1 : first >= 0xe0u && first <= 0xefu ? 2 : first >= 0xf0u && first <= 0xf4u ? 3 : 99;
+        if (extra == 99 || extra > length - at) return false;
+        if (extra >= 1 && (data[at] & 0xc0u) != 0x80u) return false;
+        if (extra >= 2 && (data[at + 1] & 0xc0u) != 0x80u) return false;
+        if (extra == 3 && (data[at + 2] & 0xc0u) != 0x80u) return false;
+        if (extra >= 2 && ((first == 0xe0u && data[at] < 0xa0u) || (first == 0xedu && data[at] >= 0xa0u))) return false;
+        if (extra == 3 && ((first == 0xf0u && data[at] < 0x90u) || (first == 0xf4u && data[at] >= 0x90u))) return false;
+        at += extra;
+    }
+    return true;
+}"#;
+        vec![
+            cpp_ir::Declaration::Verbatim(representation.to_owned()),
+            cpp_ir::Declaration::Verbatim(checks.to_owned()),
+        ]
     }
 
     /// Exhaustive type mapping. ABI size/alignment comes only from the plan.
@@ -194,7 +634,7 @@ impl<'a> Backend<'a> {
             fields: vec![cpp_ir::Field {
                 name: "storage".to_owned(),
                 ty: cpp_ir::Type::Array {
-                    element: Box::new(cpp_ir::Type::Char),
+                    element: Box::new(cpp_ir::Type::Unsigned { bits: 8 }),
                     length: size.max(1),
                 },
                 initializer: None,
@@ -203,28 +643,99 @@ impl<'a> Backend<'a> {
     }
 
     fn function_declarations(&self) -> Vec<cpp_ir::Declaration> {
-        self.post
-            .declarations
-            .instances
+        let mut declarations = Vec::new();
+        for instance in self.post.declarations.instances.iter().filter(|value| {
+            value.body.is_some() && matches!(value.resolution, InstanceResolution::Concrete)
+        }) {
+            let body = instance.body.expect("filtered body");
+            if self.async_frame(body).is_some() {
+                declarations.push(cpp_ir::Declaration::Function(async_poll_shell(
+                    instance.id,
+                    None,
+                )));
+            } else {
+                declarations.push(cpp_ir::Declaration::Function(function_shell(
+                    instance.id,
+                    None,
+                )));
+            }
+        }
+        declarations
+    }
+
+    fn launch_adapters(&self) -> Vec<cpp_ir::Declaration> {
+        let mut declarations = Vec::new();
+        for operation in self
+            .post
+            .bodies
             .iter()
-            .filter(|instance| instance.body.is_some())
-            .map(|instance| cpp_ir::Declaration::Function(function_shell(instance.id, None)))
-            .collect()
+            .filter(|body| self.concrete_body(body))
+            .flat_map(|body| &body.operations)
+        {
+            let Operation::NativeOperation(native) = operation else {
+                continue;
+            };
+            let NativeOperationKind::RuntimeLaunch { task, .. } = &native.kind else {
+                continue;
+            };
+            let task_ty = self.post.values.entries[task.0 as usize].ty;
+            let source = match self.post.types.entries[task_ty.0 as usize].kind {
+                TypeDefinition::Closure { captures, .. } => {
+                    let Some(target) = self.post.contracts.captures[captures.0 as usize].call
+                    else {
+                        continue;
+                    };
+                    format!("{}(output, arguments, state);", function_name(target))
+                }
+                TypeDefinition::Callable(_) => format!(
+                    "void* function = corbo_load_pointer(state);\n    void* environment = corbo_load_pointer(reinterpret_cast<unsigned char*>(state) + sizeof(void*));\n    reinterpret_cast<void (*)(void*, void**, void*)>(function)(output, arguments, environment);"
+                ),
+                _ => continue,
+            };
+            declarations.push(cpp_ir::Declaration::Verbatim(format!(
+                "static bool corbo_launch_poll_{}(void* state, void* output, corbo_context*) {{\n    void* arguments[1] = {{}};\n    {}\n    return true;\n}}",
+                native.site.id.0,
+                source,
+            )));
+        }
+        declarations
     }
 
     fn function_definitions(&mut self) -> Vec<cpp_ir::Declaration> {
         let bodies = self.post.bodies.clone();
-        bodies
-            .into_iter()
-            .filter_map(|body| {
-                let BodyOwner::Instance(instance) = body.owner else {
-                    return None;
-                };
-                Some(cpp_ir::Declaration::Function(
-                    self.function(instance, &body),
-                ))
-            })
-            .collect()
+        let mut declarations = Vec::new();
+        for body in bodies {
+            let BodyOwner::Instance(instance) = body.owner else {
+                continue;
+            };
+            if !matches!(
+                self.post.declarations.instances[instance.0 as usize].resolution,
+                InstanceResolution::Concrete
+            ) {
+                continue;
+            }
+            let is_async = self.async_frame(body.id).is_some();
+            self.current_async = is_async.then_some(body.id);
+            let mut function = self.function(instance, &body);
+            if is_async {
+                function.name = async_poll_name(instance);
+                function.result = cpp_ir::Type::Bool;
+                function.parameters = async_poll_shell(instance, None).parameters;
+            }
+            self.current_async = None;
+            declarations.push(cpp_ir::Declaration::Function(function));
+        }
+        declarations
+    }
+
+    fn concrete_body(&self, body: &FunctionBody) -> bool {
+        match body.owner {
+            BodyOwner::Instance(instance) => matches!(
+                self.post.declarations.instances[instance.0 as usize].resolution,
+                InstanceResolution::Concrete
+            ),
+            BodyOwner::Declaration(_) => false,
+        }
     }
 
     fn destructor_declarations(&self) -> Vec<cpp_ir::Declaration> {
@@ -232,6 +743,7 @@ impl<'a> Backend<'a> {
             .contracts
             .destructors
             .iter()
+            .filter(|destructor| self.layouts.contains_key(&destructor.ty))
             .map(|destructor| {
                 cpp_ir::Declaration::Function(cpp_ir::Function {
                     linkage: cpp_ir::Linkage::Internal,
@@ -248,10 +760,15 @@ impl<'a> Backend<'a> {
     }
 
     fn destructor_definitions(&mut self) -> Vec<cpp_ir::Declaration> {
-        self.post
+        let destructors = self
+            .post
             .contracts
             .destructors
             .clone()
+            .into_iter()
+            .filter(|destructor| self.layouts.contains_key(&destructor.ty))
+            .collect::<Vec<_>>();
+        destructors
             .into_iter()
             .map(|destructor| {
                 let mut statements = self.call_hook_at(
@@ -389,11 +906,9 @@ impl<'a> Backend<'a> {
                 continue;
             }
             if matches!(component.position, PositionSelector::AllKeys) {
-                self.errors
-                    .push(CppBackendError::MissingPositionRepresentation {
-                        ty: destructor.ty,
-                        position: component.position.clone(),
-                    });
+                // Keyed collections own their payloads through `corbo_map`.
+                // `corbo_map_drop` invokes the planned payload destructor for
+                // every live key before releasing both regions.
                 continue;
             }
             let Some(offset) = self.component_offset(
@@ -464,11 +979,13 @@ impl<'a> Backend<'a> {
                     else_block: None,
                 }
             }
-            _ => {
-                self.errors
-                    .push(CppBackendError::MissingPredicateRepresentation(guard));
-                statement
-            }
+            _ => cpp_ir::Statement::If {
+                condition: self.predicate(guard),
+                then_block: cpp_ir::Block {
+                    statements: vec![statement],
+                },
+                else_block: None,
+            },
         }
     }
 
@@ -538,6 +1055,15 @@ impl<'a> Backend<'a> {
                 });
             }
         }
+        for operation in &body.operations {
+            if let Operation::AwaitValue(value) = operation {
+                statements.push(cpp_ir::Statement::Declare {
+                    ty: cpp_ir::Type::Bool,
+                    name: await_ready_name(value.source),
+                    initializer: Some(cpp_ir::Expression::Boolean(false)),
+                });
+            }
+        }
         for class in self
             .planned
             .storage
@@ -556,7 +1082,38 @@ impl<'a> Backend<'a> {
         let entry = self.post.execution.timelines[entry_timeline.0 as usize]
             .entries
             .first;
-        statements.push(cpp_ir::Statement::Goto(moment_label(entry)));
+        if let Some(frame) = self.async_frame(body.id).cloned() {
+            let mut cases = vec![cpp_ir::SwitchCase {
+                value: 0,
+                body: cpp_ir::Block {
+                    statements: vec![cpp_ir::Statement::Goto(moment_label(entry))],
+                },
+            }];
+            cases.extend(
+                frame
+                    .transitions
+                    .iter()
+                    .map(|transition| cpp_ir::SwitchCase {
+                        value: transition.discriminant,
+                        body: cpp_ir::Block {
+                            statements: vec![cpp_ir::Statement::Goto(moment_label(
+                                transition.resume,
+                            ))],
+                        },
+                    }),
+            );
+            statements.push(cpp_ir::Statement::Switch {
+                value: self.async_state_discriminant(&frame),
+                cases,
+                default: Some(cpp_ir::Block {
+                    statements: vec![cpp_ir::Statement::Return(Some(
+                        cpp_ir::Expression::Boolean(true),
+                    ))],
+                }),
+            });
+        } else {
+            statements.push(cpp_ir::Statement::Goto(moment_label(entry)));
+        }
         let moments = self
             .post
             .execution
@@ -579,7 +1136,10 @@ impl<'a> Backend<'a> {
             }
             statements.extend(self.route(&moment));
         }
-        statements.push(cpp_ir::Statement::Return(None));
+        statements.push(cpp_ir::Statement::Return(
+            self.current_async
+                .map(|_| cpp_ir::Expression::Boolean(true)),
+        ));
         function_shell(instance, Some(cpp_ir::Block { statements }))
     }
 
@@ -589,6 +1149,33 @@ impl<'a> Backend<'a> {
         body: &FunctionBody,
     ) -> Vec<cpp_ir::Statement> {
         let mut statements = Vec::new();
+        if let Some(frame) = self
+            .current_async
+            .and_then(|body| self.async_frame(body))
+            .cloned()
+        {
+            for saved in &frame.saved {
+                let pointer = byte_offset(
+                    cpp_ir::Expression::Name("state".to_owned()),
+                    saved.byte_offset,
+                );
+                statements.push(cpp_ir::Statement::Assign {
+                    destination: cpp_ir::Expression::Name(value_name(saved.value)),
+                    source: pointer.clone(),
+                });
+                if let Some(binding) = self.post.scopes.bindings.iter().find(|binding| {
+                    matches!(self.post.values.provenance[self.post.values.entries[saved.value.0 as usize].provenance.0 as usize].kind,
+                        ProvenanceKind::Binding(candidate) if candidate == binding.id)
+                        || matches!(self.post.values.entries[saved.value.0 as usize].definition,
+                            ValueDefinition::Parameter(candidate) if candidate == binding.id)
+                }) {
+                    statements.push(cpp_ir::Statement::Assign {
+                        destination: cpp_ir::Expression::Name(binding_name(binding.id)),
+                        source: pointer,
+                    });
+                }
+            }
+        }
         let signature = &self.post.declarations.signatures[self.post.declarations.instances
             [instance.0 as usize]
             .signature
@@ -600,6 +1187,9 @@ impl<'a> Backend<'a> {
             {
                 match alternative.kind {
                     ValueStorageKind::Parameter { binding } => {
+                        if self.current_async.is_some() {
+                            continue;
+                        }
                         let position = signature.parameters.iter().position(|parameter| {
                             matches!(parameter.identity, ParameterIdentity::Named { binding: candidate, .. } if candidate == binding)
                         });
@@ -802,12 +1392,16 @@ impl<'a> Backend<'a> {
     /// Exhaustive operation gate. Implemented representations produce typed
     /// C++ IR; missing ones fail compilation and can never be silently skipped.
     fn operation(&mut self, operation: &Operation) -> Vec<cpp_ir::Statement> {
+        // This call is deliberately retained: adding a PostAST operation must
+        // update the exhaustive backend inventory before this module compiles.
+        let _representation = inventory::operation(operation);
         match operation {
             Operation::CreatePool(value) => self.create_pool(value),
             Operation::NativeOperation(value) => self.native_operation(value),
             Operation::CreateClosure(value) => self.create_closure(value),
             Operation::AdaptCallable(value) => self.adapt_callable(value),
             Operation::CallableCall(value) => self.call_callable(value),
+            Operation::CreateFuture(value) => self.create_future(value),
             Operation::IntegerLiteral(value) => vec![cpp_ir::Statement::Assign {
                 destination: self.typed_value(value.result),
                 source: match value.value {
@@ -864,6 +1458,11 @@ impl<'a> Backend<'a> {
                 destination: cpp_ir::Expression::Name(binding_name(value.binding)),
                 source: cpp_ir::Expression::Name(value_name(value.value)),
             }],
+            Operation::InitializeDefault(value) => self.initialize_default(value),
+            Operation::DiscardResult(value) => vec![expression_call(
+                &destructor_name(value.destructor),
+                vec![cpp_ir::Expression::Name(value_name(value.value))],
+            )],
             Operation::ReadValue(value) => {
                 self.copy_from_pointer(value.result, evaluated_name(value.source))
             }
@@ -963,12 +1562,20 @@ impl<'a> Backend<'a> {
                 value.right,
                 cpp_ir::BinaryOperator::GreaterEqual,
             ),
-            Operation::Equal(value) => {
-                self.byte_equality(value.result, value.left, value.right, false)
-            }
-            Operation::NotEqual(value) => {
-                self.byte_equality(value.result, value.left, value.right, true)
-            }
+            Operation::Equal(value) => self.resolved_equality(
+                value.result,
+                value.left,
+                value.right,
+                value.comparison,
+                false,
+            ),
+            Operation::NotEqual(value) => self.resolved_equality(
+                value.result,
+                value.left,
+                value.right,
+                value.comparison,
+                true,
+            ),
             Operation::Negate(value) => {
                 self.unary(value.result, value.operand, cpp_ir::UnaryOperator::Negate)
             }
@@ -995,6 +1602,8 @@ impl<'a> Backend<'a> {
                     value: Box::new(self.typed_value(value.source)),
                 },
             }],
+            Operation::TextLiteral(value) => self.text_literal(value),
+            Operation::ShortCircuitAnd(_) | Operation::ShortCircuitOr(_) => Vec::new(),
             Operation::ProjectField(value) => {
                 self.project_field(value.base, value.field, value.result)
             }
@@ -1005,6 +1614,7 @@ impl<'a> Backend<'a> {
             Operation::SequenceLength(value) => self.sequence_length(value),
             Operation::SlicePlace(value) => self.slice_place(value),
             Operation::SliceView(value) => self.slice_view(value),
+            Operation::TryTextSlice(value) => self.try_text_slice(value),
             Operation::Dereference(value) => vec![cpp_ir::Statement::Assign {
                 destination: cpp_ir::Expression::Name(evaluated_name(value.result)),
                 source: cpp_ir::Expression::Call {
@@ -1033,15 +1643,19 @@ impl<'a> Backend<'a> {
             Operation::DirectCall(value) => {
                 self.call_function(value.site.id, value.target, &value.arguments, value.result)
             }
-            Operation::ExternalCall(value) => self.call_function(
-                value.site.id,
-                value.target.function,
-                &value.arguments,
-                value.result,
-            ),
+            Operation::ExternalCall(value) => self.call_external(value),
+            Operation::IntrinsicCall(value) => self.call_intrinsic(value),
             Operation::MethodCall(value) => match value.target.target {
                 MethodTarget::Concrete(target) => {
-                    self.call_function(value.site.id, target, &value.arguments, value.result)
+                    let definition = self.post.declarations.instances[target.0 as usize].definition;
+                    if matches!(
+                        self.post.declarations.functions[definition.0 as usize].body,
+                        FunctionImplementation::RuntimeJoin
+                    ) {
+                        self.join_value(value.site.id, value.result, value.target.receiver)
+                    } else {
+                        self.call_function(value.site.id, target, &value.arguments, value.result)
+                    }
                 }
                 _ => {
                     self.errors
@@ -1061,22 +1675,104 @@ impl<'a> Backend<'a> {
                 for exit in &value.outer_exits {
                     statements.extend(self.cleanup(*exit));
                 }
-                statements.push(cpp_ir::Statement::Return(None));
+                if let Some(frame) = self.current_async.and_then(|body| self.async_frame(body)) {
+                    statements.push(expression_call(
+                        "corbo_write_discriminant",
+                        vec![
+                            byte_offset(
+                                cpp_ir::Expression::Name("state".to_owned()),
+                                frame.state_offset,
+                            ),
+                            cpp_ir::Expression::Unsigned(8),
+                            cpp_ir::Expression::Unsigned(frame.completed_discriminant as u128),
+                        ],
+                    ));
+                    statements.push(cpp_ir::Statement::Return(Some(
+                        cpp_ir::Expression::Boolean(true),
+                    )));
+                } else {
+                    statements.push(cpp_ir::Statement::Return(None));
+                }
                 statements
             }
+            Operation::BreakControl(value) => {
+                self.control_exit_cleanup(value.exit, &value.outer_exits)
+            }
+            Operation::ContinueControl(value) => {
+                self.control_exit_cleanup(value.exit, &value.outer_exits)
+            }
+            Operation::PropagateResult(value) => self.propagate_result(value),
+            Operation::PropagateOption(value) => self.propagate_option(value),
+            Operation::UnwrapResult(value) => self.unwrap_variant(
+                value.subject,
+                value.success_variant,
+                value.payload,
+                value.result,
+                value.reference.is_some(),
+            ),
+            Operation::UnwrapOption(value) => self.unwrap_variant(
+                value.subject,
+                value.some,
+                value.payload,
+                value.result,
+                value.reference.is_some(),
+            ),
+            Operation::DropValue(value) => vec![expression_call(
+                &destructor_name(value.destructor),
+                vec![cpp_ir::Expression::Name(value_name(value.value))],
+            )],
+            Operation::AllocatePoolSlot(value) => {
+                self.allocate_pool_slot(value.pool, value.content, value.result)
+            }
+            Operation::TryAllocatePoolSlot(value) => self.try_allocate_pool_slot(value),
+            Operation::CreateGrowingStorage(value) => self.create_growing_storage(value),
+            Operation::GrowStorage(value) => self.grow_storage(value),
+            Operation::AddressOf(value) => vec![cpp_ir::Statement::Assign {
+                destination: self.typed_value(value.result),
+                source: cpp_ir::Expression::ReinterpretCast {
+                    ty: cpp_ir::Type::Size,
+                    value: Box::new(cpp_ir::Expression::Name(evaluated_name(value.source))),
+                },
+            }],
+            Operation::ForeignC(value) => {
+                self.foreign_region(value.region, &value.operands, &value.outputs, false)
+            }
+            Operation::ForeignCpp(value) => {
+                self.foreign_region(value.region, &value.operands, &value.outputs, false)
+            }
+            Operation::ForeignAssembly(value) => {
+                self.foreign_region(value.region, &value.operands, &value.outputs, true)
+            }
+            Operation::RuntimeCheckOperation(value) => self.runtime_check(value),
             Operation::EnterScope(value) => vec![cpp_ir::Statement::Assign {
                 destination: cpp_ir::Expression::Name(scope_cursor_name(value.scope)),
                 source: self.scope_entry_cursor(value.scope),
             }],
+            Operation::CreateContractFuture(value) => {
+                self.errors
+                    .push(CppBackendError::MissingOperationRepresentation {
+                        operation: value.site.id,
+                        representation: "abstract contract future reached concrete C++ emission",
+                    });
+                Vec::new()
+            }
             Operation::UnitValue(_)
+            | Operation::AddAssign(_)
+            | Operation::SubtractAssign(_)
+            | Operation::MultiplyAssign(_)
+            | Operation::DivideAssign(_)
+            | Operation::RemainderAssign(_)
+            | Operation::BitAndAssign(_)
+            | Operation::BitOrAssign(_)
+            | Operation::BitXorAssign(_)
+            | Operation::ShiftLeftAssign(_)
+            | Operation::ShiftRightAssign(_)
             | Operation::IfDecision(_)
             | Operation::IfLetDecision(_)
             | Operation::MatchDecision(_)
             | Operation::LoopControl(_)
             | Operation::WhileControl(_)
             | Operation::ForControl(_)
-            | Operation::BreakControl(_)
-            | Operation::ContinueControl(_)
             | Operation::BeginBranch(_)
             | Operation::CompleteBranch(_)
             | Operation::BeginLockEffect(_)
@@ -1087,20 +1783,24 @@ impl<'a> Backend<'a> {
             | Operation::CaptureCopy(_)
             | Operation::CaptureParametric(_)
             | Operation::EnterMoveBlock(_)
+            | Operation::AwaitValue(_)
+            | Operation::YieldExecution(_)
             | Operation::AdoptOwnedValue(_)
             | Operation::ReleaseOwnedValue(_) => Vec::new(),
             Operation::ExitScope(value) => self.cleanup(value.exit),
-            other => {
-                let site = other.site().id;
-                let representation = operation_representation(other);
-                self.errors
-                    .push(CppBackendError::MissingOperationRepresentation {
-                        operation: site,
-                        representation,
-                    });
-                Vec::new()
-            }
         }
+    }
+
+    fn control_exit_cleanup(
+        &mut self,
+        exit: ScopeExitId,
+        outer_exits: &[ScopeExitId],
+    ) -> Vec<cpp_ir::Statement> {
+        let mut statements = self.cleanup(exit);
+        for outer in outer_exits {
+            statements.extend(self.cleanup(*outer));
+        }
+        statements
     }
 
     fn operation_at(
@@ -1109,6 +1809,31 @@ impl<'a> Backend<'a> {
         moment: ExecutionMomentId,
     ) -> Vec<cpp_ir::Statement> {
         match operation {
+            Operation::YieldExecution(value) => {
+                let point = &self.post.execution.suspensions[value.suspension.0 as usize];
+                if moment != point.suspend {
+                    return Vec::new();
+                }
+                let mut statements = self.set_async_state(value.suspension);
+                statements.push(cpp_ir::Statement::Return(Some(
+                    cpp_ir::Expression::Boolean(false),
+                )));
+                statements
+            }
+            Operation::AwaitValue(value) => {
+                let point = &self.post.execution.suspensions[value.suspension.0 as usize];
+                if moment == value.site.execution_moments.first {
+                    return self.poll_await(value);
+                }
+                if moment == point.suspend {
+                    let mut statements = self.set_async_state(value.suspension);
+                    statements.push(cpp_ir::Statement::Return(Some(
+                        cpp_ir::Expression::Boolean(false),
+                    )));
+                    return statements;
+                }
+                Vec::new()
+            }
             Operation::AddAssign(value) => self.compound_assignment_at(
                 value.previous,
                 value.computed,
@@ -1257,6 +1982,947 @@ impl<'a> Backend<'a> {
         Vec::new()
     }
 
+    fn initialize_default(&mut self, value: &InitializeDefault) -> Vec<cpp_ir::Statement> {
+        self.default_into(
+            cpp_ir::Expression::Name(value_name(value.result)),
+            value.plan,
+        )
+    }
+
+    fn default_into(
+        &mut self,
+        destination: cpp_ir::Expression,
+        plan: DefaultPlanId,
+    ) -> Vec<cpp_ir::Statement> {
+        let plan = self.post.declarations.defaults[plan.0 as usize].clone();
+        let mut statements = Vec::new();
+        match plan.kind {
+            DefaultInitializationKind::EmptyNative => {
+                statements.push(cpp_ir::Statement::ZeroBytes {
+                    destination,
+                    bytes: cpp_ir::Expression::Unsigned(self.fixed_size(plan.ty) as u128),
+                })
+            }
+            DefaultInitializationKind::Constant(value) => {
+                if let Some(expression) = constant_expression(&value) {
+                    statements.push(cpp_ir::Statement::Assign {
+                        destination: self.typed_at(destination, plan.ty),
+                        source: expression,
+                    });
+                } else if let ConstantValue::Utf8(bytes) = value {
+                    statements.extend(self.store_utf8_descriptor(destination, plan.ty, bytes));
+                }
+            }
+            DefaultInitializationKind::Struct(fields) => {
+                statements.push(cpp_ir::Statement::ZeroBytes {
+                    destination: destination.clone(),
+                    bytes: cpp_ir::Expression::Unsigned(self.fixed_size(plan.ty) as u128),
+                });
+                for field in fields {
+                    if let Some(offset) = self.field_offset(plan.ty, field.field) {
+                        statements.extend(
+                            self.default_into(byte_offset(destination.clone(), offset), field.plan),
+                        );
+                    }
+                }
+            }
+            DefaultInitializationKind::Variant { variant, fields } => {
+                statements.push(cpp_ir::Statement::ZeroBytes {
+                    destination: destination.clone(),
+                    bytes: cpp_ir::Expression::Unsigned(self.fixed_size(plan.ty) as u128),
+                });
+                statements.extend(self.write_variant_tag(destination.clone(), plan.ty, variant));
+                for field in fields {
+                    let position = PositionSelector::VariantField {
+                        variant,
+                        field: field.field,
+                    };
+                    if let Some(offset) = self.component_offset(plan.ty, Some(variant), &position) {
+                        statements.extend(
+                            self.default_into(byte_offset(destination.clone(), offset), field.plan),
+                        );
+                    }
+                }
+            }
+            DefaultInitializationKind::Tuple(elements) => {
+                statements.push(cpp_ir::Statement::ZeroBytes {
+                    destination: destination.clone(),
+                    bytes: cpp_ir::Expression::Unsigned(self.fixed_size(plan.ty) as u128),
+                });
+                let layout = self.layouts.get(&plan.ty).copied();
+                for (index, element) in elements.into_iter().enumerate() {
+                    if let Some(offset) = layout.and_then(|layout| {
+                        layout
+                            .tuple_elements
+                            .iter()
+                            .find(|candidate| candidate.position == index as u32)
+                            .map(|candidate| candidate.byte_offset)
+                    }) {
+                        statements.extend(
+                            self.default_into(byte_offset(destination.clone(), offset), element),
+                        );
+                    }
+                }
+            }
+            DefaultInitializationKind::Array { element, count } => {
+                let element_ty = self.post.declarations.defaults[element.0 as usize].ty;
+                let stride = self.fixed_size(element_ty);
+                for index in 0..count {
+                    statements.extend(
+                        self.default_into(
+                            byte_offset(destination.clone(), index * stride),
+                            element,
+                        ),
+                    );
+                }
+            }
+            DefaultInitializationKind::Intrinsic(intrinsic) => {
+                statements.push(expression_call(
+                    &intrinsic_name(intrinsic),
+                    vec![destination, cpp_ir::Expression::Null],
+                ));
+            }
+        }
+        statements
+    }
+
+    fn typed_at(&self, address: cpp_ir::Expression, ty: TypeId) -> cpp_ir::Expression {
+        cpp_ir::Expression::Unary {
+            operator: cpp_ir::UnaryOperator::Dereference,
+            operand: Box::new(cpp_ir::Expression::ReinterpretCast {
+                ty: cpp_ir::Type::Named(type_name(ty)).pointer_to(true),
+                value: Box::new(address),
+            }),
+        }
+    }
+
+    fn text_literal(&mut self, value: &TextLiteral) -> Vec<cpp_ir::Statement> {
+        self.store_utf8_descriptor(
+            cpp_ir::Expression::Name(value_name(value.result)),
+            self.post.values.entries[value.result.0 as usize].ty,
+            value.utf8.clone(),
+        )
+    }
+
+    fn store_utf8_descriptor(
+        &mut self,
+        destination: cpp_ir::Expression,
+        ty: TypeId,
+        bytes: Vec<u8>,
+    ) -> Vec<cpp_ir::Statement> {
+        let Some(NativeDescriptorLayout::View { pointer, length }) = self
+            .layouts
+            .get(&ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(ty));
+            return Vec::new();
+        };
+        vec![
+            expression_call(
+                "corbo_store_pointer",
+                vec![
+                    byte_offset(destination.clone(), pointer),
+                    cpp_ir::Expression::ReinterpretCast {
+                        ty: cpp_ir::Type::Void.pointer_to(true),
+                        value: Box::new(cpp_ir::Expression::StringLiteral(bytes.clone())),
+                    },
+                ],
+            ),
+            cpp_ir::Statement::Assign {
+                destination: self.size_at(byte_offset(destination, length)),
+                source: cpp_ir::Expression::Unsigned(bytes.len() as u128),
+            },
+        ]
+    }
+
+    fn call_intrinsic(&mut self, value: &IntrinsicCall) -> Vec<cpp_ir::Statement> {
+        let arguments = format!("intrinsic_arguments_{}", value.site.id.0);
+        let mut statements = self.prepare_arguments(&arguments, &value.arguments);
+        statements.push(expression_call(
+            &intrinsic_name(value.target),
+            vec![
+                cpp_ir::Expression::Name(value_name(value.result)),
+                cpp_ir::Expression::Name(arguments),
+            ],
+        ));
+        statements
+    }
+
+    fn write_variant_tag(
+        &mut self,
+        destination: cpp_ir::Expression,
+        ty: TypeId,
+        variant: VariantId,
+    ) -> Vec<cpp_ir::Statement> {
+        let Some(enumeration) = self
+            .layouts
+            .get(&ty)
+            .and_then(|layout| layout.variant.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(ty));
+            return Vec::new();
+        };
+        let Some(discriminant) = enumeration
+            .variants
+            .iter()
+            .find(|candidate| candidate.variant == variant)
+            .map(|candidate| candidate.discriminant)
+        else {
+            self.errors
+                .push(CppBackendError::MissingOperationRepresentation {
+                    operation: OperationId(u32::MAX),
+                    representation: "variant discriminant layout",
+                });
+            return Vec::new();
+        };
+        vec![expression_call(
+            "corbo_write_discriminant",
+            vec![
+                destination,
+                cpp_ir::Expression::Unsigned(enumeration.discriminant_bytes as u128),
+                cpp_ir::Expression::Unsigned(discriminant as u128),
+            ],
+        )]
+    }
+
+    fn try_text_slice(&mut self, value: &TryTextSlice) -> Vec<cpp_ir::Statement> {
+        let mut view = Vec::new();
+        let Some(base) = self.contiguous_data(
+            value.source,
+            self.post.values.entries[value.view.0 as usize].ty,
+        ) else {
+            return Vec::new();
+        };
+        let view_ty = self.post.values.entries[value.view.0 as usize].ty;
+        let Some(NativeDescriptorLayout::View { pointer, length }) = self
+            .layouts
+            .get(&view_ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(view_ty));
+            return Vec::new();
+        };
+        view.push(expression_call(
+            "corbo_store_pointer",
+            vec![
+                byte_offset(cpp_ir::Expression::Name(value_name(value.view)), pointer),
+                byte_offset(base, 0),
+            ],
+        ));
+        view.push(cpp_ir::Statement::Assign {
+            destination: self.size_at(byte_offset(
+                cpp_ir::Expression::Name(value_name(value.view)),
+                length,
+            )),
+            source: cpp_ir::Expression::Binary {
+                operator: cpp_ir::BinaryOperator::Subtract,
+                left: Box::new(self.typed_value(value.end)),
+                right: Box::new(self.typed_value(value.start)),
+            },
+        });
+        let result_ty = self.post.values.entries[value.result.0 as usize].ty;
+        let result = cpp_ir::Expression::Name(value_name(value.result));
+        let success_offset = self.component_offset(
+            result_ty,
+            Some(value.success),
+            &PositionSelector::VariantField {
+                variant: value.success,
+                field: value.success_payload,
+            },
+        );
+        let failure_offset = self.component_offset(
+            result_ty,
+            Some(value.failure),
+            &PositionSelector::VariantField {
+                variant: value.failure,
+                field: value.failure_payload,
+            },
+        );
+        let (Some(success_offset), Some(failure_offset)) = (success_offset, failure_offset) else {
+            return Vec::new();
+        };
+        let error_ty = self.post.declarations.fields[value.failure_payload.0 as usize].ty;
+        let mut success = self.write_variant_tag(result.clone(), result_ty, value.success);
+        success.push(cpp_ir::Statement::CopyBytes {
+            destination: byte_offset(result.clone(), success_offset),
+            source: cpp_ir::Expression::Name(value_name(value.view)),
+            bytes: cpp_ir::Expression::Unsigned(self.fixed_size(view_ty) as u128),
+        });
+        let error_address = byte_offset(result.clone(), failure_offset);
+        let out_of_bounds = cpp_ir::Expression::Binary {
+            operator: cpp_ir::BinaryOperator::LogicalOr,
+            left: Box::new(cpp_ir::Expression::Binary {
+                operator: cpp_ir::BinaryOperator::Greater,
+                left: Box::new(self.typed_value(value.start)),
+                right: Box::new(self.typed_value(value.end)),
+            }),
+            right: Box::new(cpp_ir::Expression::Binary {
+                operator: cpp_ir::BinaryOperator::Greater,
+                left: Box::new(self.typed_value(value.end)),
+                right: Box::new(self.typed_value(value.length)),
+            }),
+        };
+        let mut failure = self.write_variant_tag(result.clone(), result_ty, value.failure);
+        failure.push(cpp_ir::Statement::ZeroBytes {
+            destination: error_address.clone(),
+            bytes: cpp_ir::Expression::Unsigned(self.fixed_size(error_ty) as u128),
+        });
+        failure.push(cpp_ir::Statement::If {
+            condition: out_of_bounds,
+            then_block: cpp_ir::Block {
+                statements: self.write_variant_tag(
+                    error_address.clone(),
+                    error_ty,
+                    value.out_of_bounds,
+                ),
+            },
+            else_block: Some(cpp_ir::Block {
+                statements: self.write_variant_tag(
+                    error_address,
+                    error_ty,
+                    value.not_char_boundary,
+                ),
+            }),
+        });
+        view.push(cpp_ir::Statement::If {
+            condition: self.predicate(value.valid),
+            then_block: cpp_ir::Block {
+                statements: success,
+            },
+            else_block: Some(cpp_ir::Block {
+                statements: failure,
+            }),
+        });
+        view
+    }
+
+    fn unwrap_variant(
+        &mut self,
+        subject: ValueId,
+        variant: VariantId,
+        field: FieldId,
+        result: ValueId,
+        reference: bool,
+    ) -> Vec<cpp_ir::Statement> {
+        let ty = self.post.values.entries[subject.0 as usize].ty;
+        let Some(offset) = self.component_offset(
+            ty,
+            Some(variant),
+            &PositionSelector::VariantField { variant, field },
+        ) else {
+            return Vec::new();
+        };
+        self.extract_at(result, subject, offset, reference)
+    }
+
+    fn propagate_result(&mut self, _value: &PropagateResult) -> Vec<cpp_ir::Statement> {
+        // Extraction, conversion, early ReturnControl and success forwarding
+        // are separate resolved operations on the two explicit branches.
+        Vec::new()
+    }
+
+    fn propagate_option(&mut self, _value: &PropagateOption) -> Vec<cpp_ir::Statement> {
+        Vec::new()
+    }
+
+    fn allocate_pool_slot(
+        &mut self,
+        pool: ValueId,
+        content: ValueId,
+        result: ValueId,
+    ) -> Vec<cpp_ir::Statement> {
+        let content_ty = self.post.values.entries[content.0 as usize].ty;
+        let result_ty = self.post.values.entries[result.0 as usize].ty;
+        let Some(NativeDescriptorLayout::Allocation { slot, .. }) = self
+            .layouts
+            .get(&result_ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(result_ty));
+            return Vec::new();
+        };
+        vec![
+            cpp_ir::Statement::If {
+                condition: cpp_ir::Expression::Unary {
+                    operator: cpp_ir::UnaryOperator::LogicalNot,
+                    operand: Box::new(cpp_ir::Expression::Call {
+                        callee: Box::new(cpp_ir::Expression::Name("corbo_pool_take".to_owned())),
+                        arguments: vec![
+                            reinterpret_pointer(
+                                "corbo_pool",
+                                cpp_ir::Expression::Name(value_name(pool)),
+                            ),
+                            reinterpret_pointer(
+                                "corbo_allocation",
+                                cpp_ir::Expression::Name(value_name(result)),
+                            ),
+                        ],
+                    }),
+                },
+                then_block: cpp_ir::Block {
+                    statements: vec![expression_call(
+                        "corbo_fail",
+                        vec![cpp_ir::Expression::StringLiteral(
+                            b"corbo: pool capacity exceeded".to_vec(),
+                        )],
+                    )],
+                },
+                else_block: None,
+            },
+            cpp_ir::Statement::CopyBytes {
+                destination: cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+                    arguments: vec![byte_offset(
+                        cpp_ir::Expression::Name(value_name(result)),
+                        slot,
+                    )],
+                },
+                source: cpp_ir::Expression::Name(value_name(content)),
+                bytes: cpp_ir::Expression::Unsigned(self.fixed_size(content_ty) as u128),
+            },
+        ]
+    }
+
+    fn try_allocate_pool_slot(&mut self, value: &TryAllocatePoolSlot) -> Vec<cpp_ir::Statement> {
+        let result_ty = self.post.values.entries[value.result.0 as usize].ty;
+        let allocation_ty = self.post.values.entries[value.allocation.0 as usize].ty;
+        let content_ty = self.post.values.entries[value.content.0 as usize].ty;
+        let ready = runtime_ready_name(value.site.id);
+        let Some(NativeDescriptorLayout::Allocation { slot, .. }) = self
+            .layouts
+            .get(&allocation_ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors
+                .push(CppBackendError::MissingLayout(allocation_ty));
+            return Vec::new();
+        };
+        let mut statements = vec![cpp_ir::Statement::Assign {
+            destination: cpp_ir::Expression::Name(ready.clone()),
+            source: cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name("corbo_pool_take".to_owned())),
+                arguments: vec![
+                    reinterpret_pointer(
+                        "corbo_pool",
+                        cpp_ir::Expression::Name(value_name(value.pool)),
+                    ),
+                    reinterpret_pointer(
+                        "corbo_allocation",
+                        cpp_ir::Expression::Name(value_name(value.allocation)),
+                    ),
+                ],
+            },
+        }];
+        let success_offset = self.component_offset(
+            result_ty,
+            Some(value.success_variant),
+            &PositionSelector::VariantField {
+                variant: value.success_variant,
+                field: value.success_payload,
+            },
+        );
+        let failure_offset = self.component_offset(
+            result_ty,
+            Some(value.failure_variant),
+            &PositionSelector::VariantField {
+                variant: value.failure_variant,
+                field: value.failure_payload,
+            },
+        );
+        let (Some(success_offset), Some(failure_offset)) = (success_offset, failure_offset) else {
+            return statements;
+        };
+        let mut success = vec![cpp_ir::Statement::CopyBytes {
+            destination: cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+                arguments: vec![byte_offset(
+                    cpp_ir::Expression::Name(value_name(value.allocation)),
+                    slot,
+                )],
+            },
+            source: cpp_ir::Expression::Name(value_name(value.content)),
+            bytes: cpp_ir::Expression::Unsigned(self.fixed_size(content_ty) as u128),
+        }];
+        success.extend(self.write_variant_tag(
+            cpp_ir::Expression::Name(value_name(value.result)),
+            result_ty,
+            value.success_variant,
+        ));
+        success.push(cpp_ir::Statement::CopyBytes {
+            destination: byte_offset(
+                cpp_ir::Expression::Name(value_name(value.result)),
+                success_offset,
+            ),
+            source: cpp_ir::Expression::Name(value_name(value.allocation)),
+            bytes: cpp_ir::Expression::Unsigned(self.fixed_size(allocation_ty) as u128),
+        });
+        let error_ty = self.post.declarations.fields[value.failure_payload.0 as usize].ty;
+        let mut failure = self.write_variant_tag(
+            cpp_ir::Expression::Name(value_name(value.result)),
+            result_ty,
+            value.failure_variant,
+        );
+        let error = byte_offset(
+            cpp_ir::Expression::Name(value_name(value.result)),
+            failure_offset,
+        );
+        failure.push(cpp_ir::Statement::ZeroBytes {
+            destination: error.clone(),
+            bytes: cpp_ir::Expression::Unsigned(self.fixed_size(error_ty) as u128),
+        });
+        failure.extend(self.write_variant_tag(error, error_ty, value.pool_full_variant));
+        failure.push(expression_call(
+            &destructor_name(value.failure_cleanup.destructor),
+            vec![cpp_ir::Expression::Name(value_name(
+                value.failure_cleanup.value,
+            ))],
+        ));
+        statements.push(cpp_ir::Statement::If {
+            condition: cpp_ir::Expression::Name(ready),
+            then_block: cpp_ir::Block {
+                statements: success,
+            },
+            else_block: Some(cpp_ir::Block {
+                statements: failure,
+            }),
+        });
+        statements
+    }
+
+    fn create_growing_storage(&mut self, value: &CreateGrowingStorage) -> Vec<cpp_ir::Statement> {
+        let Some(descriptor) = self.value_for_entity(&EntityId::Address(value.descriptor)) else {
+            self.errors
+                .push(CppBackendError::MissingOperationRepresentation {
+                    operation: value.site.id,
+                    representation: "CreateGrowingStorage descriptor",
+                });
+            return Vec::new();
+        };
+        let descriptor_ty = self.post.values.entries[descriptor.0 as usize].ty;
+        let width = match self.post.types.entries[descriptor_ty.0 as usize].kind {
+            TypeDefinition::GrowingSequence { element } => self.fixed_size(element),
+            TypeDefinition::GrowingString => 1,
+            _ => {
+                self.errors
+                    .push(CppBackendError::MissingOperationRepresentation {
+                        operation: value.site.id,
+                        representation: "CreateGrowingStorage non-region descriptor",
+                    });
+                return Vec::new();
+            }
+        };
+        let mut statements = vec![expression_call(
+            "corbo_region_init",
+            vec![
+                reinterpret_pointer(
+                    "corbo_region",
+                    cpp_ir::Expression::Name(value_name(descriptor)),
+                ),
+                cpp_ir::Expression::Unsigned(width as u128),
+                cpp_ir::Expression::Null,
+            ],
+        )];
+        statements.extend(self.materialize_transfer(value.result, descriptor));
+        statements
+    }
+
+    fn grow_storage(&mut self, value: &GrowStorage) -> Vec<cpp_ir::Statement> {
+        let collection = self.post.objects.collections[value.collection.0 as usize].clone();
+        let descriptor = match collection.descriptor {
+            CollectionDescriptor::Address(address) => self
+                .value_for_entity(&EntityId::Address(address))
+                .map(|value| cpp_ir::Expression::Name(value_name(value))),
+            CollectionDescriptor::Place(place) => self.place_address(place),
+        };
+        let Some(descriptor) = descriptor else {
+            self.errors
+                .push(CppBackendError::MissingOperationRepresentation {
+                    operation: value.site.id,
+                    representation: "GrowStorage collection descriptor",
+                });
+            return Vec::new();
+        };
+        let width = match self.post.types.entries[collection.ty.0 as usize].kind {
+            TypeDefinition::GrowingSequence { element } => self.fixed_size(element),
+            TypeDefinition::GrowingString => 1,
+            _ => {
+                self.errors
+                    .push(CppBackendError::MissingOperationRepresentation {
+                        operation: value.site.id,
+                        representation: "GrowStorage non-region collection",
+                    });
+                return Vec::new();
+            }
+        };
+        let count = if width == 1 {
+            self.typed_value(value.required_bytes)
+        } else {
+            cpp_ir::Expression::Binary {
+                operator: cpp_ir::BinaryOperator::Divide,
+                left: Box::new(cpp_ir::Expression::Binary {
+                    operator: cpp_ir::BinaryOperator::Add,
+                    left: Box::new(self.typed_value(value.required_bytes)),
+                    right: Box::new(cpp_ir::Expression::Unsigned((width - 1) as u128)),
+                }),
+                right: Box::new(cpp_ir::Expression::Unsigned(width as u128)),
+            }
+        };
+        vec![cpp_ir::Statement::Expression(cpp_ir::Expression::Call {
+            callee: Box::new(cpp_ir::Expression::Name("corbo_region_append".to_owned())),
+            arguments: vec![reinterpret_pointer("corbo_region", descriptor), count],
+        })]
+    }
+
+    fn foreign_region(
+        &mut self,
+        region: ForeignRegionId,
+        operands: &[ForeignOperand],
+        outputs: &[ForeignWriteback],
+        assembly: bool,
+    ) -> Vec<cpp_ir::Statement> {
+        let Some(region) = self
+            .planned
+            .foreign
+            .regions
+            .iter()
+            .find(|candidate| candidate.id == region)
+        else {
+            self.errors
+                .push(CppBackendError::MissingOperationRepresentation {
+                    operation: OperationId(u32::MAX),
+                    representation: "foreign region plan",
+                });
+            return Vec::new();
+        };
+        let by_id = operands
+            .iter()
+            .map(|operand| (operand.id, operand))
+            .collect::<HashMap<_, _>>();
+        let mut body = String::new();
+        for fragment in &region.fragments {
+            match fragment {
+                ForeignFragment::Text(text) => body.push_str(text),
+                ForeignFragment::Operand(id) => {
+                    let Some(operand) = by_id.get(id).copied() else {
+                        continue;
+                    };
+                    if assembly {
+                        body.push_str(&format!("%[corbo_{}]", id.0));
+                    } else {
+                        body.push_str(&foreign_operand_expression(operand));
+                    }
+                }
+            }
+        }
+        let foreign = if assembly {
+            let inputs = operands
+                .iter()
+                .map(|operand| {
+                    format!(
+                        "[corbo_{}] \"r\" ({})",
+                        operand.id.0,
+                        foreign_operand_expression(operand)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("asm volatile(R\"corbo({body})corbo\" : : {inputs} : \"memory\", \"cc\");")
+        } else {
+            body
+        };
+        let mut statements = vec![cpp_ir::Statement::Verbatim(foreign)];
+        for output in outputs {
+            statements.extend(self.copy_from_pointer(output.result, evaluated_name(output.place)));
+        }
+        statements
+    }
+
+    fn runtime_check(&mut self, value: &RuntimeCheckOperation) -> Vec<cpp_ir::Statement> {
+        let check = self.post.runtime_checks[value.requirement.0 as usize].clone();
+        let Some(condition) = self.runtime_check_condition(&check) else {
+            self.errors
+                .push(CppBackendError::MissingOperationRepresentation {
+                    operation: value.site.id,
+                    representation: "runtime check condition",
+                });
+            return Vec::new();
+        };
+        let mut failure = match value.failure {
+            FailureContinuation::Abort { .. } => vec![expression_call(
+                "corbo_fail",
+                vec![cpp_ir::Expression::StringLiteral(
+                    b"corbo: runtime check failed".to_vec(),
+                )],
+            )],
+            FailureContinuation::Propagate { value, exit } => {
+                let mut statements = self
+                    .copy_value_to_expression(cpp_ir::Expression::Name("output".to_owned()), value);
+                statements.extend(self.cleanup(exit));
+                if self.current_async.is_some() {
+                    statements.push(cpp_ir::Statement::Return(Some(
+                        cpp_ir::Expression::Boolean(true),
+                    )));
+                } else {
+                    statements.push(cpp_ir::Statement::Return(None));
+                }
+                statements
+            }
+        };
+        if failure.is_empty() {
+            return Vec::new();
+        }
+        vec![cpp_ir::Statement::If {
+            condition: cpp_ir::Expression::Unary {
+                operator: cpp_ir::UnaryOperator::LogicalNot,
+                operand: Box::new(condition),
+            },
+            then_block: cpp_ir::Block {
+                statements: std::mem::take(&mut failure),
+            },
+            else_block: None,
+        }]
+    }
+
+    fn runtime_check_condition(&mut self, check: &RuntimeCheck) -> Option<cpp_ir::Expression> {
+        let less = |left, right| cpp_ir::Expression::Binary {
+            operator: cpp_ir::BinaryOperator::Less,
+            left: Box::new(left),
+            right: Box::new(right),
+        };
+        let less_equal = |left, right| cpp_ir::Expression::Binary {
+            operator: cpp_ir::BinaryOperator::LessEqual,
+            left: Box::new(left),
+            right: Box::new(right),
+        };
+        match check {
+            RuntimeCheck::ZeroDivisor(check) => Some(cpp_ir::Expression::Binary {
+                operator: cpp_ir::BinaryOperator::NotEqual,
+                left: Box::new(self.typed_value(check.divisor)),
+                right: Box::new(cpp_ir::Expression::Unsigned(0)),
+            }),
+            RuntimeCheck::ShiftCount(check) => Some(less(
+                self.typed_value(check.count),
+                cpp_ir::Expression::Unsigned(check.width as u128),
+            )),
+            RuntimeCheck::IndexBounds(check) => Some(less(
+                self.typed_value(check.index),
+                self.typed_value(check.length),
+            )),
+            RuntimeCheck::SliceBounds(check) => Some(cpp_ir::Expression::Binary {
+                operator: cpp_ir::BinaryOperator::LogicalAnd,
+                left: Box::new(less_equal(
+                    self.typed_value(check.start),
+                    self.typed_value(check.end),
+                )),
+                right: Box::new(less_equal(
+                    self.typed_value(check.end),
+                    self.typed_value(check.length),
+                )),
+            }),
+            RuntimeCheck::Utf8Boundary(check) => Some(cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name(
+                    "corbo_valid_text_boundary".to_owned(),
+                )),
+                arguments: vec![
+                    cpp_ir::Expression::Name(evaluated_name(check.source)),
+                    self.typed_value(check.boundary),
+                ],
+            }),
+            RuntimeCheck::Variant(check) => self.variant_condition(check.subject, check.variant),
+            RuntimeCheck::Unwrap(check) => {
+                self.variant_condition(check.subject, check.success_variant)
+            }
+            RuntimeCheck::PoolCapacity { pool, required, .. } => Some(cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name("corbo_pool_can_take".to_owned())),
+                arguments: vec![
+                    reinterpret_pointer("corbo_pool", cpp_ir::Expression::Name(value_name(*pool))),
+                    self.typed_value(*required),
+                ],
+            }),
+            RuntimeCheck::IntegerOverflow(check) => self.integer_overflow_condition(check),
+            RuntimeCheck::ExactConversion(check) => {
+                let TypeDefinition::Numeric(target) =
+                    self.post.types.entries[check.target.0 as usize].kind
+                else {
+                    return None;
+                };
+                Some(cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name(format!(
+                        "corbo_can_exact_numeric<{}>",
+                        numeric_spelling(target)
+                    ))),
+                    arguments: vec![self.typed_value(check.value)],
+                })
+            }
+            RuntimeCheck::Capacity(check) => {
+                let descriptor = self.storage_value(check.storage)?;
+                Some(cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name(
+                        "corbo_region_can_append".to_owned(),
+                    )),
+                    arguments: vec![
+                        reinterpret_pointer(
+                            "corbo_region",
+                            cpp_ir::Expression::Name(value_name(descriptor)),
+                        ),
+                        self.typed_value(check.required),
+                    ],
+                })
+            }
+            RuntimeCheck::Utf8(check) => {
+                let (pointer, length) = self.view_parts(check.bytes)?;
+                Some(cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name(
+                        "corbo_utf8_bytes_valid".to_owned(),
+                    )),
+                    arguments: vec![reinterpret_pointer("const unsigned char", pointer), length],
+                })
+            }
+        }
+    }
+
+    fn integer_overflow_condition(
+        &mut self,
+        check: &IntegerOverflowCheck,
+    ) -> Option<cpp_ir::Expression> {
+        let operation = self
+            .post
+            .bodies
+            .iter()
+            .flat_map(|body| &body.operations)
+            .find(|operation| operation.site().id == check.operation)?;
+        let call = |name: &str, arguments: Vec<cpp_ir::Expression>| {
+            Some(cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name(name.to_owned())),
+                arguments,
+            })
+        };
+        match operation {
+            Operation::Add(value) => call(
+                "corbo_add_valid",
+                vec![self.typed_value(value.left), self.typed_value(value.right)],
+            ),
+            Operation::Subtract(value) => call(
+                "corbo_sub_valid",
+                vec![self.typed_value(value.left), self.typed_value(value.right)],
+            ),
+            Operation::Multiply(value) => call(
+                "corbo_mul_valid",
+                vec![self.typed_value(value.left), self.typed_value(value.right)],
+            ),
+            Operation::Divide(value) => call(
+                "corbo_div_valid",
+                vec![self.typed_value(value.left), self.typed_value(value.right)],
+            ),
+            Operation::Remainder(value) => call(
+                "corbo_div_valid",
+                vec![self.typed_value(value.left), self.typed_value(value.right)],
+            ),
+            Operation::Negate(value) => {
+                call("corbo_neg_valid", vec![self.typed_value(value.operand)])
+            }
+            Operation::AddAssign(value) => call(
+                "corbo_add_valid",
+                vec![
+                    self.typed_value(value.previous),
+                    self.typed_value(value.operand),
+                ],
+            ),
+            Operation::SubtractAssign(value) => call(
+                "corbo_sub_valid",
+                vec![
+                    self.typed_value(value.previous),
+                    self.typed_value(value.operand),
+                ],
+            ),
+            Operation::MultiplyAssign(value) => call(
+                "corbo_mul_valid",
+                vec![
+                    self.typed_value(value.previous),
+                    self.typed_value(value.operand),
+                ],
+            ),
+            Operation::DivideAssign(value) => call(
+                "corbo_div_valid",
+                vec![
+                    self.typed_value(value.previous),
+                    self.typed_value(value.operand),
+                ],
+            ),
+            Operation::RemainderAssign(value) => call(
+                "corbo_div_valid",
+                vec![
+                    self.typed_value(value.previous),
+                    self.typed_value(value.operand),
+                ],
+            ),
+            _ => None,
+        }
+    }
+
+    fn storage_value(&self, storage: StorageOriginId) -> Option<ValueId> {
+        self.post.values.entries.iter().find_map(|value| {
+            let placement = &self.post.values.placement_summaries[value.placement.0 as usize];
+            placement.origins.contains(&storage).then_some(value.id)
+        })
+    }
+
+    fn view_parts(&mut self, value: ValueId) -> Option<(cpp_ir::Expression, cpp_ir::Expression)> {
+        let ty = self.post.values.entries[value.0 as usize].ty;
+        let Some(NativeDescriptorLayout::View { pointer, length }) = self
+            .layouts
+            .get(&ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(ty));
+            return None;
+        };
+        let raw = cpp_ir::Expression::Name(value_name(value));
+        Some((
+            cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+                arguments: vec![byte_offset(raw.clone(), pointer)],
+            },
+            self.typed_at(byte_offset(raw, length), self.usize_type()?),
+        ))
+    }
+
+    fn usize_type(&self) -> Option<TypeId> {
+        self.post
+            .types
+            .entries
+            .iter()
+            .find(|ty| matches!(ty.kind, TypeDefinition::Numeric(NumericType::Usize)))
+            .map(|ty| ty.id)
+    }
+
+    fn variant_condition(
+        &mut self,
+        subject: ValueId,
+        variant: VariantId,
+    ) -> Option<cpp_ir::Expression> {
+        let ty = self.post.values.entries[subject.0 as usize].ty;
+        let layout = self.layouts.get(&ty)?.variant.as_ref()?;
+        let variant = layout
+            .variants
+            .iter()
+            .find(|candidate| candidate.variant == variant)?;
+        Some(cpp_ir::Expression::Binary {
+            operator: cpp_ir::BinaryOperator::Equal,
+            left: Box::new(cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name(
+                    "corbo_read_discriminant".to_owned(),
+                )),
+                arguments: vec![
+                    cpp_ir::Expression::Name(value_name(subject)),
+                    cpp_ir::Expression::Unsigned(layout.discriminant_bytes as u128),
+                ],
+            }),
+            right: Box::new(cpp_ir::Expression::Unsigned(variant.discriminant as u128)),
+        })
+    }
+
     fn create_pool(&mut self, value: &CreatePool) -> Vec<cpp_ir::Statement> {
         let backing = self.planned.storage.backings.iter().find_map(|backing| {
             if backing.owner != value.result {
@@ -1306,8 +2972,8 @@ impl<'a> Backend<'a> {
     }
 
     fn native_operation(&mut self, value: &NativeOperation) -> Vec<cpp_ir::Statement> {
-        match value.kind {
-            NativeOperationKind::Construct { ty } => self.construct_native(value, ty),
+        match &value.kind {
+            NativeOperationKind::Construct { ty } => self.construct_native(value, *ty),
             NativeOperationKind::FunctionItem(function) => {
                 let layout = self
                     .layouts
@@ -1335,7 +3001,7 @@ impl<'a> Backend<'a> {
                             ),
                             cpp_ir::Expression::ReinterpretCast {
                                 ty: cpp_ir::Type::Void.pointer_to(true),
-                                value: Box::new(cpp_ir::Expression::Name(function_name(function))),
+                                value: Box::new(cpp_ir::Expression::Name(function_name(*function))),
                             },
                         ],
                     ),
@@ -1351,18 +3017,1156 @@ impl<'a> Backend<'a> {
                     ),
                 ]
             }
-            NativeOperationKind::Primitive(_)
-            | NativeOperationKind::RuntimeLaunch { .. }
-            | NativeOperationKind::Join { .. }
-            | NativeOperationKind::Collection { .. } => {
+            NativeOperationKind::Primitive(primitive) => self.primitive_operation(value, primitive),
+            NativeOperationKind::RuntimeLaunch {
+                kind,
+                task,
+                function,
+            } => self.runtime_launch(value, *kind, *task, *function),
+            NativeOperationKind::Join { handle } => {
+                self.join_value(value.site.id, value.result, *handle)
+            }
+            NativeOperationKind::Collection {
+                collection,
+                operation,
+                position,
+            } => self.collection_operation(value, *collection, *operation, position.as_ref()),
+        }
+    }
+
+    fn collection_operation(
+        &mut self,
+        value: &NativeOperation,
+        collection: CollectionId,
+        operation: CollectionOperationKind,
+        _position: Option<&PositionSelector>,
+    ) -> Vec<cpp_ir::Statement> {
+        let collection_data = self.post.objects.collections[collection.0 as usize].clone();
+        let descriptor = match collection_data.descriptor {
+            CollectionDescriptor::Address(address) => self
+                .value_for_entity(&EntityId::Address(address))
+                .map(|value| cpp_ir::Expression::Name(value_name(value))),
+            CollectionDescriptor::Place(place) => self.place_address(place),
+        };
+        let Some(descriptor) = descriptor else {
+            self.errors
+                .push(CppBackendError::MissingOperationRepresentation {
+                    operation: value.site.id,
+                    representation: "collection descriptor",
+                });
+            return Vec::new();
+        };
+        match self.post.types.entries[collection_data.ty.0 as usize].kind {
+            TypeDefinition::GrowingSequence { element } => {
+                self.vector_operation(value, descriptor, element, operation)
+            }
+            TypeDefinition::GrowingString => {
+                let byte = self
+                    .post
+                    .types
+                    .entries
+                    .iter()
+                    .find(|ty| matches!(ty.kind, TypeDefinition::Numeric(NumericType::U8)))
+                    .map(|ty| ty.id);
+                let Some(byte) = byte else {
+                    self.errors
+                        .push(CppBackendError::MissingOperationRepresentation {
+                            operation: value.site.id,
+                            representation: "u8 type for String collection",
+                        });
+                    return Vec::new();
+                };
+                self.vector_operation(value, descriptor, byte, operation)
+            }
+            TypeDefinition::KeyedCollection {
+                key,
+                value: element,
+            } => self.map_operation(value, descriptor, key, element, operation),
+            _ => {
                 self.errors
                     .push(CppBackendError::MissingOperationRepresentation {
                         operation: value.site.id,
-                        representation: "NativeOperation runtime action",
+                        representation: "collection operation on non-collection type",
                     });
                 Vec::new()
             }
         }
+    }
+
+    fn runtime_launch(
+        &mut self,
+        operation: &NativeOperation,
+        kind: RuntimeLaunchKind,
+        task: ValueId,
+        _function: FunctionInstanceId,
+    ) -> Vec<cpp_ir::Statement> {
+        let task_ty = self.post.values.entries[task.0 as usize].ty;
+        let handle_ty = self.post.values.entries[operation.result.0 as usize].ty;
+        let Some(NativeDescriptorLayout::ExecutionHandle { state }) = self
+            .layouts
+            .get(&handle_ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(handle_ty));
+            return Vec::new();
+        };
+        let Some(task_layout) = self.layouts.get(&task_ty).copied() else {
+            self.errors.push(CppBackendError::MissingLayout(task_ty));
+            return Vec::new();
+        };
+        let LayoutSize::Fixed(state_bytes) = task_layout.size else {
+            self.errors
+                .push(CppBackendError::RuntimeSizedLayout(task_ty));
+            return Vec::new();
+        };
+        let (output_ty, poll) = match self.post.types.entries[task_ty.0 as usize].kind {
+            TypeDefinition::Future { body, result, .. } => {
+                let Some(frame) = self
+                    .post
+                    .async_frames
+                    .iter()
+                    .find(|frame| frame.body == body)
+                else {
+                    self.errors
+                        .push(CppBackendError::MissingOperationRepresentation {
+                            operation: operation.site.id,
+                            representation: "runtime launch future frame",
+                        });
+                    return Vec::new();
+                };
+                (result, async_poll_name(frame.function))
+            }
+            TypeDefinition::Closure { signature, .. } => (
+                self.post.declarations.signatures[signature.0 as usize].result,
+                format!("corbo_launch_poll_{}", operation.site.id.0),
+            ),
+            TypeDefinition::Callable(signature) => (
+                self.post.declarations.signatures[signature.0 as usize].result,
+                format!("corbo_launch_poll_{}", operation.site.id.0),
+            ),
+            _ => {
+                self.errors
+                    .push(CppBackendError::MissingOperationRepresentation {
+                        operation: operation.site.id,
+                        representation: "runtime launch task type",
+                    });
+                return Vec::new();
+            }
+        };
+        let output_bytes = self.fixed_size(output_ty);
+        let destroy = self
+            .post
+            .contracts
+            .destructors
+            .iter()
+            .find(|destructor| destructor.ty == task_ty)
+            .map(|destructor| cpp_ir::Expression::Name(destructor_name(destructor.id)))
+            .unwrap_or(cpp_ir::Expression::Null);
+        let local = format!("launched_task_{}", operation.site.id.0);
+        let mut statements = vec![cpp_ir::Statement::Declare {
+            ty: cpp_ir::Type::Named("corbo_task".to_owned()).pointer_to(true),
+            name: local.clone(),
+            initializer: Some(cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name(
+                    "corbo_task_from_future".to_owned(),
+                )),
+                arguments: vec![
+                    cpp_ir::Expression::Name(value_name(task)),
+                    cpp_ir::Expression::Unsigned(state_bytes as u128),
+                    cpp_ir::Expression::Unsigned(task_layout.alignment as u128),
+                    cpp_ir::Expression::Unsigned(output_bytes as u128),
+                    cpp_ir::Expression::Name(poll),
+                    destroy,
+                ],
+            }),
+        }];
+        statements.push(expression_call(
+            "corbo_store_pointer",
+            vec![
+                byte_offset(
+                    cpp_ir::Expression::Name(value_name(operation.result)),
+                    state,
+                ),
+                cpp_ir::Expression::Name(local.clone()),
+            ],
+        ));
+        statements.push(expression_call(
+            match kind {
+                RuntimeLaunchKind::Spawn => "corbo_task_spawn",
+                RuntimeLaunchKind::SpawnBlocking | RuntimeLaunchKind::Thread => "corbo_task_thread",
+            },
+            vec![cpp_ir::Expression::Name(local)],
+        ));
+        statements
+    }
+
+    fn join_value(
+        &mut self,
+        operation: OperationId,
+        result: ValueId,
+        handle: ValueId,
+    ) -> Vec<cpp_ir::Statement> {
+        let handle_ty = self.post.values.entries[handle.0 as usize].ty;
+        let TypeDefinition::ExecutionHandle {
+            result: output_ty, ..
+        } = self.post.types.entries[handle_ty.0 as usize].kind
+        else {
+            self.errors
+                .push(CppBackendError::MissingOperationRepresentation {
+                    operation,
+                    representation: "join of non-handle",
+                });
+            return Vec::new();
+        };
+        let Some(NativeDescriptorLayout::ExecutionHandle { state }) = self
+            .layouts
+            .get(&handle_ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(handle_ty));
+            return Vec::new();
+        };
+        let Some((ok, ok_field, error, error_field)) = self.result_shape(result, output_ty) else {
+            return Vec::new();
+        };
+        let result_ty = self.post.values.entries[result.0 as usize].ty;
+        let Some(ok_offset) = self.component_offset(
+            result_ty,
+            Some(ok),
+            &PositionSelector::VariantField {
+                variant: ok,
+                field: ok_field,
+            },
+        ) else {
+            return Vec::new();
+        };
+        let Some(error_offset) = self.component_offset(
+            result_ty,
+            Some(error),
+            &PositionSelector::VariantField {
+                variant: error,
+                field: error_field,
+            },
+        ) else {
+            return Vec::new();
+        };
+        let task = format!("joined_task_{}", operation.0);
+        let result = cpp_ir::Expression::Name(value_name(result));
+        let mut statements = vec![cpp_ir::Statement::Declare {
+            ty: cpp_ir::Type::Named("corbo_task".to_owned()).pointer_to(true),
+            name: task.clone(),
+            initializer: Some(cpp_ir::Expression::ReinterpretCast {
+                ty: cpp_ir::Type::Named("corbo_task".to_owned()).pointer_to(true),
+                value: Box::new(cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+                    arguments: vec![byte_offset(
+                        cpp_ir::Expression::Name(value_name(handle)),
+                        state,
+                    )],
+                }),
+            }),
+        }];
+        statements.push(expression_call(
+            "corbo_task_join",
+            vec![cpp_ir::Expression::Name(task.clone())],
+        ));
+        let mut success = self.write_variant_tag(result.clone(), result_ty, ok);
+        success.push(cpp_ir::Statement::CopyBytes {
+            destination: byte_offset(result.clone(), ok_offset),
+            source: cpp_ir::Expression::Member {
+                base: Box::new(cpp_ir::Expression::Name(task.clone())),
+                member: "result".to_owned(),
+                through_pointer: true,
+            },
+            bytes: cpp_ir::Expression::Unsigned(self.fixed_size(output_ty) as u128),
+        });
+        let error_ty = self.post.declarations.fields[error_field.0 as usize].ty;
+        let error_variant = self
+            .post
+            .declarations
+            .variants
+            .iter()
+            .find(|variant| variant.owner == error_ty)
+            .map(|variant| variant.id);
+        let mut failure = self.write_variant_tag(result.clone(), result_ty, error);
+        if let Some(error_variant) = error_variant {
+            failure.extend(self.write_variant_tag(
+                byte_offset(result.clone(), error_offset),
+                error_ty,
+                error_variant,
+            ));
+        }
+        statements.push(cpp_ir::Statement::If {
+            condition: cpp_ir::Expression::Member {
+                base: Box::new(cpp_ir::Expression::Name(task.clone())),
+                member: "failed".to_owned(),
+                through_pointer: true,
+            },
+            then_block: cpp_ir::Block {
+                statements: failure,
+            },
+            else_block: Some(cpp_ir::Block {
+                statements: success,
+            }),
+        });
+        statements.push(expression_call(
+            "corbo_task_release",
+            vec![cpp_ir::Expression::Name(task)],
+        ));
+        statements
+    }
+
+    fn result_shape(
+        &mut self,
+        result: ValueId,
+        success_ty: TypeId,
+    ) -> Option<(VariantId, FieldId, VariantId, FieldId)> {
+        let ty = self.post.values.entries[result.0 as usize].ty;
+        let mut variants = self
+            .post
+            .declarations
+            .variants
+            .iter()
+            .filter(|variant| variant.owner == ty && variant.fields.len() == 1);
+        let first = variants.next()?;
+        let second = variants.next()?;
+        let first_ty = self.post.declarations.fields[first.fields[0].0 as usize].ty;
+        if first_ty == success_ty {
+            Some((first.id, first.fields[0], second.id, second.fields[0]))
+        } else {
+            Some((second.id, second.fields[0], first.id, first.fields[0]))
+        }
+    }
+
+    fn primitive_operation(
+        &mut self,
+        operation: &NativeOperation,
+        primitive: &PrimitiveOperation,
+    ) -> Vec<cpp_ir::Statement> {
+        match primitive {
+            PrimitiveOperation::View {
+                source,
+                target: _,
+                mutable: _,
+            } => {
+                let result_ty = self.post.values.entries[operation.result.0 as usize].ty;
+                match self
+                    .layouts
+                    .get(&result_ty)
+                    .and_then(|layout| layout.native.clone())
+                {
+                    Some(NativeDescriptorLayout::ThinReference { pointer }) => {
+                        vec![expression_call(
+                            "corbo_store_pointer",
+                            vec![
+                                byte_offset(
+                                    cpp_ir::Expression::Name(value_name(operation.result)),
+                                    pointer,
+                                ),
+                                cpp_ir::Expression::Name(evaluated_name(*source)),
+                            ],
+                        )]
+                    }
+                    Some(NativeDescriptorLayout::View { .. }) => {
+                        vec![cpp_ir::Statement::CopyBytes {
+                            destination: cpp_ir::Expression::Name(value_name(operation.result)),
+                            source: cpp_ir::Expression::Name(evaluated_name(*source)),
+                            bytes: cpp_ir::Expression::Unsigned(self.fixed_size(result_ty) as u128),
+                        }]
+                    }
+                    _ => {
+                        self.errors.push(CppBackendError::MissingLayout(result_ty));
+                        Vec::new()
+                    }
+                }
+            }
+            PrimitiveOperation::TryNumericConversion { source, target } => {
+                self.try_numeric_conversion(operation, *source, *target)
+            }
+            PrimitiveOperation::ValidateUtf8 { bytes, error } => {
+                self.validate_utf8(operation, *bytes, *error)
+            }
+            PrimitiveOperation::Runtime {
+                kind,
+                suspension,
+                process_args_errors,
+            } => self.runtime_primitive(operation, *kind, *suspension, *process_args_errors),
+        }
+    }
+
+    fn try_numeric_conversion(
+        &mut self,
+        operation: &NativeOperation,
+        source: ValueId,
+        target: TypeId,
+    ) -> Vec<cpp_ir::Statement> {
+        let source_ty = self.post.values.entries[source.0 as usize].ty;
+        let Some((ok, ok_field, error, _error_field)) = self.result_shape(operation.result, target)
+        else {
+            return Vec::new();
+        };
+        let result_ty = self.post.values.entries[operation.result.0 as usize].ty;
+        let Some(ok_offset) = self.component_offset(
+            result_ty,
+            Some(ok),
+            &PositionSelector::VariantField {
+                variant: ok,
+                field: ok_field,
+            },
+        ) else {
+            return Vec::new();
+        };
+        let result = cpp_ir::Expression::Name(value_name(operation.result));
+        let target_cpp = cpp_type_spelling(&self.post.types.entries[target.0 as usize].kind);
+        let source_cpp = cpp_type_spelling(&self.post.types.entries[source_ty.0 as usize].kind);
+        let exact = cpp_ir::Expression::Call {
+            callee: Box::new(cpp_ir::Expression::Name(format!(
+                "corbo_exact_numeric<{target_cpp}, {source_cpp}>"
+            ))),
+            arguments: vec![
+                self.typed_value(source),
+                cpp_ir::Expression::ReinterpretCast {
+                    ty: cpp_ir::Type::Named(type_name(target)).pointer_to(true),
+                    value: Box::new(byte_offset(result.clone(), ok_offset)),
+                },
+            ],
+        };
+        vec![cpp_ir::Statement::If {
+            condition: exact,
+            then_block: cpp_ir::Block {
+                statements: self.write_variant_tag(result.clone(), result_ty, ok),
+            },
+            else_block: Some(cpp_ir::Block {
+                statements: self.write_variant_tag(result, result_ty, error),
+            }),
+        }]
+    }
+
+    fn validate_utf8(
+        &mut self,
+        operation: &NativeOperation,
+        bytes: ValueId,
+        error_ty: TypeId,
+    ) -> Vec<cpp_ir::Statement> {
+        let bytes_ty = self.post.values.entries[bytes.0 as usize].ty;
+        let Some(NativeDescriptorLayout::View { pointer, length }) = self
+            .layouts
+            .get(&bytes_ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(bytes_ty));
+            return Vec::new();
+        };
+        let Some((ok, ok_field, error, error_field)) =
+            self.result_shape_by_error(operation.result, error_ty)
+        else {
+            return Vec::new();
+        };
+        let result_ty = self.post.values.entries[operation.result.0 as usize].ty;
+        let Some(ok_offset) = self.component_offset(
+            result_ty,
+            Some(ok),
+            &PositionSelector::VariantField {
+                variant: ok,
+                field: ok_field,
+            },
+        ) else {
+            return Vec::new();
+        };
+        let result = cpp_ir::Expression::Name(value_name(operation.result));
+        let data = cpp_ir::Expression::Call {
+            callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+            arguments: vec![byte_offset(
+                cpp_ir::Expression::Name(value_name(bytes)),
+                pointer,
+            )],
+        };
+        let count = self.size_at(byte_offset(
+            cpp_ir::Expression::Name(value_name(bytes)),
+            length,
+        ));
+        let valid = cpp_ir::Expression::Call {
+            callee: Box::new(cpp_ir::Expression::Name(
+                "corbo_utf8_bytes_valid".to_owned(),
+            )),
+            arguments: vec![data.clone(), count.clone()],
+        };
+        let success_ty = self.post.declarations.fields[ok_field.0 as usize].ty;
+        let Some(NativeDescriptorLayout::View {
+            pointer: view_pointer,
+            length: view_length,
+        }) = self
+            .layouts
+            .get(&success_ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(success_ty));
+            return Vec::new();
+        };
+        let mut yes = self.write_variant_tag(result.clone(), result_ty, ok);
+        yes.push(expression_call(
+            "corbo_store_pointer",
+            vec![byte_offset(result.clone(), ok_offset + view_pointer), data],
+        ));
+        yes.push(cpp_ir::Statement::Assign {
+            destination: self.size_at(byte_offset(result.clone(), ok_offset + view_length)),
+            source: count,
+        });
+        let mut no = self.write_variant_tag(result.clone(), result_ty, error);
+        no.push(cpp_ir::Statement::ZeroBytes {
+            destination: byte_offset(
+                result,
+                self.component_offset(
+                    result_ty,
+                    Some(error),
+                    &PositionSelector::VariantField {
+                        variant: error,
+                        field: error_field,
+                    },
+                )
+                .unwrap_or(0),
+            ),
+            bytes: cpp_ir::Expression::Unsigned(self.fixed_size(error_ty) as u128),
+        });
+        vec![cpp_ir::Statement::If {
+            condition: valid,
+            then_block: cpp_ir::Block { statements: yes },
+            else_block: Some(cpp_ir::Block { statements: no }),
+        }]
+    }
+
+    fn result_shape_by_error(
+        &mut self,
+        result: ValueId,
+        error_ty: TypeId,
+    ) -> Option<(VariantId, FieldId, VariantId, FieldId)> {
+        let ty = self.post.values.entries[result.0 as usize].ty;
+        let mut variants = self
+            .post
+            .declarations
+            .variants
+            .iter()
+            .filter(|variant| variant.owner == ty && variant.fields.len() == 1);
+        let first = variants.next()?;
+        let second = variants.next()?;
+        let first_ty = self.post.declarations.fields[first.fields[0].0 as usize].ty;
+        if first_ty == error_ty {
+            Some((second.id, second.fields[0], first.id, first.fields[0]))
+        } else {
+            Some((first.id, first.fields[0], second.id, second.fields[0]))
+        }
+    }
+
+    fn runtime_primitive(
+        &mut self,
+        operation: &NativeOperation,
+        kind: RuntimePrimitiveKind,
+        suspension: Option<SuspensionId>,
+        process_args_errors: Option<(VariantId, VariantId)>,
+    ) -> Vec<cpp_ir::Statement> {
+        let argument = |index: usize| operation.arguments.get(index).map(|value| value.value);
+        if kind == RuntimePrimitiveKind::ProcessArgs {
+            return self.process_args(operation, process_args_errors);
+        }
+        let waiter = cpp_ir::Expression::Unary {
+            operator: cpp_ir::UnaryOperator::AddressOf,
+            operand: Box::new(cpp_ir::Expression::Member {
+                base: Box::new(cpp_ir::Expression::Member {
+                    base: Box::new(cpp_ir::Expression::Name("context".to_owned())),
+                    member: "task".to_owned(),
+                    through_pointer: true,
+                }),
+                member: "child_waiter".to_owned(),
+                through_pointer: true,
+            }),
+        };
+        let waker = cpp_ir::Expression::Member {
+            base: Box::new(cpp_ir::Expression::Name("context".to_owned())),
+            member: "waker".to_owned(),
+            through_pointer: true,
+        };
+        let mut ready = None;
+        let mut statements = Vec::new();
+        match kind {
+            RuntimePrimitiveKind::WaitMutex => {
+                let Some(raw) = argument(0) else {
+                    return Vec::new();
+                };
+                ready = Some(cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name("corbo_mutex_poll".to_owned())),
+                    arguments: vec![self.typed_value(raw), waiter, waker],
+                });
+            }
+            RuntimePrimitiveKind::WaitChannel => {
+                let (Some(raw), Some(epoch), Some(sending)) =
+                    (argument(0), argument(1), argument(2))
+                else {
+                    return Vec::new();
+                };
+                ready = Some(cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name("corbo_channel_poll".to_owned())),
+                    arguments: vec![
+                        self.typed_value(raw),
+                        waiter,
+                        waker,
+                        self.typed_value(epoch),
+                        self.typed_value(sending),
+                    ],
+                });
+            }
+            RuntimePrimitiveKind::WaitSocket => {
+                let (Some(socket), Some(write)) = (argument(0), argument(1)) else {
+                    return Vec::new();
+                };
+                ready = Some(cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name("corbo_socket_poll".to_owned())),
+                    arguments: vec![
+                        self.typed_value(socket),
+                        waiter,
+                        waker,
+                        self.typed_value(write),
+                    ],
+                });
+            }
+            RuntimePrimitiveKind::AttachSocket => {
+                let Some(socket) = argument(0) else {
+                    return Vec::new();
+                };
+                statements.push(cpp_ir::Statement::Assign {
+                    destination: self.typed_value(operation.result),
+                    source: cpp_ir::Expression::Call {
+                        callee: Box::new(cpp_ir::Expression::Name(
+                            "corbo_socket_attach".to_owned(),
+                        )),
+                        arguments: vec![self.typed_value(socket)],
+                    },
+                });
+            }
+            RuntimePrimitiveKind::CompleteSocket => {
+                let (Some(socket), Some(address)) = (argument(0), argument(1)) else {
+                    return Vec::new();
+                };
+                ready = Some(cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name("corbo_socket_complete".to_owned())),
+                    arguments: vec![
+                        self.typed_value(socket),
+                        self.typed_value(address),
+                        cpp_ir::Expression::Name("context".to_owned()),
+                        waiter,
+                        cpp_ir::Expression::Unary {
+                            operator: cpp_ir::UnaryOperator::AddressOf,
+                            operand: Box::new(self.typed_value(operation.result)),
+                        },
+                    ],
+                });
+            }
+            RuntimePrimitiveKind::ProcessArgs => unreachable!(),
+        }
+        if let Some(ready) = ready {
+            let ready_name = runtime_ready_name(operation.site.id);
+            statements.push(cpp_ir::Statement::Assign {
+                destination: cpp_ir::Expression::Name(ready_name.clone()),
+                source: ready,
+            });
+            if !matches!(kind, RuntimePrimitiveKind::CompleteSocket) {
+                statements.push(cpp_ir::Statement::Assign {
+                    destination: self.typed_value(operation.result),
+                    source: cpp_ir::Expression::Signed(0),
+                });
+            }
+            if let Some(suspension) = suspension {
+                let mut suspend = self.set_async_state(suspension);
+                suspend.push(cpp_ir::Statement::Return(Some(
+                    cpp_ir::Expression::Boolean(false),
+                )));
+                statements.push(cpp_ir::Statement::If {
+                    condition: cpp_ir::Expression::Unary {
+                        operator: cpp_ir::UnaryOperator::LogicalNot,
+                        operand: Box::new(cpp_ir::Expression::Name(ready_name)),
+                    },
+                    then_block: cpp_ir::Block {
+                        statements: suspend,
+                    },
+                    else_block: None,
+                });
+            }
+        }
+        statements
+    }
+
+    fn process_args(
+        &mut self,
+        operation: &NativeOperation,
+        errors: Option<(VariantId, VariantId)>,
+    ) -> Vec<cpp_ir::Statement> {
+        let Some((invalid_utf8, unavailable)) = errors else {
+            self.errors
+                .push(CppBackendError::MissingOperationRepresentation {
+                    operation: operation.site.id,
+                    representation: "resolved process argument error variants",
+                });
+            return Vec::new();
+        };
+        let error_ty = self.post.declarations.variants[invalid_utf8.0 as usize].owner;
+        let Some((ok, ok_field, error, error_field)) =
+            self.result_shape_by_error(operation.result, error_ty)
+        else {
+            return Vec::new();
+        };
+        let result_ty = self.post.values.entries[operation.result.0 as usize].ty;
+        let Some(ok_offset) = self.component_offset(
+            result_ty,
+            Some(ok),
+            &PositionSelector::VariantField {
+                variant: ok,
+                field: ok_field,
+            },
+        ) else {
+            return Vec::new();
+        };
+        let Some(error_offset) = self.component_offset(
+            result_ty,
+            Some(error),
+            &PositionSelector::VariantField {
+                variant: error,
+                field: error_field,
+            },
+        ) else {
+            return Vec::new();
+        };
+        let success_ty = self.post.declarations.fields[ok_field.0 as usize].ty;
+        let Some(NativeDescriptorLayout::View { pointer, length }) = self
+            .layouts
+            .get(&success_ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(success_ty));
+            return Vec::new();
+        };
+        let result = cpp_ir::Expression::Name(value_name(operation.result));
+        let payload = byte_offset(result.clone(), ok_offset);
+        let mut success = self.write_variant_tag(result.clone(), result_ty, ok);
+        success.push(expression_call(
+            "corbo_store_pointer",
+            vec![
+                byte_offset(payload.clone(), pointer),
+                cpp_ir::Expression::Member {
+                    base: Box::new(cpp_ir::Expression::Name("corbo_arguments".to_owned())),
+                    member: "data".to_owned(),
+                    through_pointer: false,
+                },
+            ],
+        ));
+        success.push(cpp_ir::Statement::Assign {
+            destination: self.size_at(byte_offset(payload, length)),
+            source: cpp_ir::Expression::Member {
+                base: Box::new(cpp_ir::Expression::Name("corbo_arguments".to_owned())),
+                member: "len".to_owned(),
+                through_pointer: false,
+            },
+        });
+        let error_payload = byte_offset(result.clone(), error_offset);
+        let mut failure = self.write_variant_tag(result.clone(), result_ty, error);
+        failure.push(cpp_ir::Statement::If {
+            condition: cpp_ir::Expression::Binary {
+                operator: cpp_ir::BinaryOperator::Equal,
+                left: Box::new(cpp_ir::Expression::Member {
+                    base: Box::new(cpp_ir::Expression::Name("corbo_arguments".to_owned())),
+                    member: "status".to_owned(),
+                    through_pointer: false,
+                }),
+                right: Box::new(cpp_ir::Expression::Unsigned(1)),
+            },
+            then_block: cpp_ir::Block {
+                statements: self.write_variant_tag(error_payload.clone(), error_ty, invalid_utf8),
+            },
+            else_block: Some(cpp_ir::Block {
+                statements: self.write_variant_tag(error_payload, error_ty, unavailable),
+            }),
+        });
+        vec![cpp_ir::Statement::If {
+            condition: cpp_ir::Expression::Binary {
+                operator: cpp_ir::BinaryOperator::Equal,
+                left: Box::new(cpp_ir::Expression::Member {
+                    base: Box::new(cpp_ir::Expression::Name("corbo_arguments".to_owned())),
+                    member: "status".to_owned(),
+                    through_pointer: false,
+                }),
+                right: Box::new(cpp_ir::Expression::Unsigned(0)),
+            },
+            then_block: cpp_ir::Block {
+                statements: success,
+            },
+            else_block: Some(cpp_ir::Block {
+                statements: failure,
+            }),
+        }]
+    }
+
+    fn vector_operation(
+        &mut self,
+        operation: &NativeOperation,
+        descriptor: cpp_ir::Expression,
+        element: TypeId,
+        kind: CollectionOperationKind,
+    ) -> Vec<cpp_ir::Statement> {
+        let region = reinterpret_pointer("corbo_region", descriptor.clone());
+        let argument = |index: usize| operation.arguments.get(index).map(|value| value.value);
+        match kind {
+            CollectionOperationKind::Length => vec![cpp_ir::Statement::Assign {
+                destination: self.typed_value(operation.result),
+                source: cpp_ir::Expression::Member {
+                    base: Box::new(region),
+                    member: "len".to_owned(),
+                    through_pointer: true,
+                },
+            }],
+            CollectionOperationKind::Clear => {
+                vec![expression_call("corbo_region_clear", vec![region])]
+            }
+            CollectionOperationKind::Push => {
+                let Some(input) = argument(0) else {
+                    return Vec::new();
+                };
+                vec![cpp_ir::Statement::CopyBytes {
+                    destination: cpp_ir::Expression::Call {
+                        callee: Box::new(cpp_ir::Expression::Name(
+                            "corbo_region_append".to_owned(),
+                        )),
+                        arguments: vec![region, cpp_ir::Expression::Unsigned(1)],
+                    },
+                    source: cpp_ir::Expression::Name(value_name(input)),
+                    bytes: cpp_ir::Expression::Unsigned(self.fixed_size(element) as u128),
+                }]
+            }
+            CollectionOperationKind::Pop => {
+                let present = format!("collection_present_{}", operation.site.id.0);
+                let Some((some, some_field, none)) = self.option_shape(operation.result) else {
+                    return Vec::new();
+                };
+                let result_ty = self.post.values.entries[operation.result.0 as usize].ty;
+                let Some(payload_offset) = self.component_offset(
+                    result_ty,
+                    Some(some),
+                    &PositionSelector::VariantField {
+                        variant: some,
+                        field: some_field,
+                    },
+                ) else {
+                    return Vec::new();
+                };
+                let result = cpp_ir::Expression::Name(value_name(operation.result));
+                let mut statements = vec![cpp_ir::Statement::Declare {
+                    ty: cpp_ir::Type::Bool,
+                    name: present.clone(),
+                    initializer: Some(cpp_ir::Expression::Call {
+                        callee: Box::new(cpp_ir::Expression::Name("vector_pop".to_owned())),
+                        arguments: vec![region, byte_offset(result.clone(), payload_offset)],
+                    }),
+                }];
+                statements.push(cpp_ir::Statement::If {
+                    condition: cpp_ir::Expression::Name(present),
+                    then_block: cpp_ir::Block {
+                        statements: self.write_variant_tag(result.clone(), result_ty, some),
+                    },
+                    else_block: Some(cpp_ir::Block {
+                        statements: self.write_variant_tag(result, result_ty, none),
+                    }),
+                });
+                statements
+            }
+            CollectionOperationKind::Remove => {
+                let Some(index) = argument(0) else {
+                    return Vec::new();
+                };
+                vec![expression_call(
+                    "vector_remove",
+                    vec![
+                        region,
+                        self.typed_value(index),
+                        cpp_ir::Expression::Name(value_name(operation.result)),
+                    ],
+                )]
+            }
+            CollectionOperationKind::Replace => {
+                let (Some(index), Some(input)) = (argument(0), argument(1)) else {
+                    return Vec::new();
+                };
+                vec![expression_call(
+                    "vector_replace",
+                    vec![
+                        region,
+                        self.typed_value(index),
+                        cpp_ir::Expression::Name(value_name(input)),
+                        cpp_ir::Expression::Name(value_name(operation.result)),
+                    ],
+                )]
+            }
+            CollectionOperationKind::Insert => {
+                let (Some(index), Some(input)) = (argument(0), argument(1)) else {
+                    return Vec::new();
+                };
+                vec![expression_call(
+                    "vector_insert",
+                    vec![
+                        region,
+                        self.typed_value(index),
+                        cpp_ir::Expression::Name(value_name(input)),
+                    ],
+                )]
+            }
+            CollectionOperationKind::Get | CollectionOperationKind::GetMutable => {
+                let Some(index) = argument(0) else {
+                    return Vec::new();
+                };
+                let pointer = cpp_ir::Expression::ByteOffset {
+                    base: Box::new(cpp_ir::Expression::Member {
+                        base: Box::new(region.clone()),
+                        member: "data".to_owned(),
+                        through_pointer: true,
+                    }),
+                    bytes: Box::new(cpp_ir::Expression::Binary {
+                        operator: cpp_ir::BinaryOperator::Multiply,
+                        left: Box::new(self.typed_value(index)),
+                        right: Box::new(cpp_ir::Expression::Unsigned(
+                            self.fixed_size(element) as u128
+                        )),
+                    }),
+                };
+                let in_bounds = cpp_ir::Expression::Binary {
+                    operator: cpp_ir::BinaryOperator::Less,
+                    left: Box::new(self.typed_value(index)),
+                    right: Box::new(cpp_ir::Expression::Member {
+                        base: Box::new(region),
+                        member: "len".to_owned(),
+                        through_pointer: true,
+                    }),
+                };
+                self.optional_reference(operation.result, pointer, in_bounds)
+            }
+            CollectionOperationKind::View | CollectionOperationKind::MutableView => {
+                self.write_view_from_region(operation.result, region)
+            }
+        }
+    }
+
+    fn map_operation(
+        &mut self,
+        operation: &NativeOperation,
+        descriptor: cpp_ir::Expression,
+        _key: TypeId,
+        _element: TypeId,
+        kind: CollectionOperationKind,
+    ) -> Vec<cpp_ir::Statement> {
+        let map = reinterpret_pointer("corbo_map", descriptor);
+        let argument = |index: usize| operation.arguments.get(index).map(|value| value.value);
+        match kind {
+            CollectionOperationKind::Length => vec![cpp_ir::Statement::Assign {
+                destination: self.typed_value(operation.result),
+                source: cpp_ir::Expression::Member {
+                    base: Box::new(map),
+                    member: "count".to_owned(),
+                    through_pointer: true,
+                },
+            }],
+            CollectionOperationKind::Clear => vec![expression_call("corbo_map_clear", vec![map])],
+            CollectionOperationKind::Get | CollectionOperationKind::GetMutable => {
+                let Some(key) = argument(0) else {
+                    return Vec::new();
+                };
+                let pointer = cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name("corbo_map_get".to_owned())),
+                    arguments: vec![map, self.map_key(key)],
+                };
+                let present = cpp_ir::Expression::Binary {
+                    operator: cpp_ir::BinaryOperator::NotEqual,
+                    left: Box::new(pointer.clone()),
+                    right: Box::new(cpp_ir::Expression::Null),
+                };
+                self.optional_reference(operation.result, pointer, present)
+            }
+            CollectionOperationKind::Remove => {
+                let Some(key) = argument(0) else {
+                    return Vec::new();
+                };
+                self.map_optional_payload(operation, map, key, None, "corbo_map_remove")
+            }
+            CollectionOperationKind::Insert => {
+                let (Some(key), Some(input)) = (argument(0), argument(1)) else {
+                    return Vec::new();
+                };
+                self.map_optional_payload(operation, map, key, Some(input), "corbo_map_insert")
+            }
+            CollectionOperationKind::Push
+            | CollectionOperationKind::Pop
+            | CollectionOperationKind::Replace
+            | CollectionOperationKind::View
+            | CollectionOperationKind::MutableView => {
+                self.errors
+                    .push(CppBackendError::MissingOperationRepresentation {
+                        operation: operation.site.id,
+                        representation: "invalid keyed collection operation",
+                    });
+                Vec::new()
+            }
+        }
+    }
+
+    fn option_shape(&mut self, result: ValueId) -> Option<(VariantId, FieldId, VariantId)> {
+        let ty = self.post.values.entries[result.0 as usize].ty;
+        let variants = self
+            .post
+            .declarations
+            .variants
+            .iter()
+            .filter(|variant| variant.owner == ty)
+            .collect::<Vec<_>>();
+        let some = variants.iter().find(|variant| variant.fields.len() == 1)?;
+        let none = variants.iter().find(|variant| variant.fields.is_empty())?;
+        Some((some.id, some.fields[0], none.id))
+    }
+
+    fn optional_reference(
+        &mut self,
+        result: ValueId,
+        pointer: cpp_ir::Expression,
+        present: cpp_ir::Expression,
+    ) -> Vec<cpp_ir::Statement> {
+        let Some((some, field, none)) = self.option_shape(result) else {
+            return Vec::new();
+        };
+        let result_ty = self.post.values.entries[result.0 as usize].ty;
+        let Some(offset) = self.component_offset(
+            result_ty,
+            Some(some),
+            &PositionSelector::VariantField {
+                variant: some,
+                field,
+            },
+        ) else {
+            return Vec::new();
+        };
+        let result_address = cpp_ir::Expression::Name(value_name(result));
+        let mut yes = self.write_variant_tag(result_address.clone(), result_ty, some);
+        yes.push(expression_call(
+            "corbo_store_pointer",
+            vec![byte_offset(result_address.clone(), offset), pointer],
+        ));
+        vec![cpp_ir::Statement::If {
+            condition: present,
+            then_block: cpp_ir::Block { statements: yes },
+            else_block: Some(cpp_ir::Block {
+                statements: self.write_variant_tag(result_address, result_ty, none),
+            }),
+        }]
+    }
+
+    fn map_optional_payload(
+        &mut self,
+        operation: &NativeOperation,
+        map: cpp_ir::Expression,
+        key: ValueId,
+        input: Option<ValueId>,
+        function: &str,
+    ) -> Vec<cpp_ir::Statement> {
+        let Some((some, field, none)) = self.option_shape(operation.result) else {
+            return Vec::new();
+        };
+        let result_ty = self.post.values.entries[operation.result.0 as usize].ty;
+        let Some(offset) = self.component_offset(
+            result_ty,
+            Some(some),
+            &PositionSelector::VariantField {
+                variant: some,
+                field,
+            },
+        ) else {
+            return Vec::new();
+        };
+        let result = cpp_ir::Expression::Name(value_name(operation.result));
+        let mut arguments = vec![map, self.map_key(key)];
+        if let Some(input) = input {
+            arguments.push(cpp_ir::Expression::Name(value_name(input)));
+        }
+        arguments.push(byte_offset(result.clone(), offset));
+        let present = format!("collection_present_{}", operation.site.id.0);
+        let mut statements = vec![cpp_ir::Statement::Declare {
+            ty: cpp_ir::Type::Bool,
+            name: present.clone(),
+            initializer: Some(cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name(function.to_owned())),
+                arguments,
+            }),
+        }];
+        statements.push(cpp_ir::Statement::If {
+            condition: cpp_ir::Expression::Name(present),
+            then_block: cpp_ir::Block {
+                statements: self.write_variant_tag(result.clone(), result_ty, some),
+            },
+            else_block: Some(cpp_ir::Block {
+                statements: self.write_variant_tag(result, result_ty, none),
+            }),
+        });
+        statements
+    }
+
+    fn map_key(&self, reference: ValueId) -> cpp_ir::Expression {
+        let reference_ty = self.post.values.entries[reference.0 as usize].ty;
+        let target = match self.post.types.entries[reference_ty.0 as usize].kind {
+            TypeDefinition::Reference { target, .. } => target,
+            _ => return self.typed_value(reference),
+        };
+        cpp_ir::Expression::Cast {
+            ty: cpp_ir::Type::Unsigned { bits: 64 },
+            value: Box::new(cpp_ir::Expression::Unary {
+                operator: cpp_ir::UnaryOperator::Dereference,
+                operand: Box::new(cpp_ir::Expression::ReinterpretCast {
+                    ty: cpp_ir::Type::Named(type_name(target)).pointer_to(false),
+                    value: Box::new(cpp_ir::Expression::Call {
+                        callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+                        arguments: vec![cpp_ir::Expression::Name(value_name(reference))],
+                    }),
+                }),
+            }),
+        }
+    }
+
+    fn write_view_from_region(
+        &mut self,
+        result: ValueId,
+        region: cpp_ir::Expression,
+    ) -> Vec<cpp_ir::Statement> {
+        let ty = self.post.values.entries[result.0 as usize].ty;
+        let Some(NativeDescriptorLayout::View { pointer, length }) = self
+            .layouts
+            .get(&ty)
+            .and_then(|layout| layout.native.clone())
+        else {
+            self.errors.push(CppBackendError::MissingLayout(ty));
+            return Vec::new();
+        };
+        let destination = cpp_ir::Expression::Name(value_name(result));
+        vec![
+            expression_call(
+                "corbo_store_pointer",
+                vec![
+                    byte_offset(destination.clone(), pointer),
+                    cpp_ir::Expression::Member {
+                        base: Box::new(region.clone()),
+                        member: "data".to_owned(),
+                        through_pointer: true,
+                    },
+                ],
+            ),
+            cpp_ir::Statement::Assign {
+                destination: self.size_at(byte_offset(destination, length)),
+                source: cpp_ir::Expression::Member {
+                    base: Box::new(region),
+                    member: "len".to_owned(),
+                    through_pointer: true,
+                },
+            },
+        ]
     }
 
     fn construct_native(&mut self, value: &NativeOperation, ty: TypeId) -> Vec<cpp_ir::Statement> {
@@ -1563,10 +4367,12 @@ impl<'a> Backend<'a> {
         value: ValueId,
         function: FunctionInstanceId,
     ) -> Vec<cpp_ir::Statement> {
+        let emission = self.cleanup_emission;
+        self.cleanup_emission += 1;
         self.call_hook_at(
             cpp_ir::Expression::Name(value_name(value)),
             function,
-            format!("drop_arguments_{}_{}", value.0, function.0),
+            format!("drop_arguments_{}_{}_{}", value.0, function.0, emission),
         )
     }
 
@@ -1939,6 +4745,160 @@ impl<'a> Backend<'a> {
             ],
         ));
         statements
+    }
+
+    fn call_external(&mut self, value: &ExternalCall) -> Vec<cpp_ir::Statement> {
+        let instance = &self.post.declarations.instances[value.target.function.0 as usize];
+        let definition = &self.post.declarations.functions[instance.definition.0 as usize];
+        let signature = &self.post.declarations.signatures[instance.signature.0 as usize];
+        let symbol = self.post.symbols.entries[definition.symbol.0 as usize]
+            .spelling
+            .clone();
+        let arguments = value
+            .arguments
+            .iter()
+            .map(|argument| self.typed_value(argument.value))
+            .collect::<Vec<_>>();
+        let call = cpp_ir::Expression::Call {
+            callee: Box::new(cpp_ir::Expression::Name(symbol)),
+            arguments,
+        };
+        if matches!(
+            self.post.types.entries[signature.result.0 as usize].kind,
+            TypeDefinition::Unit
+        ) {
+            vec![cpp_ir::Statement::Expression(call)]
+        } else {
+            vec![cpp_ir::Statement::Assign {
+                destination: self.typed_value(value.result),
+                source: call,
+            }]
+        }
+    }
+
+    fn create_future(&mut self, value: &CreateFuture) -> Vec<cpp_ir::Statement> {
+        let Some(frame) = self.async_frame(value.body).cloned() else {
+            self.errors
+                .push(CppBackendError::MissingOperationRepresentation {
+                    operation: value.site.id,
+                    representation: "CreateFuture without planned async frame",
+                });
+            return Vec::new();
+        };
+        let mut statements = vec![cpp_ir::Statement::ZeroBytes {
+            destination: cpp_ir::Expression::Name(value_name(value.result)),
+            bytes: cpp_ir::Expression::Unsigned(
+                self.fixed_size(self.post.values.entries[value.result.0 as usize].ty) as u128,
+            ),
+        }];
+        let signature = &self.post.declarations.signatures[self.post.declarations.instances
+            [value.function.0 as usize]
+            .signature
+            .0 as usize];
+        for argument in &value.arguments {
+            let Some(parameter) = signature.parameters.get(argument.parameter_index as usize)
+            else {
+                continue;
+            };
+            let ParameterIdentity::Named { binding, .. } = parameter.identity else {
+                continue;
+            };
+            let Some(saved) = frame.saved.iter().find(|saved| {
+                matches!(self.post.values.entries[saved.value.0 as usize].definition,
+                    ValueDefinition::Parameter(candidate) if candidate == binding)
+            }) else {
+                continue;
+            };
+            let bytes = self.fixed_size(self.post.values.entries[argument.value.0 as usize].ty);
+            if bytes != 0 {
+                statements.push(cpp_ir::Statement::CopyBytes {
+                    destination: byte_offset(
+                        cpp_ir::Expression::Name(value_name(value.result)),
+                        saved.byte_offset,
+                    ),
+                    source: cpp_ir::Expression::Name(value_name(argument.value)),
+                    bytes: cpp_ir::Expression::Unsigned(bytes as u128),
+                });
+            }
+        }
+        if let Some(record) = value.captures {
+            for capture in &self.post.contracts.captures[record.0 as usize].captures {
+                let Some(binding) = self.post.scopes.bindings.iter().find(|binding| {
+                    matches!(binding.introduced, BindingIntroduction::Capture { record: candidate, field }
+                        if candidate == record && field == capture.field)
+                }) else { continue; };
+                let Some(saved) = frame.saved.iter().find(|saved| {
+                    matches!(self.post.values.provenance[self.post.values.entries[saved.value.0 as usize].provenance.0 as usize].kind,
+                        ProvenanceKind::Binding(candidate) if candidate == binding.id)
+                }) else { continue; };
+                let bytes = self.fixed_size(self.post.values.entries[capture.value.0 as usize].ty);
+                if bytes != 0 {
+                    statements.push(cpp_ir::Statement::CopyBytes {
+                        destination: byte_offset(
+                            cpp_ir::Expression::Name(value_name(value.result)),
+                            saved.byte_offset,
+                        ),
+                        source: cpp_ir::Expression::Name(value_name(capture.value)),
+                        bytes: cpp_ir::Expression::Unsigned(bytes as u128),
+                    });
+                }
+            }
+        }
+        statements
+    }
+
+    fn poll_await(&mut self, value: &AwaitValue) -> Vec<cpp_ir::Statement> {
+        let ready = match &value.protocol.protocol {
+            AwaitProtocol::GeneratedFuture { function, .. } => cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name(async_poll_name(*function))),
+                arguments: vec![
+                    cpp_ir::Expression::Name(value_name(value.source)),
+                    cpp_ir::Expression::Name(value_name(value.result)),
+                    cpp_ir::Expression::Name("context".to_owned()),
+                ],
+            },
+            AwaitProtocol::ContractMethod { target, .. } => {
+                let MethodTarget::Concrete(function) = target else {
+                    self.errors
+                        .push(CppBackendError::MissingOperationRepresentation {
+                            operation: value.site.id,
+                            representation: "abstract contract await in concrete backend",
+                        });
+                    return Vec::new();
+                };
+                cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name(function_name(*function))),
+                    arguments: vec![
+                        cpp_ir::Expression::Name(value_name(value.result)),
+                        cpp_ir::Expression::Null,
+                        cpp_ir::Expression::Name(value_name(value.source)),
+                    ],
+                }
+            }
+            AwaitProtocol::Handle { .. } => cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name(
+                    "corbo_task_await_value".to_owned(),
+                )),
+                arguments: vec![
+                    cpp_ir::Expression::Name(value_name(value.source)),
+                    cpp_ir::Expression::Name(value_name(value.result)),
+                    cpp_ir::Expression::Unsigned(self.fixed_size(value.protocol.result) as u128),
+                    cpp_ir::Expression::Name("context".to_owned()),
+                ],
+            },
+            AwaitProtocol::PollMethod(function) => cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name(function_name(*function))),
+                arguments: vec![
+                    cpp_ir::Expression::Name(value_name(value.result)),
+                    cpp_ir::Expression::Null,
+                    cpp_ir::Expression::Name(value_name(value.source)),
+                ],
+            },
+        };
+        vec![cpp_ir::Statement::Assign {
+            destination: cpp_ir::Expression::Name(await_ready_name(value.source)),
+            source: ready,
+        }]
     }
 
     fn create_closure(&mut self, value: &CreateClosure) -> Vec<cpp_ir::Statement> {
@@ -2328,34 +5288,154 @@ impl<'a> Backend<'a> {
         }]
     }
 
-    fn byte_equality(
+    fn resolved_equality(
         &mut self,
         result: ValueId,
         left: ValueId,
         right: ValueId,
+        plan: EqualityPlanId,
         invert: bool,
     ) -> Vec<cpp_ir::Statement> {
-        let ty = self.post.values.entries[left.0 as usize].ty;
-        let comparison = cpp_ir::Expression::Binary {
-            operator: if invert {
-                cpp_ir::BinaryOperator::NotEqual
-            } else {
-                cpp_ir::BinaryOperator::Equal
-            },
-            left: Box::new(cpp_ir::Expression::Call {
-                callee: Box::new(cpp_ir::Expression::Name("std::memcmp".to_owned())),
-                arguments: vec![
-                    cpp_ir::Expression::Name(value_name(left)),
-                    cpp_ir::Expression::Name(value_name(right)),
-                    cpp_ir::Expression::Unsigned(self.fixed_size(ty) as u128),
-                ],
-            }),
-            right: Box::new(cpp_ir::Expression::Signed(0)),
+        let Some(mut comparison) = self.equality_expression(
+            plan,
+            cpp_ir::Expression::Name(value_name(left)),
+            cpp_ir::Expression::Name(value_name(right)),
+        ) else {
+            return Vec::new();
         };
+        if invert {
+            comparison = cpp_ir::Expression::Unary {
+                operator: cpp_ir::UnaryOperator::LogicalNot,
+                operand: Box::new(comparison),
+            };
+        }
         vec![cpp_ir::Statement::Assign {
             destination: self.typed_value(result),
             source: comparison,
         }]
+    }
+
+    fn equality_expression(
+        &mut self,
+        plan: EqualityPlanId,
+        left: cpp_ir::Expression,
+        right: cpp_ir::Expression,
+    ) -> Option<cpp_ir::Expression> {
+        let plan = self.post.contracts.equality[plan.0 as usize].clone();
+        let equal = |left, right| cpp_ir::Expression::Binary {
+            operator: cpp_ir::BinaryOperator::Equal,
+            left: Box::new(left),
+            right: Box::new(right),
+        };
+        let and = |left, right| cpp_ir::Expression::Binary {
+            operator: cpp_ir::BinaryOperator::LogicalAnd,
+            left: Box::new(left),
+            right: Box::new(right),
+        };
+        let or = |left, right| cpp_ir::Expression::Binary {
+            operator: cpp_ir::BinaryOperator::LogicalOr,
+            left: Box::new(left),
+            right: Box::new(right),
+        };
+        match plan.kind {
+            EqualityKind::Numeric(_)
+            | EqualityKind::NumericConversionError
+            | EqualityKind::Boolean => Some(equal(
+                self.typed_at(left, plan.ty),
+                self.typed_at(right, plan.ty),
+            )),
+            EqualityKind::ReferenceIdentity => Some(equal(
+                cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+                    arguments: vec![left],
+                },
+                cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+                    arguments: vec![right],
+                },
+            )),
+            EqualityKind::SliceIdentity => {
+                let Some(NativeDescriptorLayout::View { pointer, length }) = self
+                    .layouts
+                    .get(&plan.ty)
+                    .and_then(|layout| layout.native.clone())
+                else {
+                    self.errors.push(CppBackendError::MissingLayout(plan.ty));
+                    return None;
+                };
+                let pointer_equal = equal(
+                    cpp_ir::Expression::Call {
+                        callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+                        arguments: vec![byte_offset(left.clone(), pointer)],
+                    },
+                    cpp_ir::Expression::Call {
+                        callee: Box::new(cpp_ir::Expression::Name("corbo_load_pointer".to_owned())),
+                        arguments: vec![byte_offset(right.clone(), pointer)],
+                    },
+                );
+                let usize_ty = self.usize_type()?;
+                Some(and(
+                    pointer_equal,
+                    equal(
+                        self.typed_at(byte_offset(left, length), usize_ty),
+                        self.typed_at(byte_offset(right, length), usize_ty),
+                    ),
+                ))
+            }
+            EqualityKind::EnumTagAndPayload(variants) => {
+                let layout = self.layouts.get(&plan.ty)?.variant.clone()?;
+                let left_tag = cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name(
+                        "corbo_read_discriminant".to_owned(),
+                    )),
+                    arguments: vec![
+                        left.clone(),
+                        cpp_ir::Expression::Unsigned(layout.discriminant_bytes as u128),
+                    ],
+                };
+                let right_tag = cpp_ir::Expression::Call {
+                    callee: Box::new(cpp_ir::Expression::Name(
+                        "corbo_read_discriminant".to_owned(),
+                    )),
+                    arguments: vec![
+                        right.clone(),
+                        cpp_ir::Expression::Unsigned(layout.discriminant_bytes as u128),
+                    ],
+                };
+                let mut result = equal(left_tag.clone(), right_tag);
+                for variant in variants {
+                    let discriminant = layout
+                        .variants
+                        .iter()
+                        .find(|candidate| candidate.variant == variant.variant)?
+                        .discriminant;
+                    let mut fields_equal = cpp_ir::Expression::Boolean(true);
+                    for field in variant.fields {
+                        let offset = self.component_offset(
+                            plan.ty,
+                            Some(variant.variant),
+                            &PositionSelector::VariantField {
+                                variant: variant.variant,
+                                field: field.field,
+                            },
+                        )?;
+                        let comparison = self.equality_expression(
+                            field.comparison,
+                            byte_offset(left.clone(), offset),
+                            byte_offset(right.clone(), offset),
+                        )?;
+                        fields_equal = and(fields_equal, comparison);
+                    }
+                    let not_this_variant = cpp_ir::Expression::Binary {
+                        operator: cpp_ir::BinaryOperator::NotEqual,
+                        left: Box::new(left_tag.clone()),
+                        right: Box::new(cpp_ir::Expression::Unsigned(discriminant as u128)),
+                    };
+                    result = and(result, or(not_this_variant, fields_equal));
+                }
+                Some(result)
+            }
+        }
     }
 
     fn place_address(&mut self, place: PlaceId) -> Option<cpp_ir::Expression> {
@@ -2693,6 +5773,7 @@ impl<'a> Backend<'a> {
         let source_ty = self.evaluated_type(value.source);
         let descriptor = cpp_ir::Expression::Name(evaluated_name(value.source));
         let length = match self.post.types.entries[source_ty.0 as usize].kind {
+            TypeDefinition::Array { length, .. } => cpp_ir::Expression::Unsigned(length as u128),
             TypeDefinition::GrowingSequence { .. } | TypeDefinition::GrowingString => {
                 let Some(NativeDescriptorLayout::Region { length, .. }) = self
                     .layouts
@@ -2715,7 +5796,7 @@ impl<'a> Backend<'a> {
                 };
                 self.size_at(byte_offset(descriptor, length))
             }
-            TypeDefinition::Slice { .. } | TypeDefinition::StrData => {
+            TypeDefinition::Slice { .. } | TypeDefinition::StrData | TypeDefinition::Utf8View => {
                 let Some((view, view_ty)) = self.root_descriptor(value.source) else {
                     return Vec::new();
                 };
@@ -2962,10 +6043,12 @@ impl<'a> Backend<'a> {
             ConstantValue::Float64(bits) => Some(cpp_ir::Expression::FloatBits { bits, width: 64 }),
             ConstantValue::Boolean(value) => Some(cpp_ir::Expression::Boolean(value)),
             ConstantValue::Unit => None,
-            ConstantValue::Utf8(_) => {
-                self.errors
-                    .push(CppBackendError::MissingConstantRepresentation(value.id));
-                return Vec::new();
+            ConstantValue::Utf8(bytes) => {
+                return self.store_utf8_descriptor(
+                    cpp_ir::Expression::Name(value_name(value.id)),
+                    value.ty,
+                    bytes,
+                );
             }
         };
         let local = format!("constant_{}", value.id.0);
@@ -3134,6 +6217,53 @@ impl<'a> Backend<'a> {
         }
     }
 
+    fn async_frame(&self, body: BodyId) -> Option<&AsyncFrameLayout> {
+        self.planned
+            .async_states
+            .frames
+            .iter()
+            .find(|frame| frame.body == body)
+    }
+
+    fn async_state_discriminant(&self, frame: &AsyncFrameLayout) -> cpp_ir::Expression {
+        cpp_ir::Expression::Call {
+            callee: Box::new(cpp_ir::Expression::Name(
+                "corbo_read_discriminant".to_owned(),
+            )),
+            arguments: vec![
+                byte_offset(
+                    cpp_ir::Expression::Name("state".to_owned()),
+                    frame.state_offset,
+                ),
+                cpp_ir::Expression::Unsigned(8),
+            ],
+        }
+    }
+
+    fn set_async_state(&self, suspension: SuspensionId) -> Vec<cpp_ir::Statement> {
+        let Some(frame) = self.current_async.and_then(|body| self.async_frame(body)) else {
+            return Vec::new();
+        };
+        let Some(transition) = frame
+            .transitions
+            .iter()
+            .find(|value| value.suspension == suspension)
+        else {
+            return Vec::new();
+        };
+        vec![expression_call(
+            "corbo_write_discriminant",
+            vec![
+                byte_offset(
+                    cpp_ir::Expression::Name("state".to_owned()),
+                    frame.state_offset,
+                ),
+                cpp_ir::Expression::Unsigned(8),
+                cpp_ir::Expression::Unsigned(transition.discriminant as u128),
+            ],
+        )]
+    }
+
     fn predicate(&mut self, id: PredicateId) -> cpp_ir::Expression {
         let predicate = self.post.execution.predicates[id.0 as usize].kind.clone();
         match predicate {
@@ -3161,11 +6291,28 @@ impl<'a> Backend<'a> {
             },
             PredicateKind::Variant { value, variant } => self.variant_predicate(value, variant),
             PredicateKind::Pattern { subject, test } => self.pattern_test(subject, &test),
-            PredicateKind::TypeCopiesByValue(_)
-            | PredicateKind::ValidTextRange { .. }
-            | PredicateKind::DestructorVariant { .. }
-            | PredicateKind::RuntimeReady { .. }
-            | PredicateKind::PollReady { .. } => {
+            PredicateKind::TypeCopiesByValue(_) => {
+                self.errors
+                    .push(CppBackendError::MissingPredicateRepresentation(id));
+                cpp_ir::Expression::Boolean(false)
+            }
+            PredicateKind::ValidTextRange { source, start, end } => cpp_ir::Expression::Call {
+                callee: Box::new(cpp_ir::Expression::Name(
+                    "corbo_valid_text_range".to_owned(),
+                )),
+                arguments: vec![
+                    cpp_ir::Expression::Name(evaluated_name(source)),
+                    self.typed_value(start),
+                    self.typed_value(end),
+                ],
+            },
+            PredicateKind::PollReady { source } => {
+                cpp_ir::Expression::Name(await_ready_name(source))
+            }
+            PredicateKind::RuntimeReady { operation } => {
+                cpp_ir::Expression::Name(runtime_ready_name(operation))
+            }
+            PredicateKind::DestructorVariant { .. } => {
                 self.errors
                     .push(CppBackendError::MissingPredicateRepresentation(id));
                 cpp_ir::Expression::Boolean(false)
@@ -3358,12 +6505,16 @@ impl<'a> Backend<'a> {
 
     fn route(&mut self, moment: &ExecutionMoment) -> Vec<cpp_ir::Statement> {
         let mut statements = Vec::new();
+        let mut has_conditional = false;
+        let mut has_unconditional = false;
         for edge in &self.post.execution.edges {
             match edge {
                 ExecutionEdge::Sequence(edge) if edge.before == moment.id => {
+                    has_unconditional = true;
                     statements.extend(self.route_to(edge.before, edge.after));
                 }
                 ExecutionEdge::Conditional(edge) if edge.from == moment.id => {
+                    has_conditional = true;
                     let mut routed = self.route_to(edge.from, edge.to);
                     statements.push(cpp_ir::Statement::If {
                         condition: self.predicate(edge.guard),
@@ -3374,10 +6525,12 @@ impl<'a> Backend<'a> {
                     });
                 }
                 ExecutionEdge::LoopBack(edge) if edge.from == moment.id => {
+                    has_unconditional = true;
                     statements.extend(self.route_to(edge.from, edge.to));
                 }
                 ExecutionEdge::Resume(edge) if edge.to == moment.id => {}
                 ExecutionEdge::PollRetry { from, poll, .. } if *from == moment.id => {
+                    has_unconditional = true;
                     statements.push(cpp_ir::Statement::Goto(moment_label(*poll)));
                 }
                 ExecutionEdge::Call(_)
@@ -3390,6 +6543,17 @@ impl<'a> Backend<'a> {
                 | ExecutionEdge::Resume(_)
                 | ExecutionEdge::PollRetry { .. } => {}
             }
+        }
+        if has_conditional && !has_unconditional {
+            // Conditional successors are complete in the verified execution
+            // graph. Keep the generated C++ graph closed: lexical label order
+            // must never become an implicit successor when no guard matches.
+            statements.push(expression_call(
+                "corbo_fail",
+                vec![cpp_ir::Expression::StringLiteral(
+                    b"corbo: execution graph has no matching edge".to_vec(),
+                )],
+            ));
         }
         statements
     }
@@ -3471,7 +6635,16 @@ impl<'a> Backend<'a> {
             linkage: cpp_ir::Linkage::External,
             result: cpp_ir::Type::Signed { bits: 32 },
             name: "main".to_owned(),
-            parameters: Vec::new(),
+            parameters: vec![
+                cpp_ir::Parameter {
+                    ty: cpp_ir::Type::Signed { bits: 32 },
+                    name: "argc".to_owned(),
+                },
+                cpp_ir::Parameter {
+                    ty: cpp_ir::Type::Char.pointer_to(true).pointer_to(true),
+                    name: "argv".to_owned(),
+                },
+            ],
             body: Some(cpp_ir::Block {
                 statements: vec![
                     expression_call(
@@ -3485,9 +6658,16 @@ impl<'a> Backend<'a> {
                             cpp_ir::Expression::Unsigned(self.region_size() as u128),
                         ],
                     ),
+                    expression_call(
+                        "corbo_process_args_setup",
+                        vec![
+                            cpp_ir::Expression::Name("argc".to_owned()),
+                            cpp_ir::Expression::Name("argv".to_owned()),
+                        ],
+                    ),
                     cpp_ir::Statement::Declare {
                         ty: cpp_ir::Type::Array {
-                            element: Box::new(cpp_ir::Type::Char),
+                            element: Box::new(cpp_ir::Type::Unsigned { bits: 8 }),
                             length: result_size,
                         },
                         name: "result".to_owned(),
@@ -3559,6 +6739,33 @@ fn function_shell(instance: FunctionInstanceId, body: Option<cpp_ir::Block>) -> 
     }
 }
 
+fn async_poll_shell(instance: FunctionInstanceId, body: Option<cpp_ir::Block>) -> cpp_ir::Function {
+    cpp_ir::Function {
+        linkage: cpp_ir::Linkage::Internal,
+        result: cpp_ir::Type::Bool,
+        name: async_poll_name(instance),
+        parameters: vec![
+            cpp_ir::Parameter {
+                ty: cpp_ir::Type::Void.pointer_to(true),
+                name: "state".to_owned(),
+            },
+            cpp_ir::Parameter {
+                ty: cpp_ir::Type::Void.pointer_to(true),
+                name: "output".to_owned(),
+            },
+            cpp_ir::Parameter {
+                ty: cpp_ir::Type::Named("corbo_context".to_owned()).pointer_to(true),
+                name: "context".to_owned(),
+            },
+        ],
+        body,
+    }
+}
+
+fn async_poll_name(instance: FunctionInstanceId) -> String {
+    format!("corbo_poll_function_{}", instance.0)
+}
+
 fn expression_call(name: &str, arguments: Vec<cpp_ir::Expression>) -> cpp_ir::Statement {
     cpp_ir::Statement::Expression(cpp_ir::Expression::Call {
         callee: Box::new(cpp_ir::Expression::Name(name.to_owned())),
@@ -3585,6 +6792,12 @@ fn type_name(ty: TypeId) -> String {
 }
 fn value_name(value: ValueId) -> String {
     format!("value_{}", value.0)
+}
+fn await_ready_name(value: ValueId) -> String {
+    format!("await_ready_{}", value.0)
+}
+fn runtime_ready_name(operation: OperationId) -> String {
+    format!("runtime_ready_{}", operation.0)
 }
 fn binding_name(binding: BindingId) -> String {
     format!("binding_{}", binding.0)
@@ -3641,130 +6854,75 @@ fn combine_expressions(
         .unwrap_or(cpp_ir::Expression::Boolean(empty))
 }
 
-/// One arm per semantic operation makes PostAST/codegen coverage inspectable.
-fn operation_representation(operation: &Operation) -> &'static str {
-    match operation {
-        Operation::CreatePool(_) => "CreatePool",
-        Operation::NativeOperation(_) => "NativeOperation",
-        Operation::EnterScope(_) => "EnterScope",
-        Operation::ExitScope(_) => "ExitScope",
-        Operation::EvaluatePlace(_) => "EvaluatePlace",
-        Operation::ReadValue(_) => "ReadValue",
-        Operation::InitializeBinding(_) => "InitializeBinding",
-        Operation::InitializeDefault(_) => "InitializeDefault",
-        Operation::ReceiveValue(_) => "ReceiveValue",
-        Operation::ForwardResult(_) => "ForwardResult",
-        Operation::DiscardResult(_) => "DiscardResult",
-        Operation::MoveValue(_) => "MoveValue",
-        Operation::ParametricTransfer(_) => "ParametricTransfer",
-        Operation::CopyPrimitive(_) => "CopyPrimitive",
-        Operation::CopyEligibleEnum(_) => "CopyEligibleEnum",
-        Operation::BorrowShared(_) => "BorrowShared",
-        Operation::BorrowMutable(_) => "BorrowMutable",
-        Operation::ReborrowShared(_) => "ReborrowShared",
-        Operation::ReborrowMutable(_) => "ReborrowMutable",
-        Operation::Assign(_) => "Assign",
-        Operation::AddAssign(_) => "AddAssign",
-        Operation::SubtractAssign(_) => "SubtractAssign",
-        Operation::MultiplyAssign(_) => "MultiplyAssign",
-        Operation::DivideAssign(_) => "DivideAssign",
-        Operation::RemainderAssign(_) => "RemainderAssign",
-        Operation::BitAndAssign(_) => "BitAndAssign",
-        Operation::BitOrAssign(_) => "BitOrAssign",
-        Operation::BitXorAssign(_) => "BitXorAssign",
-        Operation::ShiftLeftAssign(_) => "ShiftLeftAssign",
-        Operation::ShiftRightAssign(_) => "ShiftRightAssign",
-        Operation::Add(_) => "Add",
-        Operation::Subtract(_) => "Subtract",
-        Operation::Multiply(_) => "Multiply",
-        Operation::Divide(_) => "Divide",
-        Operation::Remainder(_) => "Remainder",
-        Operation::BitAnd(_) => "BitAnd",
-        Operation::BitOr(_) => "BitOr",
-        Operation::BitXor(_) => "BitXor",
-        Operation::ShiftLeft(_) => "ShiftLeft",
-        Operation::ShiftRight(_) => "ShiftRight",
-        Operation::Equal(_) => "Equal",
-        Operation::NotEqual(_) => "NotEqual",
-        Operation::Less(_) => "Less",
-        Operation::LessEqual(_) => "LessEqual",
-        Operation::Greater(_) => "Greater",
-        Operation::GreaterEqual(_) => "GreaterEqual",
-        Operation::Negate(_) => "Negate",
-        Operation::BooleanNot(_) => "BooleanNot",
-        Operation::BitNot(_) => "BitNot",
-        Operation::LoopParameter(_) => "LoopParameter",
-        Operation::ShortCircuitAnd(_) => "ShortCircuitAnd",
-        Operation::ShortCircuitOr(_) => "ShortCircuitOr",
-        Operation::IntegerLiteral(_) => "IntegerLiteral",
-        Operation::FloatLiteral(_) => "FloatLiteral",
-        Operation::BooleanLiteral(_) => "BooleanLiteral",
-        Operation::TextLiteral(_) => "TextLiteral",
-        Operation::UnitValue(_) => "UnitValue",
-        Operation::NumericCast(_) => "NumericCast",
-        Operation::DirectCall(_) => "DirectCall",
-        Operation::MethodCall(_) => "MethodCall",
-        Operation::ExternalCall(_) => "ExternalCall",
-        Operation::IntrinsicCall(_) => "IntrinsicCall",
-        Operation::CallableCall(_) => "CallableCall",
-        Operation::ConstructStruct(_) => "ConstructStruct",
-        Operation::ConstructEnum(_) => "ConstructEnum",
-        Operation::ConstructTuple(_) => "ConstructTuple",
-        Operation::ConstructArray(_) => "ConstructArray",
-        Operation::RepeatArray(_) => "RepeatArray",
-        Operation::ExtractTupleField(_) => "ExtractTupleField",
-        Operation::ExtractVariantField(_) => "ExtractVariantField",
-        Operation::ProjectField(_) => "ProjectField",
-        Operation::ProjectTupleField(_) => "ProjectTupleField",
-        Operation::Dereference(_) => "Dereference",
-        Operation::IndexPlace(_) => "IndexPlace",
-        Operation::SequenceLength(_) => "SequenceLength",
-        Operation::SlicePlace(_) => "SlicePlace",
-        Operation::SliceView(_) => "SliceView",
-        Operation::TryTextSlice(_) => "TryTextSlice",
-        Operation::IfDecision(_) => "IfDecision",
-        Operation::IfLetDecision(_) => "IfLetDecision",
-        Operation::MatchDecision(_) => "MatchDecision",
-        Operation::MergeValue(_) => "MergeValue",
-        Operation::LoopControl(_) => "LoopControl",
-        Operation::WhileControl(_) => "WhileControl",
-        Operation::ForControl(_) => "ForControl",
-        Operation::IterationIndex(_) => "IterationIndex",
-        Operation::PatternMatches(_) => "PatternMatches",
-        Operation::BreakControl(_) => "BreakControl",
-        Operation::ContinueControl(_) => "ContinueControl",
-        Operation::ReturnControl(_) => "ReturnControl",
-        Operation::PropagateResult(_) => "PropagateResult",
-        Operation::PropagateOption(_) => "PropagateOption",
-        Operation::UnwrapResult(_) => "UnwrapResult",
-        Operation::UnwrapOption(_) => "UnwrapOption",
-        Operation::CreateClosure(_) => "CreateClosure",
-        Operation::AdaptCallable(_) => "AdaptCallable",
-        Operation::CreateFuture(_) => "CreateFuture",
-        Operation::CreateContractFuture(_) => "CreateContractFuture",
-        Operation::CaptureMove(_) => "CaptureMove",
-        Operation::CaptureCopy(_) => "CaptureCopy",
-        Operation::CaptureParametric(_) => "CaptureParametric",
-        Operation::EnterMoveBlock(_) => "EnterMoveBlock",
-        Operation::AwaitValue(_) => "AwaitValue",
-        Operation::YieldExecution(_) => "YieldExecution",
-        Operation::BeginBranch(_) => "BeginBranch",
-        Operation::CompleteBranch(_) => "CompleteBranch",
-        Operation::BeginLockEffect(_) => "BeginLockEffect",
-        Operation::EndLockEffect(_) => "EndLockEffect",
-        Operation::DropValue(_) => "DropValue",
-        Operation::AdoptOwnedValue(_) => "AdoptOwnedValue",
-        Operation::ReleaseOwnedValue(_) => "ReleaseOwnedValue",
-        Operation::AllocatePoolSlot(_) => "AllocatePoolSlot",
-        Operation::TryAllocatePoolSlot(_) => "TryAllocatePoolSlot",
-        Operation::CreateGrowingStorage(_) => "CreateGrowingStorage",
-        Operation::GrowStorage(_) => "GrowStorage",
-        Operation::EnterUnchecked(_) => "EnterUnchecked",
-        Operation::ExitUnchecked(_) => "ExitUnchecked",
-        Operation::AddressOf(_) => "AddressOf",
-        Operation::ForeignC(_) => "ForeignC",
-        Operation::ForeignCpp(_) => "ForeignCpp",
-        Operation::ForeignAssembly(_) => "ForeignAssembly",
-        Operation::RuntimeCheckOperation(_) => "RuntimeCheckOperation",
+fn constant_expression(value: &ConstantValue) -> Option<cpp_ir::Expression> {
+    match value {
+        ConstantValue::Integer(value) => Some(cpp_ir::Expression::Signed(*value)),
+        ConstantValue::Unsigned(value) => Some(cpp_ir::Expression::Unsigned(*value)),
+        ConstantValue::Float32(bits) => Some(cpp_ir::Expression::FloatBits {
+            bits: u64::from(*bits),
+            width: 32,
+        }),
+        ConstantValue::Float64(bits) => Some(cpp_ir::Expression::FloatBits {
+            bits: *bits,
+            width: 64,
+        }),
+        ConstantValue::Boolean(value) => Some(cpp_ir::Expression::Boolean(*value)),
+        ConstantValue::Utf8(_) | ConstantValue::Unit => None,
+    }
+}
+
+fn intrinsic_name(intrinsic: IntrinsicId) -> String {
+    format!("corbo_intrinsic_{}", intrinsic.0)
+}
+
+fn foreign_operand_expression(operand: &ForeignOperand) -> String {
+    match operand.mode {
+        ForeignOperandMode::ScalarValue => format!(
+            "(*reinterpret_cast<corbo_type_{}*>(value_{}))",
+            operand.ty.0, operand.value.0
+        ),
+        ForeignOperandMode::SharedStorage | ForeignOperandMode::MutableStorage => {
+            format!("value_{}", operand.value.0)
+        }
+    }
+}
+
+fn cpp_type_spelling(ty: &TypeDefinition) -> &'static str {
+    match ty {
+        TypeDefinition::Numeric(NumericType::I32) => "std::int32_t",
+        TypeDefinition::Numeric(NumericType::I64) => "std::int64_t",
+        TypeDefinition::Numeric(NumericType::U8) => "std::uint8_t",
+        TypeDefinition::Numeric(NumericType::U16) => "std::uint16_t",
+        TypeDefinition::Numeric(NumericType::U32) => "std::uint32_t",
+        TypeDefinition::Numeric(NumericType::U64) => "std::uint64_t",
+        TypeDefinition::Numeric(NumericType::Usize) => "std::size_t",
+        TypeDefinition::Numeric(NumericType::F32) => "float",
+        TypeDefinition::Numeric(NumericType::F64) => "double",
+        TypeDefinition::Boolean => "bool",
+        TypeDefinition::Unit => "void",
+        _ => "void",
+    }
+}
+
+fn external_type_spelling(ty: &TypeDefinition) -> Option<&'static str> {
+    match ty {
+        TypeDefinition::Numeric(_) | TypeDefinition::Boolean | TypeDefinition::Unit => {
+            Some(cpp_type_spelling(ty))
+        }
+        _ => None,
+    }
+}
+
+fn numeric_spelling(ty: NumericType) -> &'static str {
+    match ty {
+        NumericType::I32 => "std::int32_t",
+        NumericType::I64 => "std::int64_t",
+        NumericType::U8 => "std::uint8_t",
+        NumericType::U16 => "std::uint16_t",
+        NumericType::U32 => "std::uint32_t",
+        NumericType::U64 => "std::uint64_t",
+        NumericType::Usize => "std::size_t",
+        NumericType::F32 => "float",
+        NumericType::F64 => "double",
     }
 }

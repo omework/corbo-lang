@@ -852,6 +852,8 @@ impl Planner {
             });
         }
         let cleanup = self.cleanup_plan();
+        let async_states = self.async_state_plan();
+        let foreign = self.foreign_emission_plan();
         let stacks = self.stack_plans();
         let p = post_ast(&self.input.checked_flow);
         let storage = StoragePlan {
@@ -875,9 +877,127 @@ impl Planner {
             sharing: self.sharing,
             storage,
             cleanup,
+            async_states,
+            foreign,
             physical_proofs: self.physical_proofs,
             realization: self.realization,
         })
+    }
+
+    /// Resolve the complete physical async-frame contract while both the
+    /// semantic frame inventory and target layouts are available.  This is a
+    /// memory-plan result: code generation must not repeat the liveness or
+    /// field-offset analysis.
+    fn async_state_plan(&mut self) -> AsyncStatePlan {
+        let p = post_ast(&self.input.checked_flow);
+        let mut frames = Vec::new();
+        for frame in &p.async_frames {
+            let Some(&layout) = self.layouts.get(&frame.state_type) else {
+                self.missing
+                    .push(MissingPlanInput::TypeLayout(frame.state_type));
+                continue;
+            };
+            let physical = &self.input.layouts.layouts[layout.0 as usize];
+            let Some(state_offset) = physical
+                .fields
+                .iter()
+                .find(|field| field.field == frame.state_field)
+                .map(|field| field.byte_offset)
+            else {
+                self.missing
+                    .push(MissingPlanInput::TypeLayout(frame.state_type));
+                continue;
+            };
+            let mut saved = Vec::new();
+            for slot in &frame.slots {
+                let value = p.values.entries.iter().map(|value| value.id).find(|value| {
+                    matches!(p.values.entries[value.0 as usize].definition,
+                        ValueDefinition::Parameter(binding) if binding == slot.binding)
+                        || matches!(p.values.provenance[p.values.entries[value.0 as usize].provenance.0 as usize].kind,
+                            ProvenanceKind::Binding(binding) if binding == slot.binding)
+                });
+                let Some(value) = value else {
+                    continue;
+                };
+                let Some(byte_offset) = physical
+                    .fields
+                    .iter()
+                    .find(|field| field.field == slot.field)
+                    .map(|field| field.byte_offset)
+                else {
+                    self.missing
+                        .push(MissingPlanInput::TypeLayout(frame.state_type));
+                    continue;
+                };
+                saved.push(SavedStateValue {
+                    value,
+                    field: slot.field,
+                    byte_offset,
+                    dependencies: p.values.entries[value.0 as usize].dependencies,
+                });
+            }
+            let transitions = frame
+                .suspensions
+                .iter()
+                .enumerate()
+                .flat_map(|(index, suspension)| {
+                    let point = &p.execution.suspensions[suspension.0 as usize];
+                    std::iter::once(&point.resumptions.first)
+                        .chain(&point.resumptions.rest)
+                        .map(move |resume| AsyncTransition {
+                            suspension: *suspension,
+                            resume: resume.moment,
+                            discriminant: index as u64 + 1,
+                        })
+                })
+                .collect();
+            frames.push(AsyncFrameLayout {
+                body: frame.body,
+                ty: frame.state_type,
+                layout,
+                state_field: frame.state_field,
+                state_offset,
+                completed_discriminant: frame.suspensions.len() as u64 + 1,
+                saved,
+                transitions,
+            });
+        }
+        AsyncStatePlan { frames }
+    }
+
+    fn foreign_emission_plan(&mut self) -> ForeignEmissionPlan {
+        let p = post_ast(&self.input.checked_flow);
+        let mut seen = HashSet::new();
+        let mut operands = Vec::new();
+        for body in &p.bodies {
+            for operation in &body.operations {
+                let (region, entries): (ForeignRegionId, &[ForeignOperand]) = match operation {
+                    Operation::ForeignC(value) => (value.region, &value.operands),
+                    Operation::ForeignCpp(value) => (value.region, &value.operands),
+                    Operation::ForeignAssembly(value) => (value.region, &value.operands),
+                    _ => continue,
+                };
+                for operand in entries {
+                    if !seen.insert(operand.id) {
+                        continue;
+                    }
+                    let Some(&layout) = self.layouts.get(&operand.ty) else {
+                        self.missing.push(MissingPlanInput::TypeLayout(operand.ty));
+                        continue;
+                    };
+                    operands.push(ForeignOperandLayout {
+                        operand: operand.id,
+                        region,
+                        value: operand.value,
+                        layout,
+                    });
+                }
+            }
+        }
+        ForeignEmissionPlan {
+            regions: p.foreign_regions.clone(),
+            operands,
+        }
     }
 
     /// Freeze the physical cursor inherited by each runtime child scope only
@@ -1330,20 +1450,21 @@ impl Planner {
                 self.missing.push(MissingPlanInput::TypeLayout(ty));
                 continue;
             };
-            if let Some(existing) = self.compatible_exclusive_reservation(&final_, layout) {
+            let destination_scope = self
+                .shared_destination_scope(final_.value)
+                .unwrap_or_else(|| self.logical_destination_scope(&final_));
+            if let Some(existing) =
+                self.compatible_exclusive_reservation(&final_, layout, destination_scope)
+            {
                 self.assign_existing_shared(&final_, existing);
                 continue;
             }
-            let Some((address, origin)) = self.address_and_origin(final_.value, final_.guard)
+            let Some((_address, origin)) = self.address_and_origin(final_.value, final_.guard)
             else {
                 // Copy-only scalar values do not own storage identities and do
                 // not need a durable reservation. Final destinations are
                 // otherwise expected to identify an address.
                 continue;
-            };
-            let destination_scope = match final_.scope {
-                LogicalScope::Local(scope) => scope,
-                _ => p.objects.addresses[address.0 as usize].created_in,
             };
             let construction = self.construction(final_.requirement);
             let initialization = self.initialization(final_.value, construction);
@@ -1395,6 +1516,7 @@ impl Planner {
         &self,
         final_: &LogicalFinalDestination,
         layout: LayoutId,
+        destination_scope: ScopeId,
     ) -> Option<StorageReservationId> {
         self.assignments.iter().find_map(|assignment| {
             let prior = self
@@ -1405,10 +1527,16 @@ impl Planner {
                 .iter()
                 .find(|candidate| candidate.id == assignment.destination)?;
             let reservation = &self.reservations[assignment.reservation.0 as usize];
+            let same_value = prior.value == final_.value;
+            let compatible_lifetime = if same_value {
+                reservation.destination == destination_scope
+            } else {
+                same_scope(&prior.scope, &final_.scope)
+                    && same_owner(&prior.cleanup_owner, &final_.cleanup_owner)
+                    && same_cleanup(&prior.cleanup_exit, &final_.cleanup_exit)
+            };
             (reservation.layout == layout
-                && same_scope(&prior.scope, &final_.scope)
-                && same_owner(&prior.cleanup_owner, &final_.cleanup_owner)
-                && same_cleanup(&prior.cleanup_exit, &final_.cleanup_exit)
+                && compatible_lifetime
                 && guards_exclusive(
                     post_ast(&self.input.checked_flow),
                     prior.guard,
@@ -1416,6 +1544,63 @@ impl Planner {
                 ))
             .then_some(reservation.id)
         })
+    }
+
+    /// Values whose final receiver depends on a later branch need one address
+    /// that is already valid at construction. Reserving in the nearest common
+    /// lexical ancestor is always safe; paths selected before construction may
+    /// later be optimized back to separate branch-local reservations.
+    fn shared_destination_scope(&self, value: ValueId) -> Option<ScopeId> {
+        let finals = self
+            .input
+            .checked_flow
+            .semantics
+            .finals
+            .iter()
+            .filter(|candidate| candidate.value == value)
+            .collect::<Vec<_>>();
+        if finals.len() < 2 {
+            return None;
+        }
+        let mut scope = self.logical_destination_scope(finals[0]);
+        for final_ in finals.iter().skip(1) {
+            scope = self.common_lexical_ancestor(scope, self.logical_destination_scope(final_))?;
+        }
+        Some(scope)
+    }
+
+    fn logical_destination_scope(&self, final_: &LogicalFinalDestination) -> ScopeId {
+        match final_.scope {
+            LogicalScope::Local(scope) => scope,
+            _ => {
+                let p = post_ast(&self.input.checked_flow);
+                self.address_and_origin(final_.value, final_.guard)
+                    .map(|(address, _)| p.objects.addresses[address.0 as usize].created_in)
+                    .unwrap_or_else(|| {
+                        let moment = self.construction(final_.requirement);
+                        let operation = p.execution.execution_moments[moment.0 as usize].operation;
+                        self.operation_site(operation).scope
+                    })
+            }
+        }
+    }
+
+    fn common_lexical_ancestor(&self, left: ScopeId, right: ScopeId) -> Option<ScopeId> {
+        let p = post_ast(&self.input.checked_flow);
+        let mut left_ancestors = std::collections::HashSet::new();
+        let mut current = Some(left);
+        while let Some(scope) = current {
+            left_ancestors.insert(scope);
+            current = p.scopes.entries[scope.0 as usize].lexical_parent;
+        }
+        let mut current = Some(right);
+        while let Some(scope) = current {
+            if left_ancestors.contains(&scope) {
+                return Some(scope);
+            }
+            current = p.scopes.entries[scope.0 as usize].lexical_parent;
+        }
+        None
     }
 
     fn assign_existing_shared(

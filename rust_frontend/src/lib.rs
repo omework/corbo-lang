@@ -8,6 +8,7 @@ mod generics;
 pub mod ast;
 pub mod c_backend;
 pub mod cpp_backend;
+pub mod cpp_backend_inventory;
 pub mod cpp_ir;
 /// Legacy mixed frontend; retained only for compatibility during stage migration.
 pub mod legacy_parser;

@@ -484,6 +484,28 @@ impl Resolver<'_> {
                 }
             }
             if name == "try" {
+                let result_shape = self
+                    .p
+                    .declarations
+                    .enums
+                    .iter()
+                    .find(|enumeration| enumeration.ty == output)
+                    .expect("result type was materialized above");
+                let success_variant = result_shape.variants.first;
+                let failure_variant = result_shape.variants.rest[0];
+                let success_payload =
+                    self.p.declarations.variants[success_variant.0 as usize].fields[0];
+                let failure_payload =
+                    self.p.declarations.variants[failure_variant.0 as usize].fields[0];
+                let pool_full_variant = self
+                    .p
+                    .declarations
+                    .enums
+                    .iter()
+                    .find(|enumeration| enumeration.ty == self.pool_error)
+                    .expect("pool error is a prelude enum")
+                    .variants
+                    .first;
                 self.materialize_value(
                     result,
                     Owner::Scope {
@@ -526,6 +548,11 @@ impl Resolver<'_> {
                     success,
                     failure_cleanup,
                     result,
+                    success_variant,
+                    success_payload,
+                    failure_variant,
+                    failure_payload,
+                    pool_full_variant,
                 }));
             } else {
                 let required =

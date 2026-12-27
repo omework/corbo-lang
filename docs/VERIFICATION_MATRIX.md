@@ -12,6 +12,22 @@ See the [report and commands](cycles/STDLIB_45B3684.md). Earlier verification re
 
 ---
 
+## Exhaustive PostAST → C++ handoff
+
+The backend scope is defined by the exhaustive Rust inventory in
+`rust_frontend/src/cpp_backend_inventory.rs`, not by its tests. The inventory
+classifies every applicable operation plus nested semantic and physical-plan
+variant, and `Backend::audit_representation_inventory` traverses the concrete
+handoff before emission. Abstract-only representations are diagnosed if they
+reach concrete generation.
+
+Validation after this inventory was connected: semantic grammar dispatch 2/2,
+N1–N8 focused verification 87/87, physical memory planning 15/15 (including all
+six supported target descriptions), and generated C++ 12/12 with compilation
+and native execution witnesses. These results validate the implementation; the
+exhaustive inventory remains the completion criterion. See
+[`architecture/CPP_BACKEND_INVENTORY.md`](architecture/CPP_BACKEND_INVENTORY.md).
+
 ## Restarted STD audit under the frozen specification
 
 The current grammar and N1–N8 are immutable unless explicitly changed by the

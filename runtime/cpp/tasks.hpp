@@ -12,12 +12,18 @@ struct corbo_task {
     corbo_region_band *regions, *default_regions, *regional_root;
     corbo_task *registry_next, *queue_next;
     corbo_wait_queue waiters;
+    // One outstanding child wait per suspended poll frame. Corbo executes a
+    // poll sequentially, so the registration is stable until that await is
+    // resumed or completed.
+    corbo_waiter child_waiter;
     bool (*poll)(corbo_task *, corbo_context *);
+    bool (*generated_poll)(void *, void *, corbo_context *);
     void (*destroy)(corbo_task *);
+    void (*state_destroy)(void *);
     uint64_t id;
-    size_t refs, program_counter;
+    size_t refs, program_counter, state_offset;
     void *result;
-    bool started, running, queued, notified, waiting, done, failed, result_live;
+    bool started, running, queued, notified, waiting, done, failed, result_live, state_consumed;
 };
 // Frames of equal extent share a growing region, with intrusive hole reuse.
 // This keeps a loop of small futures from reserving one maximum region per task.
@@ -92,13 +98,39 @@ static inline corbo_task *corbo_task_allocate(size_t bytes, bool (*poll)(corbo_t
         corbo_counter_sub(&arena->frames.band->mapping.record->unused, bytes);
     } else { task = (corbo_task *)corbo_region_append(&arena->frames, 1); }
     ++arena->live;
-    if (initialize == NULL) corbo_fail("corbo: task frame initializer is required");
-    initialize(task);
+    memset(task, 0, bytes);
+    if (initialize != NULL) initialize(task);
     task->arena = arena; task->regions = arena->frames.band; task->regional_root = arena->frames.band; task->poll = poll; task->destroy = destroy; task->refs = 1;
     if (++corbo_tasks.next_id == 0) corbo_fail("corbo: task identity space exhausted");
     task->id = corbo_tasks.next_id;
     task->registry_next = corbo_tasks.registry; corbo_tasks.registry = task;
     corbo_band_release(&corbo_tasks.lock); return task;
+}
+static inline bool corbo_generated_task_poll(corbo_task *task, corbo_context *context) {
+    void *state = (uint8_t *)task + task->state_offset;
+    bool done = task->generated_poll(state, task->result, context);
+    if (done) task->state_consumed = true;
+    return done;
+}
+static inline void corbo_generated_task_destroy(corbo_task *task) {
+    if (!task->state_consumed && task->state_destroy != NULL)
+        task->state_destroy((uint8_t *)task + task->state_offset);
+}
+static inline corbo_task *corbo_task_from_future(
+    const void *source, size_t state_bytes, size_t state_alignment,
+    size_t result_bytes,
+    bool (*poll)(void *, void *, corbo_context *),
+    void (*state_destroy)(void *)) {
+    size_t state_offset = corbo_aligned_extent(sizeof(corbo_task), state_alignment);
+    size_t result_offset = corbo_aligned_extent(state_offset + state_bytes, alignof(max_align_t));
+    if (result_offset > SIZE_MAX - result_bytes) corbo_fail("corbo: task frame size overflow");
+    corbo_task *task = corbo_task_allocate(result_offset + result_bytes,
+        corbo_generated_task_poll, corbo_generated_task_destroy, NULL);
+    task->generated_poll = poll; task->state_destroy = state_destroy;
+    task->state_offset = state_offset;
+    task->result = (uint8_t *)task + result_offset;
+    if (state_bytes != 0) memcpy((uint8_t *)task + state_offset, source, state_bytes);
+    return task;
 }
 // Save/restore the worker's TLS explicitly. A suspended frame owns its cursor
 // and region context, so a later poll may run on another native worker.

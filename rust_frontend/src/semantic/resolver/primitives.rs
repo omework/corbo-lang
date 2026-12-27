@@ -168,6 +168,7 @@ impl Resolver<'_> {
         let usize_ty = self.intern(TypeKey::Numeric(NumericType::Usize));
         let u64_ty = self.intern(TypeKey::Numeric(NumericType::U64));
         let i64_ty = self.intern(TypeKey::Numeric(NumericType::I64));
+        let mut process_args_errors = None;
         let (parameters, output, suspends) = match kind {
             RuntimePrimitiveKind::ProcessArgs => {
                 let str_ty = self.intern(TypeKey::Str);
@@ -175,6 +176,35 @@ impl Resolver<'_> {
                 let slice = self.intern(TypeKey::Slice(view));
                 let arguments = self.intern(TypeKey::Reference(false, slice));
                 let error = self.library_type(n, "std", &["env"], "ArgsError")?;
+                let variants = self
+                    .p
+                    .declarations
+                    .variants
+                    .iter()
+                    .filter(|variant| variant.owner == error)
+                    .map(|variant| {
+                        (
+                            self.p.symbols.entries[variant.symbol.0 as usize]
+                                .spelling
+                                .as_str(),
+                            variant.id,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let invalid_utf8 = variants
+                    .iter()
+                    .find_map(|(name, variant)| (*name == "InvalidUtf8").then_some(*variant));
+                let unavailable = variants
+                    .iter()
+                    .find_map(|(name, variant)| (*name == "Unavailable").then_some(*variant));
+                let (Some(invalid_utf8), Some(unavailable)) = (invalid_utf8, unavailable) else {
+                    return Err(self.fail(
+                        n,
+                        DiagnosticKind::InvalidCall,
+                        "std::env::ArgsError must define InvalidUtf8 and Unavailable",
+                    ));
+                };
+                process_args_errors = Some((invalid_utf8, unavailable));
                 (vec![], self.result_type(arguments, error), false)
             }
             RuntimePrimitiveKind::WaitMutex => (vec![usize_ty], i64_ty, true),
@@ -214,7 +244,11 @@ impl Resolver<'_> {
         let effects = self.effects(&site, vec![]);
         self.emit(Operation::NativeOperation(NativeOperation {
             site,
-            kind: NativeOperationKind::Primitive(PrimitiveOperation::Runtime { kind, suspension }),
+            kind: NativeOperationKind::Primitive(PrimitiveOperation::Runtime {
+                kind,
+                suspension,
+                process_args_errors,
+            }),
             arguments: values,
             result,
             effects,

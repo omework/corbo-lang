@@ -272,6 +272,41 @@ fn exclusive_branch_constructions_may_share_one_compatible_reservation() {
 }
 
 #[test]
+fn value_built_before_later_exclusive_exits_has_one_causal_address() {
+    let planned = plan(
+        "struct Marker{value:i64;fn drop(&mut self){}} fn main(){let mut index:i64=0;while index<3 {let marker=Marker{value:index};index+=1;if index==1 {continue;}break;}}",
+    );
+    let post = &planned.checked_flow.semantics.semantics.post_ast;
+    let marker = post
+        .types
+        .entries
+        .iter()
+        .find(|ty| {
+            matches!(
+                ty.kind,
+                TypeDefinition::Nominal { definition, .. }
+                    if post.symbols.entries[definition.0 as usize].spelling == "Marker"
+            )
+        })
+        .unwrap()
+        .id;
+    let storage = planned
+        .storage
+        .values
+        .iter()
+        .find(|storage| {
+            post.values.entries[storage.value.0 as usize].ty == marker
+                && matches!(
+                    storage.alternatives.first.kind,
+                    ValueStorageKind::Reservation(_)
+                )
+        })
+        .expect("Marker storage");
+    assert_eq!(storage.alternatives.first.guard, PredicateId(0));
+    assert!(storage.alternatives.rest.is_empty());
+}
+
+#[test]
 fn local_region_classes_reserve_count_and_overflow_to_a_dedicated_stack() {
     let planned = plan(
         "fn main(){#(stack_region:max_size=4K,count=2){let a=Vector<i64>::new();let b=Vector<i64>::new();let c=Vector<i64>::new();}}",

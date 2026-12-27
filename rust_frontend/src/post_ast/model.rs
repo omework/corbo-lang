@@ -2617,6 +2617,10 @@ pub struct TryTextSlice {
     pub end: ValueId,
     pub length: ValueId,
     pub valid: PredicateId,
+    pub success: VariantId,
+    pub failure: VariantId,
+    pub success_payload: FieldId,
+    pub failure_payload: FieldId,
     pub out_of_bounds: VariantId,
     pub not_char_boundary: VariantId,
     pub view: ValueId,
@@ -2986,6 +2990,11 @@ pub struct TryAllocatePoolSlot {
     pub pool: ValueId,
     pub content: ValueId,
     pub result: ValueId,
+    pub success_variant: VariantId,
+    pub success_payload: FieldId,
+    pub failure_variant: VariantId,
+    pub failure_payload: FieldId,
+    pub pool_full_variant: VariantId,
 }
 
 #[derive(Debug, Clone)]
@@ -4597,6 +4606,9 @@ pub enum PrimitiveOperation {
     Runtime {
         kind: RuntimePrimitiveKind,
         suspension: Option<SuspensionId>,
+        /// Compiler-runtime status mapping resolved once for process_args.
+        /// Status 1 is invalid UTF-8 and status 2 is unavailable.
+        process_args_errors: Option<(VariantId, VariantId)>,
     },
     View {
         source: EvaluatedPlaceId,

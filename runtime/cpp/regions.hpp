@@ -59,6 +59,10 @@ struct corbo_region {
     size_t maximum;
     void (*destroy)(void *);
 };
+static inline bool corbo_region_can_append(const corbo_region *region, size_t count) {
+    return region != NULL && region->band != NULL && region->width != 0
+        && count <= region->maximum / region->width - region->len;
+}
 inline thread_local corbo_region_band *corbo_current_band;
 inline thread_local corbo_region_band *corbo_global_band;
 // A task borrows its creation policy; it must not traverse or close ancestors.
