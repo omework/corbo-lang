@@ -283,3 +283,5 @@ defines the validation architecture; state storage alone is not a proof.
 - [115 — Standard library migration and review decisions](115-stdlib-completion.md)
 - [116 — Caller-scoped results and reusable pool items](116-caller-scope.md)
 - [117 — Primitive methods in std and constrained HashMap keys](117-primitive-extensions.md)
+- [118 — Checked descriptor narrowing and String ranges](118-narrow.md)
+- [119 — Nested caller-scoped construction and String.split](119-string-split.md)

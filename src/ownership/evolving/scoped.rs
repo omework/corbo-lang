@@ -81,6 +81,77 @@ impl Engine<'_> {
         Ok(positions)
     }
 
+    /// Create only the inline descriptor and attach the already acquired
+    /// interval. Calls know its backing from the signature. Local selections
+    /// can also carry exact bounds. Both keep one restitution relationship.
+    pub(in crate::ownership) fn bind_interval_descriptor(
+        &mut self,
+        state: &mut EvolvingScopeState,
+        output: SlotId,
+        origin: LabelOrigin,
+        descriptor: &NarrowDescriptor,
+        from_contract: bool,
+    ) -> Result<EvolvingTransition, ValidationError> {
+        let mut made = self.bind_value_evolving(
+            state,
+            output,
+            origin,
+            &ValueInit::Fresh(descriptor.shape.clone()),
+        )?;
+        let root = Place::whole(output);
+        let receipt = Place::whole(descriptor.receipt);
+        let when = state.reachable();
+        let target = descriptor
+            .path
+            .iter()
+            .fold(root.clone(), |p, &field| p.component(field));
+        for (under, owner) in self.binding_positions(state, &target)? {
+            state.set_reachable(under).map_err(invalid)?;
+            for (at, source) in self.binding_positions(state, &receipt)? {
+                state.set_reachable(at).map_err(invalid)?;
+                let bounds = state
+                    .position(&source)
+                    .ok_or(ValidationError::InvalidAddressOrigin)?
+                    .bounds
+                    .clone();
+                let bounds = if from_contract {
+                    bounds.map(PositionBounds::dynamic_interval)
+                } else {
+                    bounds
+                };
+                let derived = bounds
+                    .predicate(&mut state.guards, |b| b.derived)
+                    .map_err(guard_error)?;
+                if !state.guards.implies(at, derived).map_err(guard_error)? {
+                    return Err(ValidationError::InvalidAddressOrigin);
+                }
+                // All components along this transparent path denote the same
+                // bounded storage. Their inline address identities stay distinct.
+                for depth in 0..=owner.path.len() {
+                    let mut position = owner.clone();
+                    position.path.truncate(depth);
+                    let mut facts = state
+                        .position(&position)
+                        .ok_or(ValidationError::InvalidAddressOrigin)?
+                        .clone();
+                    facts.bounds = bounds.clone();
+                    state.update_position(position, facts).map_err(invalid)?;
+                }
+                state
+                    .update_structural(
+                        owner.clone(),
+                        StructuralField::InitializedElements,
+                        ConditionalFact::known(StructuralValue::Count(None)),
+                    )
+                    .map_err(invalid)?;
+            }
+        }
+        state.set_reachable(when).map_err(invalid)?;
+        made.actions
+            .extend(self.hold_resource_evolving(state, &root, &receipt)?.actions);
+        Ok(made)
+    }
+
     pub(in crate::ownership) fn mark_binding(
         &self,
         state: &mut EvolvingScopeState,

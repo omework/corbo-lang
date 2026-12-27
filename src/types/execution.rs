@@ -820,7 +820,7 @@ pub(crate) fn analyze_context(
         }
     }
     if complete {
-        types::values::range_calls(&s, &output, &mut values)
+        types::values::range_calls(&s, &members, &output, &mut values)
             .map_err(|(node, message)| vec![error(node, CallErrorKind::Value(message))])?;
     }
     s.publish();

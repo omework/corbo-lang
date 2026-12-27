@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! A split owns its UTF-8 input snapshot. Each result temporarily acquires
-//! just the selected bytes. Empty and trailing pieces are preserved.
-use std::Option;
+//! Both split iterators preserve empty and trailing pieces. Literal input
+//! is materialized by Split. StringSplit holds the original sequence.
+use std::{Handle,Option};
 
 struct Input: storage<u8>(data) {
     data: [u8];
@@ -20,22 +20,57 @@ struct Input: storage<u8>(data) {
     }
 }
 
-pub struct Split {
-    text: Input;
+/// Keep the separator and the position in the scan independent of input
+/// ownership. A literal separator has no named restitution target.
+pub struct SplitState {
     delimiter: Input;
     cursor: SplitCursor;
 
+    pub new(separator: read str) {
+        self.delimiter = Input::new();
+        self.delimiter.fill(separator);
+        self.cursor = SplitCursor::new();
+    }
+
+    fn step(self, bytes: read [u8]) (bool,usize,usize) {
+        return self.cursor.step(bytes, self.delimiter.data);
+    }
+}
+
+/// Each piece must be restored before this iterator advances.
+pub struct StringSplit: scope !send {
+    source: Handle<[u8]>;
+    scan: SplitState;
+
+    pub new(source: retain Handle<[u8]>, scan: retain SplitState)
+    #(return: (source, scan)) {
+        self.source = source;
+        self.scan = scan;
+    }
+
+    pub fn next(self) Option<[u8]>
+    #(return: self.source) {
+        let bytes := *self.source;
+        let (found,start,end) = self.scan.step(bytes);
+        if !found { return Option::None; }
+        return Option::Some(bytes[start..end]);
+    }
+}
+
+/// An independent snapshot for input that has no named restitution target.
+pub struct Split {
+    text: Input;
+    scan: SplitState;
+
     pub new(text: read str, separator: read str) {
         self.text = Input::new();
-        self.delimiter = Input::new();
-        self.cursor = SplitCursor::new();
+        self.scan = SplitState::new(separator);
         self.text.fill(text);
-        self.delimiter.fill(separator);
     }
 
     pub fn next(self) Option<[u8]>
     #(return: self.text.data) {
-        let (found,start,end) = self.cursor.step(self.text.data,self.delimiter.data);
+        let (found,start,end) = self.scan.step(self.text.data);
         if !found {return Option::None;}
         return Option::Some(self.text.data[start..end]);
     }

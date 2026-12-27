@@ -2052,3 +2052,20 @@ fn storage_alias_has_no_visibility_or_alternative_target() {
         );
     }
 }
+
+#[test]
+fn narrow_preserves_owner_and_one_located_interval() {
+    let source = "narrow(data, data.bytes[1..3])";
+    let Expression::Narrow(value) = expression(source) else {
+        panic!()
+    };
+    assert_eq!(name(&value.owner), "data");
+    assert_eq!((value.span.start, value.span.end), (0, source.len()));
+    assert_eq!(value.syntax.production_name(), "narrow_expression");
+    let Expression::RangeAccess(interval) = *value.interval else {
+        panic!()
+    };
+    assert_eq!(interval.call.arguments.len(), 2);
+    assert_eq!(integer(&interval.call.arguments[0].value), "1");
+    assert_eq!(integer(&interval.call.arguments[1].value), "3");
+}

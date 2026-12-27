@@ -53,6 +53,10 @@ impl LocatedInstruction {
                     ..
                 }
                 | F::Compute { .. }
+                | F::ByteRange {
+                    narrow: Some(_),
+                    ..
+                }
                 | F::AddressOf { .. }
         ) {
             return Ok(None);
@@ -148,6 +152,9 @@ impl LocatedInstruction {
                 ..
             }
             | F::Compute { .. }
+            | F::ByteRange {
+                narrow: Some(_), ..
+            }
             | F::AddressOf { .. } => {
                 // Implicit compiler temporaries have resolved events but no second
                 // source expression. Only operate on the exact producing occurrence.
@@ -161,6 +168,7 @@ impl LocatedInstruction {
                     ast::FloatLiteral,
                     ast::StringLiteral,
                     ast::UnitExpression,
+                    ast::NarrowExpression,
                     ast::AddressOfExpression,
                     ast::BinaryExpression,
                     ast::UnaryExpression

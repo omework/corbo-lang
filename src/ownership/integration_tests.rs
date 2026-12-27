@@ -2308,3 +2308,45 @@ fn unique_coordinates_belong_to_storage_and_end_on_restitution() {
         assert!(program.ownership().is_none());
     }
 }
+
+#[test]
+fn narrow_uses_disjoint_intervals_and_restores_the_original_on_scope_exit() {
+    let prefix = "struct Data{bytes:[u8];}fn run(data:Data){";
+    for body in [
+        "{let a:=narrow(data,data.bytes[0..2]);let b=narrow(data,data.bytes[2..4]);}let all:=data;",
+        "let a=narrow(data,data.bytes[1..1]);let b=narrow(data,data.bytes[0..2]);",
+        "{let a=narrow(data,data.bytes[1..4]);let b=narrow(a,a.bytes[0..2]);}let all:=data;",
+    ] {
+        let mut p = typed_array(&format!("{prefix}{body}}}"));
+        OwnershipAnalyzer::new().resolve(&mut p).unwrap();
+    }
+    for body in [
+        "let a=narrow(data,data.bytes[0..2]);let b=narrow(data,data.bytes[1..3]);",
+        "let a=narrow(data,data.bytes[0..2]);let b=narrow(a,a.bytes[1..3]);",
+        "let a=narrow(data,data.bytes[0..2]);a.bytes.push(5);",
+        "let a=narrow(data,data.bytes[0..2]);a.bytes.drop_last();",
+        "let a=narrow(data,data.bytes[0..2]);a.bytes[2]=7;",
+        "let a=narrow(data,data.bytes[0..2]);let all:=data;",
+    ] {
+        let mut p = typed_array(&format!("{prefix}{body}}}"));
+        assert!(OwnershipAnalyzer::new().resolve(&mut p).is_err(), "{body}");
+        assert!(p.ownership().is_none());
+    }
+}
+
+#[test]
+fn narrow_temporary_requires_a_real_acquisition_on_every_exit() {
+    let mut p = typed(concat!(
+        "struct D{b:[u8];new(){}}",
+        "fn part(d:read D, flag:read bool)D #(return:d.b){",
+        "if flag{return narrow(d,d.b[0..0]);}return D::new();}",
+        "fn main(){let d=D::new();let a:=part(d,false);}"
+    ));
+    let errors = OwnershipAnalyzer::new().resolve(&mut p).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| matches!(e.error, ValidationError::NotAssignmentPlace(_))),
+        "{errors:?}"
+    );
+}

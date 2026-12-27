@@ -32,7 +32,7 @@ describe the changed contracts and platform limits.
 | `std::primitives` | eq, hash | Automatically loaded methods on integers, floats, bool, char and str |
 | `std::collections` | HashMap, Pool, PoolError, A | Constrained keys, scalar values and collision chains, stable typed slots, Full before insertion and scoped reacquisition |
 | `std` | String, BoundedString, BoundedStringError | Region-backed UTF-8 bytes, checked slicing, bounded replacement and split |
-| `std::text` | split, Split, byte_len, byte_at | Owned input snapshot, empty and trailing pieces, byte access |
+| `std::text` | split, split_bytes, Split, StringSplit, byte_len, byte_at | Snapshot and scoped iterators, empty and trailing pieces, byte access |
 | `std::runtime` | block_on, block_on_with | Drive an async status callable from synchronous main |
 | `std::thread` | run, run_with | Joined worker with retained send inputs |
 | `std::sync`, `std::sync::channel` | Mutex, MutexGuard, Channel | Integer payloads, endpoints, guard cleanup and FIFO close with draining |
@@ -120,8 +120,20 @@ an acquisition leaves length and capacity unchanged. `clear()` destroys
 the stored items and resets length. Pool destruction cleans all remaining
 items. Applications can implement different reuse policies with the same
 [scope and storage contracts](../docs/stages/116-caller-scope.md).
-[String slices](tests/text_owned.crb) temporarily acquire byte ranges.
-Splitting copies the input to an owned iterator snapshot.
+[String ranges](tests/string_range.crb) use byte offsets. `text[0..2]` calls
+`text.range(0, 2)` and returns a read-restricted String on the original bytes.
+For `"éX"` this selects `"é"`. The result's length and capacity are both two.
+Keep the first result in a named variable while taking a nested range.
+Nested offsets start at the beginning of that result. Invalid bounds or a split
+UTF-8 character stop execution. Use [slice](tests/text_owned.crb) for a
+recoverable `Result<[u8], SliceError>`.
+
+[String.split](tests/string_split.crb) returns a scoped `StringSplit` over the
+original bytes. Each `next()` yields `Option<[u8]>`. Finish using a piece
+before advancing. End the iterator's scope before using the source again.
+This also works on a named String range. The iterator copies the separator.
+For an independent snapshot use `std::text::split` on a `str` or
+`std::text::split_bytes` on bytes. Both return `Split`.
 
 ## Removing the last Vector item
 

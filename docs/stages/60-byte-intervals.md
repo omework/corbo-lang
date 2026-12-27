@@ -173,8 +173,8 @@ acquires logical ownership nor commits pages; those remain separate operations.
   compiled dynamic range function, check shared addresses and mutation, and
   reject negative/reversed/out-of-extent bounds, widening and stale access.
 
-Source sequence literals, initialization/growth/element-access APIs for byte
-storage, and std Vector/String implementations remain subsequent work. Their
-operations must compose these shared storage, construction and ownership
-primitives. No text-specific primitive or implicit backing copy is needed.
+[Storage providers](114-storage-providers.md) and
+[checked descriptor narrowing](118-narrow.md) extend these primitives.
+String.range checks UTF-8 boundaries in std and binds the interval to a String
+descriptor over the same backing storage.
 The existing constant ownership policy remains provisional and to be challenged.

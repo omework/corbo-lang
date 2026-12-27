@@ -61,14 +61,16 @@ types or relocation. The following decisions are recorded for review.
   entry. Scalar lookup returns an independent copy.
 - String owns UTF-8 bytes. The read acquisitions from `as_bytes()` and
   `slice(start,end)` use the existing bounded byte representation. Invalid
-  endpoints and cuts through an encoding return distinct errors.
+  endpoints and cuts through an encoding return distinct errors from `slice`.
+  [Stage 118](118-narrow.md) adds `String.range` for same-type acquisitions
+  with fatal bounds and UTF-8 checks.
   `BoundedString::new(limit)` caps an instance by both the requested byte
   limit and region capacity. Oversize replacement leaves content intact.
   This replaces the old constant-generic inline array contract.
-- `text::split` and `String.split` explicitly copy the input and separator to
-  owned buffers. Returned pieces acquire ranges of that snapshot, including
-  empty ranges. The source can change while the iterator is live.
-  `map_into(Into<U>::new(), mapper)` expresses a changed result type.
+- `text::split` and `text::split_bytes` own snapshots. [String.split](119-string-split.md)
+  keeps a scoped handle to the original bytes until the iterator ends.
+  Both implementations copy the separator and preserve empty pieces.
+- `map_into(Into<U>::new(), mapper)` expresses a changed result type.
   `map_scoped` takes an explicit Handle to a capturing mapper, so no closure
   debt becomes a temporary struct field. See the [example](../../stdlib/tests/iter_capture.crb).
 

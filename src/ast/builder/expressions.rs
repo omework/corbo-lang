@@ -24,6 +24,24 @@ impl Builder {
             })),
             "LITERAL_INT" | "LITERAL_FLOAT" | "LITERAL_BOOL" | "LITERAL_CHAR" | "LITERAL_STR"
             | "TRUE" | "FALSE" => Ok(Expression::Literal(self.literal(node)?)),
+            "narrow_expression" => {
+                let mut cursor = Cursor::new(node);
+                cursor.expect("NARROW")?;
+                cursor.expect("LEFT_PARENT")?;
+                let owner = Box::new(self.expression(cursor.expect("place_expression")?)?);
+                cursor.expect("COMMA")?;
+                let interval = Box::new(self.expression(cursor.expect("range_call")?)?);
+                cursor.expect("RIGHT_PARENT")?;
+                cursor.finish()?;
+                Ok(Expression::Narrow(NarrowExpression {
+                    owner,
+                    interval,
+                    syntax: node.clone(),
+                    node_id: None,
+                    scope_id: None,
+                    span: node.span(),
+                }))
+            }
             "addrof_expression" => {
                 let mut cursor = Cursor::new(node);
                 cursor.expect("ADDROF")?;

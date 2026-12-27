@@ -21,7 +21,8 @@ restitution, scopes, availability and destruction remain applicable.
 
 ## 2. Syntax
 
-Use indexed range access rather than a dedicated `slice()` operation.
+Indexed range access calls `range`. The std String API also offers `slice` for
+callers that need recoverable byte-selection errors.
 
 | Expression | Method call | Selection |
 | --- | --- | --- |
@@ -31,14 +32,19 @@ Use indexed range access rather than a dedicated `slice()` operation.
 The selected range syntax has two explicit integer endpoints. Inclusive-end and
 omitted-endpoint forms remain outside this initial protocol.
 
-Example (illustrative String construction API):
+For example, this acquisition lasts until the inner block ends.
 
 ```corbo
-let text = String::new("Hello World");
-let part := text[0..5];
+let text = String::new();
+text.push_str("Hello World");
+{
+    let part = text[0..5];
+    // part is a String over the first five bytes of text.
+}
+// The acquisition has ended. The full text is available again.
 ```
 
-Here, the illustrative String `range` method returns an ordinary String with
+Here, the String `range` method returns an ordinary String with
 narrowed bounds over the same backing storage as text. It does not duplicate
 the bytes. The returned acquisition preserves its restitution relationship.
 
@@ -220,6 +226,44 @@ here, or T to the same T in another typed position. Narrowing does not retag byt
 as another type, grant an unchecked cast or leave two independently active owners
 of overlapping storage.
 
+### Explicit narrowing of a container
+
+`index(i)` and `range(start, end)` remain ordinary methods. Brackets select
+those methods. A nominal type controls its own interpretation of the arguments.
+The compiler recognizes no container by name.
+
+```corbo
+pub fn range(self: read, start: read usize, end: read usize) String
+#(return: self.buffer.bytes) {
+    // The text API checks the requested UTF-8 boundaries first.
+    return narrow(self, self.buffer.bytes[start..end]);
+}
+```
+
+`narrow(owner, owner.path[start..end])` is a checked primitive. The first
+operand identifies the enclosing type and storage owner. It does not acquire
+the entire owner a second time. The second operand selects a bounded interval
+of that owner's storage. Evaluate each endpoint once. The result has the
+owner's type. Each further narrowing is relative to the active interval.
+
+The result binding holds the interval acquisition and its exact predecessor.
+The descriptor remains definitive, including its inline fields (CORE-07).
+Ending the binding restores the interval. No constructor, replacement of
+a field, new backing allocation, payload copy or access to unused capacity
+is implied. Preserve inherited read restrictions, disjointness and the
+lifetime of the restitution destination, including for empty selections.
+
+String uses half-open byte offsets relative to the active bounds. Both endpoints
+must be UTF-8 scalar boundaries. Reversed or out-of-bounds intervals and split
+encodings terminate the program before acquisition. For `"éX"`, `[0..2]` yields
+`"é"` and `[0..1]` is fatal. `String.slice` still reports recoverable errors
+and yields a byte sequence on success.
+
+[Stage 118](docs/stages/118-narrow.md) implements this operation for inline
+single-field descriptor chains ending in `[u8]`. A sibling field or custom
+cleanup would need its own construction and destruction rules. Such layouts
+are rejected at type analysis.
+
 ### Item layout and checked access
 
 Item stride is the byte distance between consecutive stored items, including
@@ -347,19 +391,25 @@ accessible under the existing partial ownership rules.
 An overlapping acquisition is rejected:
 
 ```corbo
-let text = String::new("Hello World");
+let text = String::new();
+text.push_str("Hello World");
 let first := text[0..5];
 let second := text[3..8]; // Rejected: overlapping active possession.
 ```
 
-An acquisition of a distinguishable disjoint region follows the same
-availability check:
+Direct selection can prove disjointness when it sees both intervals.
+For example, given a descriptor with a single initialized byte sequence
+containing at least eleven bytes, both acquisitions can coexist.
 
 ```corbo
-let text = String::new("Hello World");
-let first := text[0..5];
-let last := text[6..11];
+let first := narrow(data, data.bytes[0..5]);
+let last := narrow(data, data.bytes[6..11]);
 ```
+
+A caller of `String.range` sees the declared source `self.buffer.bytes`.
+The contract does not describe the selected offsets. A second call on the
+same source while the first result lives therefore lacks a disjointness
+proof, even when the arguments are literals.
 
 An empty interval owns no bytes and leaves source bytes available. It still
 has a distinct selection identity and a live restitution destination. Several
@@ -389,7 +439,8 @@ restore the selected region to its predecessor owner. Once every
 outstanding portion is restored, the source is fully available again.
 
 ```corbo
-let text = String::new("Hello World");
+let text = String::new();
+text.push_str("Hello World");
 {
     let part := text[0..5];
     // Use part under its ownership contract.
@@ -513,9 +564,8 @@ The following are deliberately not decided by this document:
 
 - Any extension beyond the initial two-endpoint `x..y` form, including inclusive
   upper bounds and omitted endpoints, and the method signatures for those forms.
-- The concrete String/str and other container API contracts, including the
-  meaning of their integer arguments and handling of invalid text boundaries.
-  These are ordinary APIs over bounded [u8] positions, not core interval modes.
+- Endpoint conventions for additional text or container APIs. String.range
+  and String.slice follow the byte-boundary policy above.
 - Std construction contracts for materializing independent containers from literals.
 - Logical item-count handling for zero-stride element layouts; address bounds
   alone do not retain their multiplicity.

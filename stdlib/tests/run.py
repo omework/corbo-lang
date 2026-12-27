@@ -2,6 +2,7 @@
 """Build standalone clients against the installed sources and run in fresh directories."""
 from argparse import ArgumentParser
 from pathlib import Path
+import os
 import shutil
 import ssl
 import subprocess
@@ -104,10 +105,23 @@ EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust", "tls_trust"}
 
 
 NEGATIVE = {
+    "string_split": [
+        ("split_masked", "Unavailable("),
+        ("split_second", "Unavailable("),
+        ("split_write", "ReadOnly("),
+        ("split_advance", "Unavailable("),
+    ],
     "map_loop": [("map_repeated_key", "repeated sequence insertion requires a finite contents summary")],
     "map_key": [
         ("map_missing_hash", "MissingMember"),
         ("map_wrong_contract", ": Contract"),
+    ],
+    "string_range": [
+        ("string_range_escape", "EscapingLocalTarget("),
+        ("string_range_masked", "Unavailable("),
+        ("string_range_overlap", "Unavailable("),
+        ("string_range_read", "ReadOnly("),
+        ("string_range_retain", "ExistingObligation("),
     ],
     "string": [("string_write", "ReadOnly(")],
     "vector_drop_last": [
@@ -186,6 +200,14 @@ def run(compiler, key, run_timeout=None, cpu=None):
             raise RuntimeError(f"wrong item cleanup order {result.stdout!r}")
         if result.returncode != 42:
             raise RuntimeError(f"expected exit 42, got {result.returncode}")
+        if key == "string_range":
+            for case in range(1, 6):
+                failure = subprocess.run(
+                    arguments, cwd=work, timeout=run_timeout or timeout, capture_output=True,
+                    env={**os.environ, "CORBO_INVALID_RANGE": str(case)},
+                )
+                if failure.returncode == 0 or b"invalid String range or UTF-8 boundary" not in failure.stderr:
+                    raise RuntimeError(f"range case {case} failed to trap: {failure}")
         if key == "file_default" and (work / "file-default").exists():
             raise RuntimeError("default mode test left a file behind")
         if key in {"files", "async_file", "buffered_file", "public_file", "public_file_errors"} and ((work / "a").exists() or (work / "b").exists()):

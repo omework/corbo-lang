@@ -331,6 +331,7 @@ saved_scope_mutation!(
     ClosureExpression => "saved captured values and scalar-copy/temporary/retain capture modes",
     QuestionExpression => "saved selected variant/payload and propagation boundary bindings",
     AwaitExpression => "saved consumed-future, output and restitution bindings",
+    NarrowExpression => "resolved owner and selected storage interval",
     ValueOfExpression => "saved native value provenance and acquisition contract",
     ExpressionStatement => "whether the evaluated result is an alias or an ending temporary",
     LetCondition => "saved selected payload bindings for the successful let condition",

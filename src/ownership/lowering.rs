@@ -1005,6 +1005,28 @@ impl<'a> Lowerer<'a> {
             ast::Expression::Call(c) => self.call(c),
             ast::Expression::Question(q) => self.question(q),
             ast::Expression::Index(i) => self.index(i),
+            ast::Expression::Narrow(expr) => {
+                let path = self
+                    .context
+                    .and_then(|ctx| ctx.values.narrow_path(n))
+                    .or_else(|| self.program.value_types().narrow_path(n))
+                    .ok_or_else(|| gap("missing checked descriptor path"))?
+                    .iter()
+                    .copied()
+                    .map(Component::Field)
+                    .collect();
+                // Only the interval acquires storage. The root is identity
+                // evidence already checked by the type pass.
+                let ast::Expression::RangeAccess(range) = &*expr.interval else {
+                    return Err(gap("missing interval operand"));
+                };
+                let descriptor = NarrowDescriptor {
+                    path,
+                    shape: self.shape(ty)?,
+                    receipt: self.slot(),
+                };
+                self.lower_interval(n, &range.call, Some(Box::new(descriptor)))
+            }
             ast::Expression::RangeAccess(range) => self.call(&range.call),
             ast::Expression::Closure(_) => {
                 let mut components = BTreeMap::new();
@@ -1201,12 +1223,13 @@ impl<'a> Lowerer<'a> {
         // call even when the holder has no explicit qualifier. A retained
         // nested holder keeps its earlier limit instead.
         let mut address_fields = vec![];
-        if self
+        let constructor = self
             .program
             .signatures()
             .constructor_at(saved.declaration)
-            .is_some()
-        {
+            .is_some();
+        let returned_constructor = constructor && self.direct_result == Some(id(c));
+        if constructor {
             if self.shapes.get(ty).is_none() {
                 self.shape(ty)?;
             }
@@ -1222,15 +1245,36 @@ impl<'a> Lowerer<'a> {
         }
         let sig = self.program.signature_of(saved.declaration);
         for (i, arg) in c.arguments.iter().enumerate() {
-            let v = self.expr(&arg.value)?;
-            if v.owned {
-                cleanup.push(v.place.slot);
-            }
             let contract = sig
                 .and_then(|s| s.parameters.get(i))
                 .map(|p| p.contract)
                 .or_else(|| contracts.get(i).copied())
                 .unwrap_or(TEMP);
+            // Only freshly constructed, retained inputs share the result's
+            // creation scope. A local or another factory's result retains its
+            // original limit even when passed to the same constructor.
+            let value_node = id(&arg.value);
+            let direct_child = returned_constructor
+                && contract.retain
+                && matches!(arg.value, ast::Expression::Call(_))
+                && self
+                    .context
+                    .and_then(|body| body.calls.get(value_node))
+                    .or_else(|| self.program.call_types().get(value_node))
+                    .is_some_and(|call| {
+                        self.program
+                            .signatures()
+                            .constructor_at(call.declaration)
+                            .is_some()
+                    });
+            let v = if direct_child {
+                self.result_expr(&arg.value)?
+            } else {
+                self.expr(&arg.value)?
+            };
+            if v.owned {
+                cleanup.push(v.place.slot);
+            }
             let expected = self.substitute(saved.parameters[i])?;
             if !contract.retain
                 && address_fields.iter().any(|&(_, target)| target == expected)

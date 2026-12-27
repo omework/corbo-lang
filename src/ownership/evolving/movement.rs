@@ -251,6 +251,24 @@ impl Engine<'_> {
                     {
                         return Err(ValidationError::PartialRetain(source.clone()));
                     }
+                    // A narrowed struct owns its inline descriptor but still
+                    // owes the selected bytes to the previous owner.
+                    if retain && matches!(self.types.get(ty), Some(Type::Struct { .. })) {
+                        let derived = state
+                            .position(old)
+                            .ok_or_else(|| ValidationError::DanglingTarget(old.clone()))?
+                            .bounds
+                            .clone()
+                            .predicate(&mut state.guards, |b| b.derived)
+                            .map_err(guard_error)?;
+                        let overlap = state
+                            .guards
+                            .and(storage_when, derived)
+                            .map_err(guard_error)?;
+                        if !state.guards.is_false(overlap).map_err(guard_error)? {
+                            return Err(ValidationError::ExistingObligation(old.clone()));
+                        }
+                    }
                     let new = match receiving_owner {
                         Some(owner) => OwnershipPosition {
                             scope,

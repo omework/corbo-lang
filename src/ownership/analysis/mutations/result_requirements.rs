@@ -23,6 +23,19 @@ pub(super) fn check(
         };
         let mut covered = vec![];
         for (under, position) in positions {
+            // A descriptor may own its inline representation while carrying
+            // a real acquisition of an input interval. Independent returns
+            // still fail the caller's position requirement.
+            for (at, bounds) in callee
+                .resources
+                .bounds
+                .at(&callee.resources.guards, position, returned.point, *when)
+                .map_err(|error| lowering::gap(&format!("invalid result bounds: {error:?}")))?
+            {
+                if bounds.derived && callee.entry.input_origin(ids, bounds.storage).is_some() {
+                    covered.push(vec![*under, at]);
+                }
+            }
             for (tail, predecessor) in callee
                 .resources
                 .predecessor
@@ -115,7 +128,7 @@ pub(super) fn verify_address_source(
     proof: &GuardedBodyProof,
     code: &CallableEffects,
     ids: &OwnershipIdentities,
-    field: Component,
+    path: &[Component],
 ) -> Result<(), ValidationError> {
     let resources = &proof.resources;
     let guards = &resources.guards;
@@ -130,7 +143,7 @@ pub(super) fn verify_address_source(
         };
         for (under, root) in positions {
             let mut binding = root.clone();
-            binding.path.push(field);
+            binding.path.extend_from_slice(path);
             let mut covered = vec![];
             for key in resources.memberships.keys().filter(|(p, _)| p == &binding) {
                 for (active, member) in resources

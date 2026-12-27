@@ -73,6 +73,14 @@ impl PositionBounds {
             derived: false,
         }
     }
+    /// Keep backing identity and remove growth authority when the actual
+    /// offsets are known only to the executing range operation.
+    pub(super) fn dynamic_interval(&self) -> Self {
+        let mut selected = *self;
+        selected.derived = true;
+        selected.bounds.end = None;
+        selected
+    }
     pub fn narrow(self, relative: ByteRange) -> Result<Self, BoundsError> {
         ByteRange::new(relative.start, relative.end)?;
         if let Some(end) = self.bounds.end {

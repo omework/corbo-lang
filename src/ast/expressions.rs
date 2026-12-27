@@ -26,6 +26,8 @@ pub enum Expression {
     /// An explicit type SIZE/ALIGN query whose numeric answer is published after target layout
     /// planning.
     TypeLayout(TypeLayoutExpression),
+    /// Acquire a bounded part of the owner's storage under its enclosing type.
+    Narrow(NarrowExpression),
     /// Unchecked-only formation of an actual storage address; not a source reference value.
     AddressOf(AddressOfExpression),
     /// Unchecked-only typed access to an address under the author's explicit responsibility.
@@ -575,6 +577,18 @@ pub struct FieldAccessExpression {
     pub span: Span,
 }
 
+/// The owner supplies type and identity only. The interval is the sole
+/// acquisition and retains the ordinary range call and its endpoint locations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NarrowExpression {
+    pub owner: Box<Expression>,
+    pub interval: Box<Expression>,
+    pub syntax: crate::cst::Node,
+    pub node_id: Option<NodeId>,
+    pub scope_id: Option<ScopeId>,
+    pub span: Span,
+}
+
 /// Bracket interval syntax normalized once into its ordinary receiver.range(start,
 /// end) call. Keeping that call as the only child avoids duplicate endpoint or
 /// receiver evaluation, duplicate node indexing and later reconstruction of syntax.
@@ -751,6 +765,7 @@ component_spans!(
     CallArgument,
     FieldAccessExpression,
     IndexExpression,
+    NarrowExpression,
     RangeAccessExpression,
     TupleExpression,
     ClosureExpression,
@@ -771,6 +786,7 @@ variant_spans!(Expression {
     Call,
     FieldAccess,
     Index,
+    Narrow,
     RangeAccess,
     Tuple,
     Closure,

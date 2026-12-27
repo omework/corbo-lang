@@ -605,7 +605,13 @@ pub(super) fn prepare(
                             vec![report(Some(key.declaration), Some(node), error)]
                         })?;
                     if !bindings.is_empty() {
-                        effects.address_inputs.insert(key.clone(), bindings);
+                        effects.address_inputs.insert(
+                            key.clone(),
+                            bindings
+                                .into_iter()
+                                .map(|(field, input)| (vec![field], input))
+                                .collect(),
+                        );
                     }
                 }
                 if constructor.is_none()

@@ -191,6 +191,7 @@ fresh_result!(
     BinaryExpression,
     UnaryExpression,
     UnitExpression,
+    NarrowExpression,
     AddressOfExpression,
 );
 

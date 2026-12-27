@@ -215,6 +215,11 @@ local target survive, promote a previously created holder, or pass on another
 call's limited result for an additional level. A holder stored in an outer
 object still limits that object.
 
+The [nested construction amendment](docs/design/caller-scoped-construction.md)
+is **approved, to be challenged**. It lets
+a fresh constructor passed directly to a retained parameter of the returned
+constructor share the caller's scope limit. Existing values keep their limits.
+
 The standard pool follows the same contract with an indexed source. Ending
 its `A<T>` restores the selected item in place. The pool retains the initialized
 object and its state until clear or destruction. See [Stage 116](docs/stages/116-caller-scope.md).

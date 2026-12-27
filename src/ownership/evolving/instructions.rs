@@ -197,6 +197,7 @@ impl Engine<'_> {
                     state.set_reachable(when).map_err(invalid)?;
                 }
                 FlowInstruction::ByteRange {
+                    narrow,
                     source,
                     interval,
                     output,
@@ -246,7 +247,13 @@ impl Engine<'_> {
                         if selected.actions.iter().any(|a| a.ty != *ty) {
                             return Err(ValidationError::InvalidType(*ty));
                         }
-                        result.actions.extend(selected.actions);
+                        // An embedded interval has no standalone descriptor
+                        // allocation. Keep the selection and transfer evidence.
+                        result.actions.extend(
+                            selected.actions.into_iter().filter(|a| {
+                                narrow.is_none() || a.kind != ActionKind::CreateInterval
+                            }),
+                        );
                         for (selected_when, position) in selected
                             .value
                             .guarded_values(&mut state.guards, under)
@@ -276,11 +283,20 @@ impl Engine<'_> {
                             .map_err(guard_error)?;
                             result.actions.extend(acquired.actions);
                             state
-                                .bind_slot(*output, Some(destination))
+                                .bind_slot(
+                                    narrow.as_ref().map_or(*output, |d| d.receipt),
+                                    Some(destination),
+                                )
                                 .map_err(invalid)?;
                         }
                     }
                     state.set_reachable(when).map_err(invalid)?;
+                    if let Some(descriptor) = narrow {
+                        let made = engine
+                            .bind_interval_descriptor(state, *output, *origin, descriptor, false)?;
+                        result.value = made.value;
+                        result.actions.extend(made.actions);
+                    }
                 }
                 FlowInstruction::CheckTemporarySource(source) => {
                     result = engine.operand_operations_evolving(state, source, |_, source| {

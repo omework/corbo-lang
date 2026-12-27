@@ -357,6 +357,12 @@ impl<'a> Session<'a> {
                 self.expression(&value.receiver);
                 InputKind::Unsupported(ExpressionForm::FieldAccess)
             }
+            ast::Expression::Narrow(value) => {
+                let owner = self.expression(&value.owner);
+                self.expression(&value.interval);
+                self.equations.push((owner, slot, node));
+                InputKind::Linked(vec![id(&*value.owner), id(&*value.interval)])
+            }
             ast::Expression::RangeAccess(value) => {
                 self.call(&value.call);
                 self.equations

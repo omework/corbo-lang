@@ -96,8 +96,8 @@ pub(crate) type BodyPlaces = HashMap<NodeId, Vec<Place>>;
 
 #[derive(Clone, Debug, Default)]
 pub struct EffectTable {
-    /// Concrete typed bindings for constructor inputs and whole-receiver access.
-    pub(super) address_inputs: HashMap<BodyKey, Vec<(Component, usize)>>,
+    /// Inline address field paths paired with the input supplying each target.
+    pub(super) address_inputs: HashMap<BodyKey, Vec<(Vec<Component>, usize)>>,
     /// The indexed item carried by a caller-scoped address holder.
     pub(super) carried_targets: HashMap<BodyKey, TypeId>,
     pub(super) address_results: HashMap<BodyKey, Component>,

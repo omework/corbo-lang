@@ -56,7 +56,11 @@ Native Windows permission verification remains a platform test requirement.
   primitive and user-defined keys satisfy the same method requirements.
   Pool, A and HashMap are ordinary types under std::collections. No hidden
   native type bindings or implicit object duplication.
-- String ranges use bounded bytes. Split owns its input snapshot. BoundedString
+- [String.range](../docs/stages/118-narrow.md) returns String over the same
+  bytes and traps on invalid UTF-8 boundaries. String.slice retains its
+  recoverable byte result. [String.split](../docs/stages/119-string-split.md)
+  now returns `scope StringSplit` over the original bytes. The standalone
+  split functions still return `Split` with an owned snapshot. BoundedString
   uses an instance byte limit. Mappers declare changed output with Into and
   carry captures through a scoped Handle.
 - The executor drives an async i64 status. Thread helpers join. A blocking

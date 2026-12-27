@@ -1472,6 +1472,13 @@ impl<'a> FlowRunner<'a> {
                     .actions);
             }
             FlowInstruction::ByteRange {
+                narrow: Some(_), ..
+            } => {
+                return Err(ValidationError::ImplementationGap(
+                    "narrow requires evolving interval bindings".into(),
+                ));
+            }
+            FlowInstruction::ByteRange {
                 source,
                 interval,
                 output,

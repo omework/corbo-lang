@@ -1992,6 +1992,67 @@ mod scoped_handles {
     }
 
     #[test]
+    fn caller_scope_reaches_only_fresh_retained_constructors() {
+        let source = include_str!("../docs/reproducers/std-string-split/factory.crb");
+        execute(source, &[]);
+
+        let direct = "return Parts::new(Handle<[u8]>::new(self.bytes));";
+        reject(
+            &source.replace(
+                direct,
+                "let h=Handle<[u8]>::new(self.bytes); return Parts::new(h);",
+            ),
+            "ScopedEscape",
+        );
+        reject(
+            &source.replace(
+                direct,
+                "let local=Data::new(); return Parts::new(Handle<[u8]>::new(local.bytes));",
+            ),
+            "EscapingLocalTarget",
+        );
+        let other = source.replace(direct, "return Parts::new(wrap(self.bytes));")
+            + "fn wrap(v:read [u8]) scope Handle<[u8]> #(return:v){return Handle<[u8]>::new(v);}";
+        reject(&other, "ScopedEscape");
+        reject(&source.replace(") scope Parts", ") Parts"), "ScopedEscape");
+        reject(
+            &source.replace("if first[0]", "first[0]=1; if first[0]"),
+            "ReadOnly",
+        );
+    }
+
+    #[test]
+    fn caller_scope_follows_multiple_retained_fields_and_preserves_writes() {
+        execute(
+            r#"
+            use std::Handle;
+            struct Middle: scope {
+                h: Handle<i64>;
+                new(h: retain Handle<i64>) #(return:h) { self.h = h; }
+            }
+            struct Outer: scope {
+                m: Middle;
+                new(m: retain Middle) #(return:m) { self.m = m; }
+            }
+            fn wrap(n:i64) scope Outer
+            #(return:n) {
+                return Outer::new(Middle::new(Handle::new(n)));
+            }
+            fn main()i64 {
+                let n = 40;
+                {
+                    let result = wrap(n);
+                    let value := *result.m.h;
+                    value += 2;
+                }
+                return n;
+            }
+            "#,
+            &[],
+        );
+    }
+
+    #[test]
     fn caller_scope_does_not_promote_existing_limits_or_local_targets() {
         let header = "struct X:scope{new(){}}fn make()scope X{return X::new();}";
         for body in [

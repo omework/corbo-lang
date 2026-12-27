@@ -249,7 +249,15 @@ impl Lowerer<'_> {
     }
 
     pub(super) fn byte_range(&mut self, c: &ast::CallExpression) -> Result<Value, ValidationError> {
-        let n = id(c);
+        self.lower_interval(id(c), c, None)
+    }
+
+    pub(super) fn lower_interval(
+        &mut self,
+        n: NodeId,
+        c: &ast::CallExpression,
+        mut narrow: Option<Box<NarrowDescriptor>>,
+    ) -> Result<Value, ValidationError> {
         let ast::Expression::FieldAccess(field) = &*c.callee else {
             return Err(gap("byte range requires saved receiver"));
         };
@@ -278,6 +286,7 @@ impl Lowerer<'_> {
             })
             .collect();
         let interval = values.and_then(|v| ByteRange::new(v[0], v[1]).ok());
+        let storage_type = receiver.ty;
         let ty = self.ty(n)?;
         let output = self.slot();
         let mut cleanup = vec![];
@@ -293,7 +302,8 @@ impl Lowerer<'_> {
                     endpoints: None,
                     output,
                     origin: LabelOrigin::Temporary(n),
-                    ty,
+                    ty: storage_type,
+                    narrow: narrow.take(),
                 },
             );
         } else {
@@ -335,7 +345,8 @@ impl Lowerer<'_> {
                     endpoints: Some([endpoints[0].clone(), endpoints[1].clone()]),
                     output,
                     origin: LabelOrigin::Temporary(n),
-                    ty,
+                    ty: storage_type,
+                    narrow,
                 },
             );
         }

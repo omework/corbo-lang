@@ -543,3 +543,30 @@ fn explicit_error_mapping_respects_concrete_generic_constraints_and_send_require
         assert!(!errors(&source).is_empty(), "{structure}");
     }
 }
+
+#[test]
+fn narrow_requires_the_owners_own_sequence_and_preserves_its_nominal_type() {
+    let p = analyze(
+        "struct Data{bytes:[u8];}fn sub(x:Data) Data #(return:x.bytes){return narrow(x,x.bytes[0..1]);}",
+    );
+    let node = p
+        .node_ids()
+        .find(|&n| p.node(n).unwrap().as_any().is::<ast::NarrowExpression>())
+        .unwrap();
+    let path = p.value_types().narrow_path(node).unwrap();
+    assert_eq!(path.len(), 1);
+    assert_eq!(p.symbols().symbol(path[0]).unwrap().name, "bytes");
+    assert!(matches!(
+        p.types().get(p.type_of(node).unwrap()),
+        Some(crate::types::Type::Struct { .. })
+    ));
+    for source in [
+        "struct D{b:[u8];}fn f(x:D,y:D)D{return narrow(x,y.b[0..1]);}",
+        "struct D{b:[u8];n:i64;}fn f(x:D)D{return narrow(x,x.b[0..1]);}",
+        "struct D{b:[u8];fn clean(self){}}fn f(x:D)D{return narrow(x,x.b[0..1]);}",
+        "struct D{b:[u8];}fn f(x:D)[u8]{return narrow(x,x.b[0..1]);}",
+        "struct D{b:[u8];}fn f(x:D)D{return narrow(x,x.b[0.5..1]);}",
+    ] {
+        assert!(!errors(source).is_empty(), "{source}");
+    }
+}

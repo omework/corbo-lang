@@ -57,6 +57,34 @@ impl Engine<'_> {
             if named || state.guards.is_false(when).map_err(guard_error)? {
                 continue;
             }
+            // The interval is held by the result binding. Follow its real
+            // predecessor to a named source, never the descriptor allocation.
+            let derived = state
+                .position(&position)
+                .ok_or_else(|| ValidationError::DanglingTarget(position.clone()))?
+                .bounds
+                .clone()
+                .predicate(&mut state.guards, |b| b.derived)
+                .map_err(guard_error)?;
+            let selected = state.guards.and(derived, when).map_err(guard_error)?;
+            if !state.guards.is_false(selected).map_err(guard_error)? {
+                for member in state.resource_memberships(&position) {
+                    for (edge, target) in member
+                        .guarded_values(&mut state.guards, selected)
+                        .map_err(guard_error)?
+                    {
+                        if let Some(target) = target {
+                            let previous = dependents
+                                .entry(target.clone())
+                                .or_default()
+                                .entry(position.clone())
+                                .or_insert(state.guards.falsehood());
+                            *previous = state.guards.or(*previous, edge).map_err(guard_error)?;
+                            pending.push(target.clone());
+                        }
+                    }
+                }
+            }
             for depth in (0..=position.path.len()).rev() {
                 let mut ancestor = position.clone();
                 ancestor.path.truncate(depth);

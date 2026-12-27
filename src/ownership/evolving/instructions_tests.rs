@@ -361,6 +361,7 @@ fn a_byte_range_instruction_derives_bounds_without_copying_backing_storage() {
         .immediate_instruction_evolving(
             &mut f.state,
             &FlowInstruction::ByteRange {
+                narrow: None,
                 source: Place::whole(SlotId(0)),
                 interval: Some(interval),
                 endpoints: None,

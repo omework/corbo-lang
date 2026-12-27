@@ -760,3 +760,73 @@ fn repeated_provider_slots_have_independent_regions_and_cleanup() {
     assert_eq!(output.status.code(), Some(42), "{output:?}");
     assert_eq!(output.stdout, [2, 1, 1]);
 }
+
+#[test]
+fn narrow_reuses_disjoint_storage_and_evaluates_dynamic_bounds_once() {
+    returns(
+        "#(datastack:region_size=1K)
+         struct Bytes {
+             data: [u8];
+             new() {}
+         }
+         fn bound(counter: usize) usize {
+             let result = counter;
+             counter += 1;
+             return result;
+         }
+         fn main() i64 {
+             let original = Bytes::new();
+             original.data.push(1);
+             original.data.push(2);
+             {
+                 let left := narrow(original, original.data[0..1]);
+                 let right = narrow(original, original.data[1..2]);
+                 left.data[0] = 40;
+                 right.data[0] = 41;
+             }
+             let counter: usize = 0;
+             {
+                 let first = narrow(original, original.data[bound(counter)..bound(counter)]);
+                 if first.data.len() != 1 { return 1; }
+                 if first.data[0] != 40 { return 2; }
+             }
+             if counter != 2 { return 3; }
+             if original.data[1] != 41 { return 4; }
+             original.data.push(42);
+             if original.data.len() != 3 { return 5; }
+             return 42;
+         }",
+        42,
+    );
+}
+
+#[test]
+fn narrow_restitutes_to_the_selected_field_of_an_enclosing_input() {
+    returns(
+        "#(datastack:region_size=1K)
+         struct Data {
+             bytes: [u8];
+             new() { self.bytes.push(42); }
+         }
+         struct Wrapper {
+             data: Data;
+             other: i64;
+             new() { self.data = Data::new(); self.other = 7; }
+         }
+         fn first(w: read Wrapper) Data
+         #(return: w.data.bytes) {
+             return narrow(w.data, w.data.bytes[0..1]);
+         }
+         fn main() i64 {
+             let w = Wrapper::new();
+             {
+                 let a := first(w);
+                 if a.bytes[0] != 42 { return 1; }
+             }
+             if w.data.bytes[0] != 42 { return 2; }
+             if w.other != 7 { return 3; }
+             return 42;
+         }",
+        42,
+    );
+}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! An owned UTF-8 string. Only complete text can enter the public API.
-use std::text::{byte_len,byte_at,Split,SliceError,split_bytes};
+use std::Handle;
+use std::text::{byte_len,byte_at,SplitState,StringSplit,SliceError};
 
 struct TextBuffer: storage<u8>(bytes) {
     bytes: [u8];
@@ -41,13 +42,18 @@ pub struct String {
         }
     }
 
-    pub fn split(self:read, separator:read str) Split {
-        return split_bytes(self.buffer.bytes,separator);
+    /// The iterator holds this String's current byte interval until it ends.
+    pub fn split(self: read, separator: read str) scope StringSplit
+    #(return: self.buffer.bytes) {
+        return StringSplit::new(
+            Handle<[u8]>::new(self.buffer.bytes),
+            SplitState::new(separator)
+        );
     }
 
-    /// Byte offsets must fall on UTF-8 scalar boundaries.
-    pub fn slice(self:read, start:read usize, end:read usize) Result<[u8],SliceError>
-    #(return: self.buffer.bytes) {
+    /// Validate before acquiring the interval. Any non-continuation byte
+    /// starts a scalar because all public writers preserve valid UTF-8.
+    fn check_range(self: read, start: read usize, end: read usize) Result<(),SliceError> {
         if start>end || end>self.buffer.bytes.len() {return Result::Err(SliceError::OutOfBounds);}
         if start<self.buffer.bytes.len() {
             if (self.buffer.bytes[start] & 192)==128 {return Result::Err(SliceError::NotCharBoundary);}
@@ -55,6 +61,30 @@ pub struct String {
         if end<self.buffer.bytes.len() {
             if (self.buffer.bytes[end] & 192)==128 {return Result::Err(SliceError::NotCharBoundary);}
         }
+        return Result::Ok(());
+    }
+
+    /// Byte offsets are relative to this String. Invalid bounds are fatal.
+    pub fn range(self: read, start: read usize, end: read usize) String
+    #(return: self.buffer.bytes) {
+        match self.check_range(start, end) {
+            Result::Ok(_) => {},
+            Result::Err(_) => {
+                unchecked {
+                    @c++(includes={"stdio.h","stdlib.h"}) {
+                        fputs("invalid String range or UTF-8 boundary\n", stderr);
+                        abort();
+                    }
+                }
+            }
+        }
+        return narrow(self, self.buffer.bytes[start..end]);
+    }
+
+    /// Request a byte sequence with a recoverable boundary error.
+    pub fn slice(self: read, start: read usize, end: read usize) Result<[u8],SliceError>
+    #(return: self.buffer.bytes) {
+        self.check_range(start, end)?;
         return Result::Ok(self.buffer.bytes[start..end]);
     }
 

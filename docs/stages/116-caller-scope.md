@@ -26,12 +26,14 @@ pub fn get(self, i: read usize) scope A<T>
 3. For a direct result constructor or variant the caller's activation
    supplies the creation limit. Ownership lowering emits the ordinary
    `Limit` mutation at the receiving call, or at await for an async
-   result. A local created earlier, a nested input, or a result from
-   another scoped call keeps its existing limit. Returning any of them
+   result. [Stage 119](119-string-split.md) extends the creation limit
+   through direct, freshly constructed retained arguments. A local created
+   earlier or a result from another scoped call keeps its existing limit. Returning either
    must satisfy every existing limit. A result marker cannot rescue a
    local target.
 4. For a single declared source and one typed address field, the saved
    target type identifies the acquisition inside a newly produced holder.
+   The binding records the full path through inline struct fields.
    A direct item result still uses its own type. At a keyed call the
    signature selects the element using the frozen key. The resulting
    receipt is installed in the definitive address field through the same

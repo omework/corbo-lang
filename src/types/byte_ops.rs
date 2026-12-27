@@ -13,15 +13,21 @@ pub struct ByteRangeMember {
     pub owner: TypeId,
 }
 
+impl TypeTable {
+    /// This is the storage type supported by the checked byte interval primitive.
+    pub(crate) fn is_byte_sequence(&self, ty: TypeId) -> bool {
+        matches!(self.get(ty), Some(Type::Sequence(item))
+            if matches!(self.get(*item), Some(Type::Builtin(ast::BuiltinTypeKind::U8))))
+    }
+}
+
 pub(crate) fn select(
     s: &mut Session<'_>,
     output: &mut MemberTable,
     field: &ast::FieldAccessExpression,
     owner: TypeId,
 ) -> Result<bool, MemberErrorKind> {
-    if field.field.text != "range"
-        || !matches!(s.types.get(owner),Some(Type::Sequence(t)) if matches!(s.types.get(*t),Some(Type::Builtin(ast::BuiltinTypeKind::U8))))
-    {
+    if field.field.text != "range" || !s.types.is_byte_sequence(owner) {
         return Ok(false);
     }
     let node = field.node_id().unwrap();

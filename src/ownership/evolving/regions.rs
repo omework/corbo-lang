@@ -153,12 +153,11 @@ impl Engine<'_> {
                 .map_err(guard_error)?
             {
                 let parent = parent.as_ref().unwrap();
-                let bounds = state.position(parent).unwrap().bounds.map(|bounds| {
-                    let mut bounds = *bounds;
-                    bounds.derived = true;
-                    bounds.bounds.end = None;
-                    bounds
-                });
+                let bounds = state
+                    .position(parent)
+                    .unwrap()
+                    .bounds
+                    .map(PositionBounds::dynamic_interval);
                 let mut child = parent.clone();
                 child.path.push(Component::Selected(selection));
                 state.set_reachable(under).map_err(invalid)?;

@@ -58,16 +58,16 @@ impl Engine<'_> {
                 let StructuralValue::Storage(Some(storage)) = storage else {
                     return Err(ValidationError::DanglingTarget(position.clone()));
                 };
+                let storage_type = self
+                    .ids
+                    .address(*storage)
+                    .ok_or(StateError::InvalidAddress(*storage))?
+                    .ty;
                 if let Some(input) = entry.input_origin(self.ids, *storage) {
                     add_origin(&mut state.guards, &mut present, input, at)?;
                 } else if code.return_contract.is_some()
                     && !self.types.is_read(code.return_type)
-                    && !self.types.is_read(
-                        self.ids
-                            .address(*storage)
-                            .ok_or(StateError::InvalidAddress(*storage))?
-                            .ty,
-                    )
+                    && !self.types.is_read(storage_type)
                 {
                     // A plain declared result cannot export a local `with(read
                     // ...)` restriction that its caller cannot see. Intrinsic
@@ -75,7 +75,55 @@ impl Engine<'_> {
                     // their existing contracts; no new result qualifier is
                     // inferred from the body.
                     let restricted = state.guards.and(at, facts.read).map_err(guard_error)?;
-                    if !state.guards.is_false(restricted).map_err(guard_error)? {
+                    if state.guards.is_false(restricted).map_err(guard_error)? {
+                        continue;
+                    }
+                    // An input's read restriction follows its selected backing.
+                    // A read restriction introduced locally still cannot escape.
+                    let read_input = |address| {
+                        entry
+                            .input_origin(self.ids, address)
+                            .and_then(|input| code.parameters.get(input.parameter))
+                            .is_some_and(|parameter| parameter.contract.read)
+                    };
+                    let mut inherited = facts
+                        .bounds
+                        .predicate(&mut state.guards, |bounds| {
+                            bounds.derived && read_input(bounds.storage)
+                        })
+                        .map_err(guard_error)?;
+                    // A typed address may carry a read input through several
+                    // retained constructors. Only the exact live membership
+                    // can account for the field's inherited restriction.
+                    if matches!(
+                        self.types.get(storage_type),
+                        Some(crate::types::Type::Address(_))
+                    ) {
+                        for receipt in state.resource_memberships(&position) {
+                            for (under, member) in receipt
+                                .guarded_values(&mut state.guards, restricted)
+                                .map_err(guard_error)?
+                            {
+                                let Some(member) = member else { continue };
+                                let from_read = state
+                                    .structural(member, StructuralField::Storage)
+                                    .predicate(&mut state.guards, |value| {
+                                        matches!(value, StructuralValue::Storage(Some(address))
+                                            if read_input(*address))
+                                    })
+                                    .map_err(guard_error)?;
+                                let carried =
+                                    state.guards.and(under, from_read).map_err(guard_error)?;
+                                inherited =
+                                    state.guards.or(inherited, carried).map_err(guard_error)?;
+                            }
+                        }
+                    }
+                    if !state
+                        .guards
+                        .implies(restricted, inherited)
+                        .map_err(guard_error)?
+                    {
                         return Err(ValidationError::ReadOnly(
                             self.evolving_position_region(&position)?,
                         ));

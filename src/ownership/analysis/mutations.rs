@@ -196,18 +196,16 @@ impl OwnershipAnalyzer {
                     .is_some_and(|c| c.caller_scoped))
                 && let Some(shape) = prepared.shapes.get(body.effects.return_type)
             {
-                for (&field, child) in &shape.children {
-                    if matches!(prepared.types.get(child.ty), Some(Type::Address(_))) {
-                        result_requirements::verify_address_source(
-                            &body.proof,
-                            &body.effects,
-                            &identities,
-                            field,
-                        )
-                        .map_err(|error| {
-                            vec![report(Some(key.declaration), Some(key.declaration), error)]
-                        })?;
-                    }
+                for (path, _) in interfaces::address_paths(shape, &prepared.types) {
+                    result_requirements::verify_address_source(
+                        &body.proof,
+                        &body.effects,
+                        &identities,
+                        &path,
+                    )
+                    .map_err(|error| {
+                        vec![report(Some(key.declaration), Some(key.declaration), error)]
+                    })?;
                 }
             }
             let certificate =

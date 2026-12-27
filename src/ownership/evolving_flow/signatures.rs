@@ -55,6 +55,7 @@ where
             ));
         }
         let mut sources = vec![];
+        let mut narrowed_path = None;
         if let Some(contract) = declared {
             for group in &contract.alternatives {
                 let mut mapped = vec![];
@@ -68,12 +69,37 @@ where
                         .and_then(|table| table.get(parameter.ty))
                         .ok_or_else(|| gap("missing saved formal input shape"))?;
                     let mut place = Place::whole(parameter.slot);
-                    for &field in &source.fields {
+                    // The owner can itself be a field. In w.data.bytes the
+                    // caller acquires that entire path, but only .bytes is
+                    // relative to a returned Data descriptor.
+                    let mut descriptor_start = None;
+                    for (depth, &field) in source.fields.iter().enumerate() {
+                        if shape.ty == code.return_type {
+                            descriptor_start = Some(depth);
+                        }
+                        if shape.children.len() != 1 {
+                            descriptor_start = None;
+                        }
                         place = place.component(Component::Field(field));
                         shape = shape
                             .children
                             .get(&Component::Field(field))
                             .ok_or_else(|| gap("return field outside saved input shape"))?;
+                    }
+                    if let Some(depth) = descriptor_start
+                        && contract.alternatives.len() == 1
+                        && group.len() == 1
+                        && !source.partial
+                        && !parameter.contract.retain
+                        && engine.types.is_byte_sequence(shape.ty)
+                    {
+                        narrowed_path = Some(
+                            source.fields[depth..]
+                                .iter()
+                                .copied()
+                                .map(Component::Field)
+                                .collect::<Vec<_>>(),
+                        );
                     }
                     mapped.push((
                         if source.partial {
@@ -92,14 +118,16 @@ where
             .and_then(|table| table.get(code.return_type))
             .cloned()
             .ok_or_else(|| gap("missing saved return shape"))?;
+        // For := every returning path must later prove an actual acquisition.
         let requires_position = point.instruction.is_some_and(|instruction| {
             self.effects
                 .position_results
                 .contains(&(point.body.clone(), point.block, instruction))
         }) && !sources.is_empty()
-            && sources
-                .iter()
-                .all(|group| group.len() == 1 && group[0].0 == shape.ty);
+            && (narrowed_path.is_some()
+                || sources
+                    .iter()
+                    .all(|group| group.len() == 1 && group[0].0 == shape.ty));
         let base = state.suspended_parents() + 1;
         let entered = engine.enter_call_evolving(
             state,
@@ -335,7 +363,36 @@ where
                         for action in selected {
                             self.emit(engine, state, &header, EvolvingFlowEvent::Action(action))?;
                         }
-                        let actions = if let Some(field) = projection {
+                        let actions = if let Some(path) = &narrowed_path {
+                            // The contract names the original storage. Exact
+                            // offsets belong to the callee's saved selection.
+                            let origin = LabelOrigin::Temporary(point.node);
+                            let descriptor = NarrowDescriptor {
+                                path: path.clone(),
+                                shape: shape.clone(),
+                                receipt: SlotId(next_slot),
+                            };
+                            let mut actions = result::receipt(
+                                engine,
+                                state,
+                                &source[0].1,
+                                source[0].0,
+                                descriptor.receipt,
+                                origin,
+                            )?;
+                            actions.extend(
+                                engine
+                                    .bind_interval_descriptor(
+                                        state,
+                                        slot,
+                                        origin,
+                                        &descriptor,
+                                        true,
+                                    )?
+                                    .actions,
+                            );
+                            actions
+                        } else if let Some(field) = projection {
                             let binding = source[0].1.component(*field);
                             engine
                                 .resolve_target(
@@ -355,11 +412,13 @@ where
                                     &ValueInit::Fresh(shape.clone()),
                                 )?
                                 .actions;
-                            for &(field, input) in bindings {
-                                let binding = Place::whole(slot).component(field);
+                            for (path, input) in bindings {
+                                let binding = path
+                                    .iter()
+                                    .fold(Place::whole(slot), |p, &field| p.component(field));
                                 let index = contract.alternatives[alternative]
                                     .iter()
-                                    .position(|spec| spec.parameter == input)
+                                    .position(|spec| spec.parameter == *input)
                                     .ok_or(ValidationError::InvalidAddressOrigin)?;
                                 let (ty, place) = &source[index];
                                 let receipt = if place.path.is_empty() {

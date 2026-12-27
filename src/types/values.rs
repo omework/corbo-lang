@@ -28,6 +28,8 @@ pub struct ValueTable {
     /// A range syntax node links to the ordinary call built in the AST. All
     /// types, contracts and substitutions remain in the shared CallTable.
     pub(crate) range_calls: HashMap<NodeId, NodeId>,
+    /// Field declarations leading from the nominal result to its sequence.
+    pub(crate) narrow_paths: HashMap<NodeId, Vec<SymbolId>>,
     pub(crate) awaits: HashMap<NodeId, AwaitTyping>,
     pub(crate) complete: bool,
     pub(crate) assignments: HashMap<NodeId, AssignmentTyping>,
@@ -98,6 +100,10 @@ impl ValueTable {
     pub fn binding(&self, node: NodeId) -> Option<TypeId> {
         self.bindings.get(&node).copied()
     }
+    /// Resolved inline descriptor fields, relative to the verified owner.
+    pub fn narrow_path(&self, node: NodeId) -> Option<&[SymbolId]> {
+        self.narrow_paths.get(&node).map(Vec::as_slice)
+    }
     pub fn question(&self, node: NodeId) -> Option<&QuestionTyping> {
         self.questions.get(&node)
     }
@@ -112,10 +118,11 @@ impl ValueTable {
     }
 }
 /// Finalize the syntax protocol using the already resolved invocation. This
-/// checks only range argument categories; ownership and method contracts use
+/// checks endpoint types and resolves enclosing descriptor paths. Calls use
 /// the same resources and machinery as any other call.
 pub(crate) fn range_calls(
     s: &Session<'_>,
+    members: &MemberTable,
     calls: &super::CallTable,
     output: &mut ValueTable,
 ) -> Result<(), (NodeId, String)> {
@@ -125,13 +132,13 @@ pub(crate) fn range_calls(
         if !s.includes(node) {
             continue;
         }
-        let Some(range) = s
-            .program
-            .node(node)
-            .unwrap()
-            .as_any()
-            .downcast_ref::<ast::RangeAccessExpression>()
-        else {
+        let syntax = s.program.node(node).unwrap().as_any();
+        if let Some(narrow) = syntax.downcast_ref::<ast::NarrowExpression>() {
+            let path = descriptor_path(s, members, calls, narrow).map_err(|why| (node, why))?;
+            output.narrow_paths.insert(node, path);
+            continue;
+        }
+        let Some(range) = syntax.downcast_ref::<ast::RangeAccessExpression>() else {
             continue;
         };
         let call_node = id(&range.call);
@@ -165,6 +172,84 @@ pub(crate) fn range_calls(
         }
     }
     Ok(())
+}
+
+/// Prove that the selected sequence is the complete data path of a
+/// transparent descriptor. Sibling fields would need independent storage and
+/// a cleanup contract. Never manufacture them or use a spelling as identity.
+fn descriptor_path(
+    s: &Session<'_>,
+    members: &MemberTable,
+    calls: &super::CallTable,
+    expr: &ast::NarrowExpression,
+) -> Result<Vec<SymbolId>, String> {
+    let ast::Expression::RangeAccess(range) = expr.interval.as_ref() else {
+        return Err("narrow requires an interval".into());
+    };
+    if calls.byte_range(id(&range.call)).is_none() {
+        return Err("narrow requires a primitive storage interval".into());
+    }
+    let ast::Expression::FieldAccess(method) = range.call.callee.as_ref() else {
+        return Err("missing range receiver".into());
+    };
+    let symbols = s.program.symbols();
+    let path = |mut e: &ast::Expression| -> Result<_, String> {
+        let mut fields = Vec::new();
+        while let ast::Expression::FieldAccess(field) = e {
+            let member = members
+                .get(id(field))
+                .filter(|m| m.kind == super::MemberKind::Field)
+                .ok_or("narrow requires stored fields")?;
+            fields.push((member.symbol, member.owner));
+            e = &field.receiver;
+        }
+        if !matches!(e, ast::Expression::Name(_) | ast::Expression::SelfValue(_)) {
+            return Err("narrow requires a named storage owner".into());
+        }
+        let root = s
+            .program
+            .symbol_of(id(e))
+            .or_else(|| {
+                s.program
+                    .children(id(e))?
+                    .iter()
+                    .find_map(|&node| s.program.symbol_of(node))
+            })
+            .ok_or("narrow requires a resolved storage owner")?;
+        fields.reverse();
+        Ok((root, fields))
+    };
+    let (owner, prefix) = path(&expr.owner)?;
+    let (source, fields) = path(&method.receiver)?;
+    if source != owner || !fields.starts_with(&prefix) || fields.len() == prefix.len() {
+        return Err("narrow interval must belong to its enclosing owner".into());
+    }
+    let mut result = Vec::new();
+    for &(field, ty) in &fields[prefix.len()..] {
+        let Some(Type::Struct { symbol, .. }) = s.types.get(ty) else {
+            return Err("narrow requires a struct descriptor".into());
+        };
+        let scope = symbols
+            .symbol(*symbol)
+            .and_then(|d| d.member_scope)
+            .ok_or("missing descriptor scope")?;
+        if symbols
+            .scope(scope)
+            .ok_or("missing descriptor scope")?
+            .symbols()
+            .iter()
+            .any(|&item| {
+                item != field
+                    && symbols.symbol(item).is_some_and(|v| {
+                        v.kind == crate::symbol::SymbolKind::Field || v.name == "clean"
+                    })
+            })
+        {
+            return Err("narrow cannot duplicate sibling fields or custom cleanup".into());
+        }
+        result.push(field);
+    }
+    Ok(result)
 }
 
 pub(crate) fn constrain(

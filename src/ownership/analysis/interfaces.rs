@@ -43,6 +43,29 @@ pub(super) fn address_bindings(
     Ok(bindings)
 }
 
+/// Follow only inline struct fields. A variant payload or an element of a
+/// sequence is conditional and cannot serve as an unconditional binding.
+pub(super) fn address_paths(
+    shape: &ValueShape,
+    types: &TypeTable,
+) -> Vec<(Vec<Component>, TypeId)> {
+    let mut addresses = vec![];
+    let mut pending = vec![(shape, Vec::new())];
+    while let Some((parent, path)) = pending.pop() {
+        for (&field, child) in &parent.children {
+            let Component::Field(_) = field else { continue };
+            let mut child_path = path.clone();
+            child_path.push(field);
+            match types.get(child.ty) {
+                Some(Type::Address(target)) => addresses.push((child_path, *target)),
+                Some(Type::Struct { .. }) => pending.push((child, child_path)),
+                _ => {}
+            }
+        }
+    }
+    addresses
+}
+
 /// A single address field can carry a single declared acquisition. Resolve
 /// the formal field path before comparing types. Selecting an existing holder
 /// (for example an item of [Handle<T>]) must keep the holder itself.
@@ -50,7 +73,7 @@ pub(super) fn carried_address(
     code: &CallableEffects,
     types: &TypeTable,
     shapes: &ShapeTable,
-) -> Option<(Component, usize, crate::types::TypeId)> {
+) -> Option<(Vec<Component>, usize, crate::types::TypeId)> {
     let contract = code.return_contract.as_ref()?;
     let [group] = contract.alternatives.as_slice() else {
         return None;
@@ -66,14 +89,7 @@ pub(super) fn carried_address(
         return None;
     }
     let output = shapes.get(code.return_type)?;
-    let mut fields =
-        output
-            .children
-            .iter()
-            .filter_map(|(&field, child)| match types.get(child.ty) {
-                Some(Type::Address(target)) => Some((field, *target)),
-                _ => None,
-            });
+    let mut fields = address_paths(output, types).into_iter();
     let (field, target) = fields.next()?;
     if fields.next().is_some() {
         return None;

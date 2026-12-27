@@ -173,8 +173,8 @@ pub use evolving_flow::{
 };
 pub use flow::{
     BlockId, Edge, FlowBlock, FlowError, FlowGraph, FlowInstruction, InputRegion,
-    LocatedInstruction, Place, Projection, ScalarComputation, ScalarOperand, SlotId, Terminator,
-    Truth, ValueInit,
+    LocatedInstruction, NarrowDescriptor, Place, Projection, ScalarComputation, ScalarOperand,
+    SlotId, Terminator, Truth, ValueInit,
 };
 #[cfg(test)]
 pub use flow::{

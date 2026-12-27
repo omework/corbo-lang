@@ -611,8 +611,10 @@ impl Lowerer<'_> {
                                 }
                             }
                         }
-                        F::ByteRange { output, ty, .. } => {
-                            types.insert(*output, *ty);
+                        F::ByteRange {
+                            output, ty, narrow, ..
+                        } => {
+                            types.insert(*output, narrow.as_ref().map_or(*ty, |d| d.shape.ty));
                         }
                         F::Invoke { output, callee, .. } => {
                             types.insert(
@@ -1110,8 +1112,28 @@ impl Lowerer<'_> {
                         interval,
                         endpoints,
                         output,
+                        narrow,
+                        ty,
                         ..
                     } => {
+                        if let Some(descriptor) = narrow {
+                            let path =
+                                descriptor.path.iter().fold(
+                                    crate::ownership::Place::whole(*output),
+                                    |p, &component| p.component(component),
+                                );
+                            let target = self.place(&path, &types)?;
+                            if target
+                                .fields
+                                .iter()
+                                .any(|cell| !cell.inline || cell.offset != 0)
+                                || self.place_type(&path, &types)? != *ty
+                            {
+                                return Err(
+                                    self.gap("narrow requires an inline sequence descriptor")
+                                );
+                            }
+                        }
                         let endpoints = endpoints
                             .as_ref()
                             .map(|values| -> Result<_, Error> {

@@ -4091,8 +4091,9 @@ capacity before construction and restores the slot when a scoped A ends.
 
 ## STD-064 — Old text and mapper interfaces depended on references
 
-The std string now owns a byte buffer. Slices use read-restricted ranges
-and split owns an explicit input snapshot. Tests cover UTF-8 boundaries,
+The std string now owns a byte buffer. Slices use read-restricted ranges.
+The standalone split functions own snapshots. [STD-075](#std-075--stringsplit-cannot-return-its-newly-constructed-handle)
+replaces the snapshot for `String.split` with a scoped Handle. Tests cover UTF-8 boundaries,
 source reuse, short destinations, write rejection and unchanged content on
 overflow. Into supplies the mapper result type. A scoped capture uses Handle
 so the iterator cannot outlive the mapper. Changed API decisions are in
@@ -4209,3 +4210,27 @@ own original allocation. A count alone cannot describe those dependencies.
 The validator rejects this program before planning. The finite insertion
 and forwarding fix in STD-073 does not authorize reusing one slot for
 several live keys.
+
+## STD-075 — String.split cannot return its newly constructed handle
+
+**Resolved through native execution.** The [minimal example](reproducers/std-string-split/factory.crb)
+returns an iterator that retains a newly constructed handle to an input field.
+Run the following after building the compiler.
+
+```sh
+target/debug/corboc-rs check docs/reproducers/std-string-split/factory.crb --stdlib-dir stdlib/src
+python3 stdlib/tests/run.py string_split split split_public text_owned
+```
+
+Originally only the outer constructor received the caller's creation limit.
+The nested handle expired inside the method and caused `ScopedEscape`.
+[Stage 119](stages/119-string-split.md) applies that limit through direct
+retained construction and binds the nested address to the input field.
+Previously created handles retain their original limits.
+
+The [native test](../stdlib/tests/string_split.crb) compares payload addresses,
+ends one iterator early and grows the restored source. The separator is
+copied. The iterator acquires its input bytes directly.
+
+The [nested construction amendment](design/caller-scoped-construction.md)
+is **approved, to be challenged**.

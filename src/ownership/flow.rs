@@ -75,6 +75,14 @@ pub struct ScalarComputation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NarrowDescriptor {
+    pub path: Vec<Component>,
+    pub shape: ValueShape,
+    /// Logical acquisition only. The interval occupies the result descriptor.
+    pub receipt: SlotId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FlowInstruction {
     /// Record the creator activation after a construction returns to its caller.
     Limit(Place),
@@ -119,7 +127,10 @@ pub enum FlowInstruction {
         origin: LabelOrigin,
         computation: ScalarComputation,
     },
+    /// Selection either produces a bare sequence or binds its receipt to
+    /// the enclosing descriptor. There is only one physical output.
     ByteRange {
+        narrow: Option<Box<NarrowDescriptor>>,
         source: Place,
         interval: Option<ByteRange>,
         endpoints: Option<[Place; 2]>,
