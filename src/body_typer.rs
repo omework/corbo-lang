@@ -234,6 +234,13 @@ impl BodyTyper {
         {
             enqueue(program, program.types(), call, &mut queue, 0);
         }
+        enqueue_indices(
+            program,
+            program.types(),
+            program.value_types(),
+            &mut queue,
+            0,
+        );
         // A layout query can instantiate a generated future without a call.
         for (_, query) in program.expression_types().layout_queries() {
             enqueue_type(
@@ -352,6 +359,7 @@ impl BodyTyper {
             {
                 enqueue(program, &types, call, &mut queue, depth + 1);
             }
+            enqueue_indices(program, &types, &values, &mut queue, depth + 1);
             let mut surrounding = Substitution::default();
             for &(symbol, ty) in &key.arguments {
                 surrounding.insert(symbol, ty);
@@ -529,7 +537,56 @@ fn enqueue(
     queue: &mut VecDeque<(BodyKey, Substitution, NodeId, usize)>,
     depth: usize,
 ) {
-    let Some(node) = program.node(call.declaration) else {
+    enqueue_body(
+        program,
+        types,
+        call.declaration,
+        call.node_id,
+        &call.substitution,
+        queue,
+        depth,
+    );
+}
+
+// An index expression or assignment invokes a method without a CallExpression.
+// Queue its specialization even when no explicit .index() call exists.
+fn enqueue_indices(
+    program: &Program,
+    types: &types::TypeTable,
+    values: &types::ValueTable,
+    queue: &mut VecDeque<(BodyKey, Substitution, NodeId, usize)>,
+    depth: usize,
+) {
+    let mut indices: Vec<_> = values.indices().filter(|i| i.method.is_some()).collect();
+    indices.sort_by_key(|i| i.node_id);
+    for index in indices {
+        let Some(signature) = index.method.and_then(|symbol| program.signature(symbol)) else {
+            continue;
+        };
+        let mut environment = Substitution::default();
+        environment.bind_receiver(program, types, index.receiver);
+        enqueue_body(
+            program,
+            types,
+            signature.declaration,
+            index.node_id,
+            &environment,
+            queue,
+            depth,
+        );
+    }
+}
+
+fn enqueue_body(
+    program: &Program,
+    types: &types::TypeTable,
+    declaration: NodeId,
+    requested_at: NodeId,
+    substitution: &Substitution,
+    queue: &mut VecDeque<(BodyKey, Substitution, NodeId, usize)>,
+    depth: usize,
+) {
+    let Some(node) = program.node(declaration) else {
         return;
     };
     if !node.as_any().is::<ast::FunctionDefinition>()
@@ -539,7 +596,7 @@ fn enqueue(
         return;
     }
     let mut visible = HashSet::new();
-    let mut node = call.declaration;
+    let mut node = declaration;
     loop {
         if let Some(signature) = program.signatures().function_at(node) {
             for &ty in &signature.generic_parameters {
@@ -570,7 +627,7 @@ fn enqueue(
         node = parent;
     }
     let mut environment = Substitution::default();
-    for (symbol, ty) in call.substitution.iter() {
+    for (symbol, ty) in substitution.iter() {
         if visible.contains(&symbol) {
             environment.insert(symbol, ty);
         }
@@ -582,8 +639,8 @@ fn enqueue(
     {
         return;
     }
-    let key = BodyKey::new(call.declaration, &environment);
-    queue.push_back((key, environment, call.node_id, depth));
+    let key = BodyKey::new(declaration, &environment);
+    queue.push_back((key, environment, requested_at, depth));
 }
 fn owner_parameters(program: &Program, mut node: NodeId) -> bool {
     while let Some(parent) = program.parent(node) {

@@ -1,12 +1,36 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Load every installed std directory through a normal consuming package."""
-from collections import defaultdict
-from pathlib import Path
+"""Verify the migration ledger and load std through ordinary consuming packages."""
+from argparse import ArgumentParser
+from collections import Counter, defaultdict
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
+import re
 import subprocess
-import sys
 import tempfile
 
 STD = Path(__file__).resolve().parents[1] / "src"
+
+
+def check_ledger(reference=None):
+    ledger = (STD.parent / "MIGRATION.md").read_text()
+    rows = re.findall(r"^\| `([^`]+\.crb)` \| (\w+)", ledger, re.MULTILINE)
+    paths = {path for path, _ in rows}
+    counts = Counter(status for _, status in rows)
+    if len(paths) != len(rows) or counts != {"Complete": 7, "Native": 92, "Windows": 8}:
+        raise ValueError(f"expected 107 distinct migration entries, found {len(paths)} with {counts}")
+    if reference is not None:
+        files = {path.relative_to(reference).as_posix() for path in reference.rglob("*.crb")}
+        if files != paths:
+            raise ValueError(f"migration path differences: {sorted(files ^ paths)}")
+        digest = sha256()
+        # The snapshot orders directory components before sibling filenames.
+        for name in sorted(files, key=PurePosixPath):
+            digest.update(name.encode() + b"\0")
+            digest.update((reference / name).read_bytes() + b"\0")
+        if f"`{digest.hexdigest()}`" not in ledger:
+            raise ValueError("the reference sources differ from the recorded migration snapshot")
+        print("PASS reference source paths and snapshot digest", flush=True)
+    print(f"PASS migration ledger, {len(paths)} original files", flush=True)
 
 
 def check(compiler, target):
@@ -38,5 +62,11 @@ def check(compiler, target):
 
 
 if __name__ == "__main__":
-    for target in sys.argv[2:] or ("macos-aarch64", "linux-x86_64", "windows-x86_64"):
-        check(Path(sys.argv[1]).resolve(), target)
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("compiler", type=Path)
+    parser.add_argument("targets", nargs="*")
+    parser.add_argument("--reference", type=Path, help="original stdlib/src directory")
+    args = parser.parse_args()
+    check_ledger(args.reference)
+    for target in args.targets or ("macos-aarch64", "linux-x86_64", "windows-x86_64"):
+        check(args.compiler.resolve(), target)

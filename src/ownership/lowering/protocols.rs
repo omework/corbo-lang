@@ -375,25 +375,7 @@ impl Lowerer<'_> {
             .signature(symbol)
             .ok_or_else(|| gap("missing saved protocol signature"))?;
         let mut environment = self.substitution.clone();
-        let base = match self.types.get(receiver.ty) {
-            Some(Type::Partial { base, .. }) => *base,
-            _ => receiver.ty,
-        };
-        if let Some(Type::Struct { symbol, arguments } | Type::Enum { symbol, arguments }) =
-            self.types.get(base)
-        {
-            for (&formal, &actual) in self
-                .program
-                .symbols()
-                .symbol(*symbol)
-                .unwrap()
-                .generic_parameters
-                .iter()
-                .zip(arguments)
-            {
-                environment.insert(formal, actual);
-            }
-        }
+        environment.bind_receiver(self.program, self.types, receiver.ty);
         let mut cleanup = vec![];
         let mut arguments = vec![];
         for (value, parameter) in std::iter::once(receiver)

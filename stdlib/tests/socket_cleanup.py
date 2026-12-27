@@ -64,7 +64,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="corbo-close-") as directory:
         work = Path(directory)
         library = trace_library(work)
-        for name, count in (("tcp", 3), ("udp", 2), ("socket_errors", 7)):
+        for name, count in (("tcp", 3), ("tcp_split", 3), ("udp", 2), ("socket_errors", 7)):
             output = work / name
             subprocess.run([args.compiler.resolve(), "build", STD / "tests" / f"{name}.crb",
                             "--stdlib-dir", library, "-o", output],

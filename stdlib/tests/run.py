@@ -105,6 +105,11 @@ EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust", "tls_trust"}
 
 
 NEGATIVE = {
+    "tcp_split": [
+        ("tcp_split_overlap", "Unavailable("),
+        ("tcp_split_retain", "ExistingObligation("),
+    ],
+    "partial": [("partial_masked", "Unavailable(")],
     "babi": [
         ("babi_not_future", "expected a future"),
         ("babi_double_join", "Inactive("),

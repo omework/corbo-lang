@@ -12,7 +12,7 @@ COMPILER = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else STD.parent / "tar
 PLATFORM_CLIENTS = (
     "files", "public_file", "public_file_errors", "random", "clock", "sockets",
     "async_tcp", "async_udp", "async_file", "async_timer", "sync", "async_sync",
-    "tcp", "udp", "socket_errors", "platform_error", "buffered_tcp", "gcm", "sha256",
+    "tcp", "tcp_split", "partial", "udp", "socket_errors", "platform_error", "buffered_tcp", "gcm", "sha256",
 )
 
 

@@ -368,7 +368,17 @@ pub(super) fn route_outputs(
                 .iter()
                 .filter_map(|a| plan.returned.get(a))
                 .find(|p| p.base == StorageBase::Result)
-                .cloned();
+                .cloned()
+                .or_else(|| {
+                    // A payload can escape inside a different returned value.
+                    // Preserve its already planned lifetime root when routing
+                    // the producer to the future's original output storage.
+                    deferred.outputs.iter().find_map(|address| {
+                        let place = plan.place(*address)?;
+                        let root = super::owned::lifetime_root(plan, place, &mut BTreeSet::new())?;
+                        (root.base == StorageBase::Result).then_some(root)
+                    })
+                });
             let held = |point| {
                 deferred
                     .descriptors

@@ -4235,3 +4235,41 @@ copied. The iterator acquires its input bytes directly.
 
 The [nested construction amendment](design/caller-scoped-construction.md)
 is **approved, to be challenged**.
+
+## STD-076 — An async partial parameter lost its capture layout
+
+The type-analysis gate disabled the existing partial parameter pipeline.
+After restoring it, a Future could still fail to find its physical frame.
+The Future identity describes the parameter's base type while the actual
+capture field has the selected type. Memory planning and backend lowering
+now use one lookup over the saved layout, checking declaration, specialization,
+result and each capture field against the concrete body. The
+[partial client](../stdlib/tests/partial.crb) holds a Vector across a yield,
+updates a sibling and reads the restored item after joining.
+
+## STD-077 — Bracket access alone missed the generic index body
+
+A call to `v.index(0)` registered a concrete method, but `v[0]` alone could
+leave the ownership pass without the body. Body typing now queues each
+resolved index method with the receiver substitution also used by protocol
+lowering. This covers both direct and specialized callers.
+
+## STD-078 — Unpacking a joint return ended both acquisitions
+
+The ownership validator tied the two receipts to the tuple wrapper.
+Unpacking destroyed that wrapper and made the original fields available
+while the halves were still live. The validator now composes the receipts
+into the uniquely determined typed positions. Unresolved wrapper debt
+prevents unpacking. [Stage 122](stages/122-partial-parameters-and-tcp.md)
+documents the contract and negative tests.
+
+## STD-079 — Propagating a Future's error lost caller result storage
+
+A function joined a Future returning Result and propagated its error into
+a different Result. The error payload survived even though the original
+wrapper did not. Routing only recognized a whole returned value and
+scheduled a reservation in a scope that the callee never enters. The
+generated access failed with `missing caller result storage`. Routing now
+follows the planned storage lifetime to the caller's result, including
+attached storage. The [native regression](../tests/support/backend_async.rs)
+runs both outcomes through a nested Future independently of networking.

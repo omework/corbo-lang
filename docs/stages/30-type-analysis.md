@@ -52,6 +52,23 @@ End-to-end tests exercise mixed calls/closures/members, instantiated arithmetic,
 nominal rejection, dependent callback inference, completion diagnostics,
 transactionality, source preservation, prerequisites, reruns and invalidation.
 
+## Selected inputs and implicit method calls
+
+An explicit partial parameter such as `batch: Batch{bytes}` proceeds from
+declaration typing through generics and partial field resolution. The saved
+signature identifies the base type and the selected field declarations.
+The caller can continue using unselected siblings. The existing ban on
+retaining partial inputs still applies. A return contract such as
+`#(return: partial self)` independently describes permitted output sources.
+
+The concrete body queue includes index operations in both expressions and
+assignments. A resolved `v[i]` records the method and receiver even when
+the source never calls `v.index(i)` explicitly. The queue binds the receiver's
+generic arguments and schedules that method through the ordinary body queue.
+It does this again for index uses inside a specialized generic body. Repeated
+uses share one body per concrete key. Built-in sequence indices have no
+method to schedule. See the [body tests](../../src/body_typer/tests.rs).
+
 ## Shared type shapes
 
 **Approved for this loop. Implementation pending.** Ownership preparation

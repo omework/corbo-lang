@@ -308,6 +308,14 @@ impl Engine<'_> {
                 let owned = state.guards.not(borrowed).map_err(guard_error)?;
                 let owned = state.guards.and(under, owned).map_err(guard_error)?;
                 if !state.guards.is_false(owned).map_err(guard_error)? {
+                    if matches!(engine.types.get(ty), Some(Type::Tuple(_))) {
+                        // Only the structural children survive unpack. If a
+                        // contract left debt on the wrapper, dropping it now
+                        // would let the caller reacquire a live component.
+                        let mut members = Vec::new();
+                        state.enqueue_memberships(position, owned, &mut members)?;
+                        state.require_definitive_contents(None, members)?;
+                    }
                     wrappers.push(Wrapper {
                         position: position.clone(),
                         when: owned,

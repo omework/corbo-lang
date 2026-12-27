@@ -12,7 +12,13 @@ synchronization and runtime interfaces. Copying an old file or rewriting its
 signatures does not count as completion. A completed API must pass the shared
 source-to-binary pipeline and have meaningful behavior tests.
 
-Source snapshot digest (sorted relative paths and file bytes, separated by NUL):
+Run `python3 stdlib/tests/inventory.py target/release/corboc-rs --reference ../corbo-lang/stdlib/src`
+to compare each ledger path with the original library and verify the snapshot
+before checking installed modules. The sibling directory is optional for
+ordinary builds and tests.
+
+Source snapshot digest (paths in POSIX component order, each path and file
+content followed by NUL)
 `2d7c3161025793978c889424806582244e164c08315dc2c0b9a389d417138adc`.
 
 SPDX notices are preserved on rewritten files. `THIRD_PARTY_NOTICES.txt` is
@@ -25,6 +31,8 @@ the current model. This inventory measures module coverage. The original
 reference-based APIs and the new contracts are not interchangeable. See
 [Stage 115](../docs/stages/115-stdlib-completion.md) for all review decisions,
 limits and the distinction between public clients and internal fixtures.
+[Stage 122](../docs/stages/122-partial-parameters-and-tcp.md) covers the
+restored partial input pipeline, TCP split, cleanup checks and target matrix.
 
 | Evidence | Original files | Meaning |
 | --- | ---: | --- |
@@ -42,6 +50,21 @@ execution remain separate checks. Wine can run the x86-64 completion-port,
 socket, synchronization, timer, random and default file clients. It cannot
 reproduce the protected file ACL required by the explicit-mode clients.
 Native Windows permission verification remains a platform test requirement.
+
+### Public API replacements
+
+| Historical entry | Current usage |
+| --- | --- |
+| StringValue, VectorValue and BoundedString | Use `std::String` and `std::Vector<T>`. Configure the backing region at construction. Use `as_bytes()` for bounded read access or `range()` for a narrowed String. |
+| Vector pop | Acquire the last item, end that acquisition and call `drop_last()`. Clone an object explicitly if it must survive removal. |
+| Pool, PoolError and HashMap at the root | Import from `std::collections`. Pool slots survive the end of a scoped A. |
+| Separate async File, socket, mutex and channel types | Pass the same owner to the operations in the corresponding `asyn` module. See [files](tests/async_file.crb), [TCP](tests/async_tcp.crb), [UDP](tests/async_udp.crb) and [synchronization](tests/async_sync.crb). |
+| Async TCP connection split | Acquire both halves with [connection.split()](tests/tcp_split.crb). Each half drives its own operation on the original socket. |
+| MutexGuard ref and mut_ref | Use `get()` and `set(value)` while the guard owns access. The current payloads are integers. |
+| SendError carrying an unsent item | Sending reads the integer. The caller keeps its value on both success and `ChannelError::Closed`. |
+| Individual HTTP Header values | `Headers.name(i)` and `Headers.value(i)` return bounded byte selections. |
+| Client and server handshake helpers | `std::net::tls::openssl::connect` and `accept` provide authenticated sessions with explicit trust or certificate inputs. |
+| Sha3_224, Sha3_256, Sha3_384 and Sha3_512 | Use Sha3x224, Sha3x256, Sha3x384 and Sha3x512 in `std::crypto::sha3`. |
 
 ### Decisions for review
 
@@ -188,7 +211,7 @@ The second column names the current implementation or the evidence for its repla
 | `io/file.crb` | Native — bounded public File, typed failures, positioned and sequential I/O, metadata and path operations (STD-031) | refs, fixed arrays, casts |
 | `io/options.crb` | Complete — `src/io/options.crb` | ordinary ownership and public methods |
 | `iter/iter.crb` | Native — scoped Iter, Filter, Map, ScopedMap, Reduce and Collect | refs, casts |
-| `net/asyn/tcp/socket.crb` | Native — loopback connect, accept and exchange | refs |
+| `net/asyn/tcp/socket.crb` | Native — loopback connect, accept, split read/write and whole-connection reuse | refs |
 | `net/asyn/udp/socket.crb` | Native — loopback send and receive | refs |
 | `net/http/http.crb` | Native — [bounded request and response streams](../docs/stages/112-http-streams.md), raw fields, trailers and restitution tested natively. Public factories preserve Some, clean EOF and typed failures (STD-054, STD-056) | refs, fixed arrays, casts |
 | `net/ipv4/address.crb` | Native — numeric endpoints and SocketAddr::parse | numeric native conversions visible in std |

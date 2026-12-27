@@ -874,29 +874,11 @@ impl<'a> Pass<'a> {
         if !self.body.effects.is_async {
             return Ok(None);
         }
-        for (ty, description) in self.program.types().iter() {
-            if let crate::types::Type::Future(c) = description {
-                if c.declaration == self.body.effects.key.declaration
-                    && c.arguments == self.body.effects.key.arguments
-                    && c.return_type == self.body.effects.return_type
-                    && c.parameters.iter().copied().eq(self
-                        .body
-                        .effects
-                        .parameters
-                        .iter()
-                        .map(|p| p.ty))
-                    && !crate::types::inference::dependent(self.program.types(), ty)
-                {
-                    let layout = self
-                        .layouts
-                        .get(ty)
-                        .ok_or(MemoryErrorKind::MissingLayout(ty))?;
-                    return Ok(Some(FrameLayout {
-                        layout: layout.layout,
-                        fields: layout.state_fields.clone(),
-                    }));
-                }
-            }
+        if let Some((_, layout)) = self.layouts.future_for(self.program, &self.body.effects) {
+            return Ok(Some(FrameLayout {
+                layout: layout.layout,
+                fields: layout.state_fields.clone(),
+            }));
         }
         let mut fields = BTreeMap::new();
         let mut cursor = self

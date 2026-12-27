@@ -1,5 +1,5 @@
-//! Declared sources become resource memberships, never guessed payload fields.
-//! Exact component locations are supplied by later successful local proofs.
+//! Preserve direct component acquisitions when the result schema determines
+//! their positions. Never infer output order from a joint source contract.
 use super::*;
 
 pub(super) fn receipt(
@@ -29,11 +29,27 @@ pub(super) fn bind(
     next: &mut usize, origin: LabelOrigin,
 ) -> Result<Vec<EvolvingAction>, ValidationError> {
     let when = state.reachable();
+    if let Some(fields) = tuple_sources(shape, shapes, engine.types, sources)? {
+        // An unpack destroys the wrapper. Compose the actual receipts into
+        // their typed positions so their owner stacks follow the survivors.
+        let mut actions = Vec::new();
+        let mut components = std::collections::BTreeMap::new();
+        for (index, source) in fields.into_iter().enumerate() {
+            let (ty, place) = &sources[source];
+            let slot = SlotId(*next);
+            *next += 1;
+            actions.extend(receipt(engine, state, place, *ty, slot, origin)?);
+            components.insert(Component::Index(index as u64), Place::whole(slot));
+        }
+        let value = ValueInit::Aggregate { ty: shape.ty, components };
+        actions.extend(engine.bind_value_evolving(state, output, origin, &value)?.actions);
+        return Ok(actions);
+    }
     let whole = if constructed { vec![] } else {
         sources.iter().enumerate().filter(|(_, (ty, _))| *ty == shape.ty)
             .map(|(index, _)| index).collect::<Vec<_>>()
     };
-    let containing = constructed || whole.is_empty() || contains_own_type(shape, shapes, engine.types)?;
+    let containing = constructed || whole.is_empty() || contains_type(shape, shapes, engine.types, shape.ty)?;
     let mut remaining = when;
     let mut choices = vec![];
     for (offset, &primary) in whole.iter().enumerate() {
@@ -69,12 +85,45 @@ pub(super) fn bind(
     Ok(actions)
 }
 
-/// Read the already prepared storage schema, including explicit sequence
-/// storage. No source spelling, type-name exception or layout pass is used.
-fn contains_own_type(
+/// A joint contract is unordered. Require a one-to-one match, with no
+/// competing nested destination for any source.
+fn tuple_sources(
     shape: &ValueShape,
     shapes: &ShapeTable,
     types: &crate::types::TypeTable,
+    sources: &[(crate::types::TypeId, Place)],
+) -> Result<Option<Vec<usize>>, ValidationError> {
+    let Some(crate::types::Type::Tuple(fields)) = types.get(shape.ty) else {
+        return Ok(None);
+    };
+    if fields.len() != sources.len() || fields.is_empty() {
+        return Ok(None);
+    }
+    let mut result = Vec::with_capacity(fields.len());
+    for ty in fields {
+        let Some(index) = sources.iter().position(|(source, _)| source == ty) else {
+            return Ok(None);
+        };
+        if result.contains(&index) {
+            return Ok(None);
+        }
+        for field in shape.children.values() {
+            if contains_type(field, shapes, types, *ty)? {
+                return Ok(None);
+            }
+        }
+        result.push(index);
+    }
+    Ok(Some(result))
+}
+
+/// Read the already prepared storage schema, including explicit sequence
+/// storage. No source spelling, type-name exception or layout pass is used.
+fn contains_type(
+    shape: &ValueShape,
+    shapes: &ShapeTable,
+    types: &crate::types::TypeTable,
+    target: crate::types::TypeId,
 ) -> Result<bool, ValidationError> {
     let mut pending = shape
         .children
@@ -86,7 +135,7 @@ fn contains_own_type(
     }
     let mut seen = std::collections::BTreeSet::new();
     while let Some(ty) = pending.pop() {
-        if ty == shape.ty {
+        if ty == target {
             return Ok(true);
         }
         if !seen.insert(ty) {

@@ -104,6 +104,29 @@ pub struct LayoutTable {
     sequence_cells: BTreeMap<TypeId, SequenceCellLayout>,
 }
 impl LayoutTable {
+    /// Future type identity uses the base domains of partial parameters.
+    /// The saved capture layout carries the actual selected fields. Compare
+    /// that layout to the concrete body inputs, including nested selections.
+    pub(crate) fn future_for(
+        &self,
+        program: &Program,
+        body: &crate::ownership::CallableEffects,
+    ) -> Option<(TypeId, &TypeLayout)> {
+        self.iter().find(|&(ty, layout)| {
+            let Some(Type::Future(future)) = program.types().get(ty) else {
+                return false;
+            };
+            future.declaration == body.key.declaration
+                && future.arguments == body.key.arguments
+                && future.return_type == body.return_type
+                && layout.fields.len() == body.parameters.len()
+                && body.parameters.iter().enumerate().all(|(i, parameter)| {
+                    layout.fields.get(&Component::Index(i as u64))
+                        .is_some_and(|field| field.ty == parameter.ty)
+                })
+        })
+    }
+
     pub fn sequence_cell(&self, element: TypeId) -> Option<&SequenceCellLayout> {
         self.sequence_cells.get(&element)
     }

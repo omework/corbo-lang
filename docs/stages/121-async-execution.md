@@ -59,6 +59,21 @@ continue. The application chooses a provider at each call site.
    A unit result has no physical output slot. A non-unit take transfers the
    selected bounded binding without relocating the payload.
 
+## Partial inputs across suspension
+
+A generated Future uses the base input type in its identity. Its stored
+capture can have a narrower type. The [layout lookup](../../src/memory/layout.rs)
+matches the declaration, generic arguments and output, then compares each
+ordered capture field with the corresponding concrete body parameter. Both
+memory planning and backend lowering read this same layout. Comparing the
+base type directly with the parameter would reject `Batch{bytes}` during
+emission even though type resolution and ownership had already succeeded.
+
+The [partial client](../../stdlib/tests/partial.crb) holds the selected
+Vector through a yield. A write to the sibling succeeds. A competing write
+to the selected Vector [fails validation](../../stdlib/tests/negative/partial_masked.crb).
+After join, indexing and removal use the original backing region.
+
 ## Choosing storage before construction
 
 The [planner](../../src/memory/planner/executions.rs) uses resolved call inputs,
@@ -127,7 +142,7 @@ host process can continue running.
 cargo test --lib execution_storage_requires_a_wait_on_every_path
 cargo test --test backend asynchronous::
 cargo test --test runtime
-python3 stdlib/tests/run.py executor babi babi_input babi_block babi_error babi_branch babi_cleanup babi_detach babi_exit providers scheduler thread thread_spawn thread_sync
+python3 stdlib/tests/run.py partial executor babi babi_input babi_block babi_error babi_branch babi_cleanup babi_detach babi_exit providers scheduler thread thread_spawn thread_sync
 python3 stdlib/tests/run.py async_file async_sync async_timer async_buffered async_tcp async_udp
 ```
 

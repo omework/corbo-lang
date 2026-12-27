@@ -827,7 +827,7 @@ pub(super) fn instantiate(
 }
 
 // Follow saved physical holder/lifetime links; no ownership transition is rerun.
-fn lifetime_root(
+pub(super) fn lifetime_root(
     plan: &BodyMemoryPlan,
     place: &StoragePlace,
     seen: &mut BTreeSet<StorageBase>,

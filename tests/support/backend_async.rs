@@ -675,3 +675,42 @@ fn anonymous_futures_share_named_waits_and_capture_storage() {
         42,
     );
 }
+
+#[test]
+fn propagated_payload_survives_nested_future_and_call_scope_exit() {
+    returns(
+        r#"
+        #(type:T) #(type:E) enum Result { Ok(T), #(?) Err(E) }
+        enum Fault { Os(i64), Closed }
+
+        async fn nested(flag:bool) Result<usize,Fault> {
+            yield;
+            if flag { return Result::Err(Fault::Os(40)); }
+            return Result::Ok(2);
+        }
+
+        async fn value(flag:bool) Result<usize,Fault> {
+            return nested(flag).await;
+        }
+
+        fn process(flag:bool) Result<i64,Fault> {
+            {
+                let future = value(flag);
+                let n = future.join()?;
+                if n != 2 { return Result::Ok(0); }
+            }
+            return Result::Ok(2);
+        }
+
+        fn main() i64 {
+            let n = process(false)?.return(1);
+            match process(true) {
+                Result::Err(e) => {
+                    match e { Fault::Os(code) => {return n+code;}, _ => {return 1;} }
+                },
+                _ => {return 1;}
+            }
+        }"#,
+        42,
+    );
+}

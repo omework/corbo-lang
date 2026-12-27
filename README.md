@@ -107,8 +107,10 @@ The reference std in `../corbo-lang` contains 107 files covering collections,
 allocation, iteration, text, encoding, compression, cryptography, I/O, networking,
 environment, time, synchronization and runtime interfaces. The rewrite lives in
 [stdlib/](stdlib/README.md); the [file ledger](stdlib/MIGRATION.md) tracks its full
-scope and [decisions for review](docs/stages/115-stdlib-completion.md).
+scope, [API replacements](stdlib/MIGRATION.md#public-api-replacements) and [validation evidence](docs/stages/115-stdlib-completion.md).
 
+- [x] Accept explicit partial parameters again, including [async calls that acquire a Vector field](stdlib/tests/partial.crb). Preserve selected field storage and restore it on completion.
+- [x] [Split a TCP connection](docs/stages/122-partial-parameters-and-tcp.md) into disjoint read and write acquisitions. Restore the connection when both end and verify one close per socket.
 - [x] Inventory all reference modules and preserve provenance/third-party notices.
 - [x] Port min_i64, text error enums and Duration; verify imports through native execution.
 - [x] Add Result/Option, I/O option types and POSIX clock/Instant with source-to-native tests.

@@ -28,6 +28,34 @@ impl Substitution {
         self.bindings.insert(symbol, ty);
     }
 
+    /// Bind the owner parameters for a protocol method using the resolved
+    /// receiver. A field selection preserves the base type's arguments.
+    pub(crate) fn bind_receiver(
+        &mut self,
+        program: &crate::Program,
+        types: &TypeTable,
+        receiver: TypeId,
+    ) {
+        let base = match types.get(receiver) {
+            Some(Type::Partial { base, .. }) => *base,
+            _ => receiver,
+        };
+        if let Some(Type::Struct { symbol, arguments } | Type::Enum { symbol, arguments }) =
+            types.get(base)
+        {
+            for (&formal, &actual) in program
+                .symbols()
+                .symbol(*symbol)
+                .unwrap()
+                .generic_parameters
+                .iter()
+                .zip(arguments)
+            {
+                self.insert(formal, actual);
+            }
+        }
+    }
+
     pub(crate) fn remove(&mut self, symbol: SymbolId) {
         self.bindings.remove(&symbol);
     }

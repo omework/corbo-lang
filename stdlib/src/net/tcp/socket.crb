@@ -4,10 +4,44 @@ use std::Result;
 use std::Option;
 use std::net::SocketError;
 use std::net::ipv4::{SocketAddr,from_parts};
-use std::sys::net::{PlatformSocket,SocketSetup,socket_descriptor};
+use std::sys::net::{PlatformSocket,SocketSetup,socket_descriptor,send_stream,receive_stream};
+
+/// Each half is a private field of the connection. Only that connection
+/// owns the PlatformSocket and can construct a half for its descriptor.
+pub struct ReadHalf {
+    handle: u64;
+    new(handle: read u64) { self.handle = handle; }
+
+    pub async fn read(self, buffer: [u8]) Result<usize,SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return read_half(self.handle,buffer).await;
+    }
+}
+
+async fn read_half(handle: read u64, buffer: [u8]) Result<usize,SocketError> {
+    return receive_stream(handle,buffer);
+}
+
+/// A write uses the same OS descriptor. Only the socket owner closes it.
+pub struct WriteHalf {
+    handle: u64;
+    new(handle: read u64) { self.handle = handle; }
+
+    pub async fn write(self, buffer: read [u8]) Result<usize,SocketError> {
+        if buffer.len() == 0 { return Result::Ok(0); }
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return write_half(self.handle,buffer).await;
+    }
+}
+
+async fn write_half(handle: read u64, buffer: read [u8]) Result<usize,SocketError> {
+    return send_stream(handle,buffer);
+}
 
 pub struct Connection {
     inner: PlatformSocket;
+    reader: ReadHalf;
+    writer: WriteHalf;
     local: SocketAddr;
     remote: SocketAddr;
 
@@ -16,9 +50,18 @@ pub struct Connection {
 
     new(inner: retain PlatformSocket, local: retain SocketAddr, remote: retain SocketAddr)
     #(return: (inner,local,remote)) {
+        let descriptor = socket_descriptor(inner);
+        self.writer = WriteHalf::new(descriptor);
+        self.reader = ReadHalf::new(descriptor);
         self.inner = inner;
         self.local = local;
         self.remote = remote;
+    }
+
+    /// Both acquisitions end with their holders. The socket stays in place.
+    pub fn split(self) (ReadHalf,WriteHalf)
+    #(return: (self.reader,self.writer)) {
+        return (self.reader,self.writer);
     }
 
     pub fn addr(self: read) SocketAddr {

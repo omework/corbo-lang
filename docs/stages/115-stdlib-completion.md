@@ -6,6 +6,10 @@ files to behavior in the new language. The public surface deliberately
 changes where the old code depended on references, hidden native collection
 types or relocation. The following decisions are recorded for review.
 
+[Stage 122](122-partial-parameters-and-tcp.md) records the subsequent restore
+of explicit partial inputs, TCP split and the extended target matrix. The
+measurements below describe the earlier migration run.
+
 ## Storage, removal and reuse
 
 1. A storage provider selects the next byte offset. The shared prepare,

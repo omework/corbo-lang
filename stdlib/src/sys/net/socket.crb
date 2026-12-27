@@ -62,16 +62,11 @@ pub struct PlatformSocket {
     }
 
     pub fn send(self, buffer: read [u8]) Result<usize,SocketError> {
-        let size = buffer.len();
-        let (status,count) = socket::send(self.handle,buffer,size);
-        if status != 0 { return Result::Err(socket_error(status)); }
-        return Result::Ok(count);
+        return send_stream(self.handle,buffer);
     }
 
     pub fn receive(self, buffer: [u8]) Result<usize,SocketError> {
-        let (status,count) = socket::receive(self.handle,buffer);
-        if status != 0 { return Result::Err(socket_error(status)); }
-        return Result::Ok(count);
+        return receive_stream(self.handle,buffer);
     }
 
     pub fn send_to(self, buffer: read [u8], ip: read u32, port: read u16) Result<usize,SocketError> {
@@ -113,6 +108,21 @@ pub fn socket_error(code: read i64) SocketError {
 }
 
 #(endif)
+
+/// Shared by the socket owner and its temporary TCP write half.
+pub fn send_stream(handle: read u64, buffer: read [u8]) Result<usize,SocketError> {
+    let size = buffer.len();
+    let (status,count) = socket::send(handle,buffer,size);
+    if status != 0 { return Result::Err(socket_error(status)); }
+    return Result::Ok(count);
+}
+
+/// The caller keeps the socket live until the native receive returns.
+pub fn receive_stream(handle: read u64, buffer: [u8]) Result<usize,SocketError> {
+    let (status,count) = socket::receive(handle,buffer);
+    if status != 0 { return Result::Err(socket_error(status)); }
+    return Result::Ok(count);
+}
 
 pub fn socket_descriptor(value: read PlatformSocket) u64 {
     let descriptor = value.handle;

@@ -87,16 +87,7 @@ impl EvolvingScopeState {
         live: GuardId,
         children: &mut Vec<(GuardId, OwnershipPosition)>,
     ) -> Result<(), ValidationError> {
-        for membership in self.resource_memberships(position) {
-            for (under, member) in membership
-                .guarded_values(&mut self.guards, live)
-                .map_err(guard_error)?
-            {
-                if let Some(member) = member {
-                    children.push((under, member.clone()));
-                }
-            }
-        }
+        self.enqueue_memberships(position, live, children)?;
         for component in self.child_fields(position) {
             let present = self
                 .relevant_child_when(position, component)
@@ -106,6 +97,25 @@ impl EvolvingScopeState {
                 let mut child = position.clone();
                 child.path.push(component);
                 children.push((under, child));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn enqueue_memberships(
+        &mut self,
+        position: &OwnershipPosition,
+        live: GuardId,
+        children: &mut Vec<(GuardId, OwnershipPosition)>,
+    ) -> Result<(), ValidationError> {
+        for membership in self.resource_memberships(position) {
+            for (under, member) in membership
+                .guarded_values(&mut self.guards, live)
+                .map_err(guard_error)?
+            {
+                if let Some(member) = member {
+                    children.push((under, member.clone()));
+                }
             }
         }
         Ok(())

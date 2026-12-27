@@ -15,29 +15,10 @@ impl Lowerer<'_> {
             .ok_or_else(|| self.gap("missing persistent frame"))?;
         let (future_type, layout) = self
             .program
-            .types()
-            .iter()
-            .find_map(|(ty, value)| match value {
-                Type::Future(future)
-                    if future.declaration == self.body.effects.key.declaration
-                        && future.arguments == self.body.effects.key.arguments
-                        && future.return_type == self.body.effects.return_type
-                        && future.parameters.iter().copied().eq(self
-                            .body
-                            .effects
-                            .parameters
-                            .iter()
-                            .map(|p| p.ty)) =>
-                {
-                    self.program
-                        .memory()
-                        .unwrap()
-                        .layouts
-                        .get(ty)
-                        .map(|layout| (ty, layout))
-                }
-                _ => None,
-            })
+            .memory()
+            .unwrap()
+            .layouts
+            .future_for(self.program, &self.body.effects)
             .ok_or_else(|| self.gap("missing concrete deferred descriptor layout"))?;
         let captures = layout
             .fields

@@ -287,3 +287,4 @@ defines the validation architecture; state storage alone is not a proof.
 - [119 — Nested caller-scoped construction and String.split](119-string-split.md)
 - [120 — Iterator mapping and stored callback inference](120-iterator-map.md)
 - [121 — Future execution, Babi and OS threads](121-async-execution.md)
+- [122 — Explicit partial parameters and disjoint TCP halves](122-partial-parameters-and-tcp.md)

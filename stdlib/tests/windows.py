@@ -7,7 +7,7 @@ import tempfile
 
 STD = Path(__file__).resolve().parents[1]
 CLIENTS = ("fixtures/windows/iocp", "async_tcp", "async_udp", "async_timer",
-           "tcp", "udp", "sync", "clock", "random", "file_default")
+           "tcp", "tcp_split", "partial", "udp", "sync", "clock", "random", "file_default")
 
 
 def main():

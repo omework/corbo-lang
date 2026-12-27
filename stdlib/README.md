@@ -22,8 +22,8 @@ describe the changed contracts and platform limits.
 | `std::time` | `Instant` | now/after/elapsed/remaining using ordinary typed results |
 | `std::time` | `Timer`, `sleep` | after/at, reusable read wait and blocking monotonic sleep |
 | `std::net::http` | request, response, Request, Response, ParseError, framing limits | [Bounded HTTP/1 messages](../docs/stages/112-http-streams.md). Ok(Some) carries the stream, Ok(None) signals clean EOF and Err preserves the failure. |
-| `std::net::tcp` | Listener, Connection, connect | [Blocking IPv4](../docs/stages/113-blocking-sockets.md), ephemeral ports, accept, peer addresses, stream I/O and scoped buffering |
-| `std::net::udp` | Listener, Connection, connect | Addressed or connected datagrams, sender metadata, truncation and empty datagrams |
+| `std::net::tcp` | Listener, Connection, ReadHalf, WriteHalf, connect | [Blocking IPv4](../docs/stages/113-blocking-sockets.md), ephemeral ports, accept, peer addresses, stream I/O and scoped buffering |
+| `std::net::udp` | Listener, Connection, ReadHalf, WriteHalf, connect | Addressed or connected datagrams, sender metadata, truncation and empty datagrams |
 | `std::net::ipv4` | `Addr`, `SocketAddr`, `from_parts` | Network-order octet packing, numeric endpoints and decimal SocketAddr::parse |
 | `std::net` | `SocketError`, `Datagram`, `datagram` | OS error codes, receive byte counts and decoded sender metadata |
 | `std::sys::unix::native` | `stats`, `seek`, `close`, `sync_all`, `unsupported_permissions` | POSIX descriptor metadata, checked offsets/handles, close and sync contracts |
@@ -120,6 +120,30 @@ an acquisition leaves length and capacity unchanged. `clear()` destroys
 the stored items and resets length. Pool destruction cleans all remaining
 items. Applications can implement different reuse policies with the same
 [scope and storage contracts](../docs/stages/116-caller-scope.md).
+
+## Acquiring one field
+
+The [complete Batch example](tests/partial.crb) stores a `Vector<u8>` and
+a status code together. A local Future acquires only the Vector.
+
+```corbo
+async fn fill(batch: Batch{bytes}) {
+    yield;
+    batch.bytes.push(42);
+}
+```
+
+```corbo
+let batch = Batch::new();
+let pending = fill(batch);
+batch.status = 1;
+pending.join();
+let byte = batch.bytes[0];
+```
+
+Creating the Future masks `bytes` immediately. An attempt to use that field
+before completion fails ownership validation. The sibling `status` remains
+available. Joining restores access to the updated Vector.
 
 ## Mapping iterator items
 
@@ -236,6 +260,26 @@ directly if you only need to remove the item. To keep an independent value,
 use [scalar assignment](tests/vector_drop_last.crb) or explicitly call
 [`clone()`](tests/vector_cleanup.crb) on an object that implements it.
 
+## Reading and writing on one TCP connection
+
+With a connected stream and two independent byte buffers, create both
+operations before waiting. The peer must send data for the read to finish.
+
+```corbo
+{
+    let (reader, writer) = stream.split();
+    let incoming = reader.read(input.data);
+    let outgoing = writer.write(output.data);
+    let sent = outgoing.join()?;
+    let received = incoming.join()?;
+}
+```
+
+Each operation returns `Result<usize,SocketError>`. A count may be shorter
+than the buffer. Ending both halves restores the whole stream. Only the
+connection closes the socket. See the [loopback client](tests/tcp_split.crb)
+and [ownership and storage rules](../docs/stages/122-partial-parameters-and-tcp.md).
+
 ## Buffered streams
 
 The [blocking](src/io/buffered/buffered.crb) and
@@ -263,6 +307,7 @@ cargo build
 cargo build --offline --release
 cargo test --test packages
 python3 stdlib/tests/run.py
+python3 stdlib/tests/run.py partial
 python3 stdlib/tests/run.py buffered_reader buffered_writer buffered_file async_buffered
 python3 stdlib/tests/run.py iter iter_map iter_capture iter_owned cert_key cert_point
 python3 stdlib/tests/run.py --compiler target/release/corboc-rs gzip_stream stream_limits zstd_stream
@@ -273,7 +318,7 @@ python3 stdlib/tests/run.py private_scalar private_der private_pem key_errors no
 python3 stdlib/tests/run.py cert_der cert_pem path_rules http_limits http_body http_errors finished
 python3 stdlib/tests/run.py http http_input http_fixed http_chunk http_outcomes zstd_frame
 python3 stdlib/tests/run.py public_file public_file_errors
-python3 stdlib/tests/run.py tcp udp buffered_tcp socket_errors platform_error tls_tcp session_tcp
+python3 stdlib/tests/run.py tcp tcp_split udp buffered_tcp socket_errors platform_error tls_tcp session_tcp
 python3 stdlib/tests/socket_cleanup.py
 python3 stdlib/tests/run.py --compiler target/release/corboc-rs --extended
 python3 stdlib/tests/inventory.py target/release/corboc-rs
@@ -287,8 +332,10 @@ signed certificate trust and the TLS certificate message. Use `--run-timeout`
 to change each executable's deadline. A build or execution timeout fails
 the client. The private helpers and public API clients have separate names.
 
-The inventory loads every applicable source module in small batches. The
-targets script emits C++ for 78 concrete Windows and Linux combinations.
+The inventory checks the ledger and loads applicable source modules in small
+batches. To verify the original paths and source digest as well, append
+`--reference ../corbo-lang/stdlib/src` to the inventory command. The
+targets script emits C++ for 86 concrete Windows and Linux combinations.
 The Linux runner needs Docker and supports `amd64` and `arm64`. It builds
 offline and runs loopback in an isolated container.
 

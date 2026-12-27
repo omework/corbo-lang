@@ -622,6 +622,38 @@ mod field_tests {
         OwnershipAnalyzer::new().resolve(&mut program)
     }
     #[test]
+    fn unpacked_joint_receipts_follow_their_typed_destinations() {
+        let definitions = concat!(
+            "struct Left{v:i64;new(){self.v=1;}}struct Right{v:i64;new(){self.v=2;}}",
+            "struct Pair{a:Left;b:Right;new(){self.a=Left::new();self.b=Right::new();}",
+            "fn parts(self)(Right,Left) #(return:(self.a,self.b)){return (self.b,self.a);}}",
+            "fn keep(x:retain Left){}",
+        );
+        let client = |body: &str| format!(
+            "{definitions}fn main(){{let d=Pair::new();{{let (y,x)=d.parts();{body}}}d.a.v=5;d.b.v=6;}}"
+        );
+        checked(&client("x.v=3;y.v=4;")).unwrap();
+        for body in ["let (u,v)=d.parts();", "d.a.v=0;", "d.b.v=0;"] {
+            let errors = checked(&client(body)).unwrap_err();
+            assert!(errors.iter().any(|e| matches!(e.error, ValidationError::Unavailable(_))), "{errors:?}");
+        }
+        let errors = checked(&client("keep(x);")).unwrap_err();
+        assert!(errors.iter().any(|e| matches!(e.error, ValidationError::ExistingObligation(_))), "{errors:?}");
+    }
+
+    #[test]
+    fn unresolved_tuple_memberships_cannot_be_restituted_by_unpack() {
+        let source = concat!(
+            "struct Item{new(){}}struct Pair{a:Item;b:Item;",
+            "new(){self.a=Item::new();self.b=Item::new();}",
+            "fn parts(self)(Item,Item) #(return:(self.a,self.b)){return (self.b,self.a);}}",
+            "fn main(){let d=Pair::new();let (x,y)=d.parts();let again=d.parts();}"
+        );
+        let errors = checked(source).unwrap_err();
+        assert!(errors.iter().any(|e| matches!(e.error, ValidationError::ExistingObligation(_))), "{errors:?}");
+    }
+
+    #[test]
     fn provisional_return_fields_keep_exact_nested_sources_alternatives_and_groups() {
         let source = "struct Data{value:i64;}struct Pair{left:Data;right:Data;}fn pick(flag:bool,a:Pair,b:Pair)i64 #(return:a.left.value|b.right.value){if flag{return a.left.value;}return b.right.value;}";
         checked(source).unwrap();

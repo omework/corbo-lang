@@ -60,25 +60,6 @@ impl TypeAnalyzer {
             "declarations",
             crate::type_resolver::TypeResolver::new().resolve(&mut draft)
         );
-        // Only parameter passing is suspended. Layout queries also register
-        // partial types, and return-source contracts describe a different operation.
-        if draft.signatures().partial_types().len() != 0 {
-            let mut errors: Vec<_> = draft
-                .signatures()
-                .parameters()
-                .filter(|p| matches!(p.ty, types::SignatureType::Partial(_)))
-                .map(|p| issue(
-                    &draft,
-                    p.declaration,
-                    "declarations",
-                    "explicit partial parameters are temporarily disabled",
-                ))
-                .collect();
-            if !errors.is_empty() {
-                errors.sort_by_key(|e| e.node_id);
-                return Err(errors);
-            }
-        }
         stage!(
             "generics",
             crate::generic_resolver::GenericResolver::new().resolve(&mut draft)
