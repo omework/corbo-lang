@@ -311,7 +311,9 @@ The constant ownership/materialization policy remains **provisional, to be chall
 ## Package commands
 
 From inside the [demo package](#how-to-install), use `check --watch` to
-check each save until you press Ctrl+C. Build separately when ready.
+check each save until you press Ctrl+C. Each check clears the visible terminal
+before printing the latest diagnostics. Scrollback and redirected logs are
+preserved. Build separately when ready.
 
 ```sh
 corboc check --watch

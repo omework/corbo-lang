@@ -128,13 +128,8 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
     Ok(result)
 }
 
-fn clear_terminal() {
-    if std::io::stderr().is_terminal()
-        && std::env::var("TERM").is_ok_and(|s| !s.is_empty() && s != "dumb")
-    {
-        eprint!("\x1b[2J\x1b[H");
-        let _ = std::io::stderr().flush();
-    }
+fn clear_watch_screen(watch: bool, json: bool, terminal: bool, term: Option<&str>) -> bool {
+    watch && !json && terminal && term != Some("dumb")
 }
 
 fn diagnostics(errors: Vec<Diagnostic>, json: bool) {
@@ -155,6 +150,17 @@ fn diagnostics(errors: Vec<Diagnostic>, json: bool) {
 
 // Run one compilation attempt. Watch mode calls this again after a stable change.
 fn once(options: &Options) -> (bool, watch::Tracker) {
+    // Start each batch before even the earliest setup diagnostic. Leave
+    // terminal scrollback intact and keep machine-readable streams clean.
+    if clear_watch_screen(
+        options.watch,
+        options.json,
+        std::io::stderr().is_terminal(),
+        std::env::var("TERM").ok().as_deref(),
+    ) {
+        eprint!("\x1b[H\x1b[2J");
+        let _ = std::io::stderr().flush();
+    }
     let _timing = crate::timing::Span::new("compilation");
     let mut tracker = watch::Tracker::default();
     let dumps = match options
@@ -397,9 +403,6 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     if !options.watch {
         return if once(&options).0 { 0 } else { 1 };
     }
-    if !options.json {
-        clear_terminal();
-    }
     let (_, mut tracker) = once(&options);
     // A target resolution failure still watches its original identity.
     if tracker.inputs.roots.is_empty() && tracker.inputs.files.is_empty() {
@@ -421,9 +424,6 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         if debounce.update(tracker.inputs.snapshot()) {
             if options.target.is_none() {
                 options.target = package::Target::resolve(&options.input).ok();
-            }
-            if !options.json {
-                clear_terminal();
             }
             let (_, mut next) = once(&options);
             if next.inputs.roots.is_empty() && next.inputs.files.is_empty() {
@@ -448,6 +448,18 @@ mod tests {
     fn options(args: &[&str]) -> Result<Options, String> {
         parse(args.iter().map(OsString::from))
     }
+
+    #[test]
+    fn watch_clears_only_interactive_human_output() {
+        for term in [Some("xterm-256color"), Some(""), None] {
+            assert!(clear_watch_screen(true, false, true, term));
+            assert!(!clear_watch_screen(false, false, true, term));
+            assert!(!clear_watch_screen(true, true, true, term));
+            assert!(!clear_watch_screen(true, false, false, term));
+        }
+        assert!(!clear_watch_screen(true, false, true, Some("dumb")));
+    }
+
     #[test]
     fn build_profiles_and_targets_are_explicit_and_options_are_scoped() {
         let o = options(&[

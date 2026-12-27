@@ -245,8 +245,10 @@ on the following poll before another fresh check starts. Rapid saves coalesce;
 equal-size edits, atomic replacement, addition/deletion and recovery are detected.
 Failures stay in the loop. Watch keeps the original target rather than compiling
 the changed dependency as a replacement target. Ctrl-C terminates the process.
-Interactive, non-dumb stderr terminals receive visible-screen clearing before
-checks; redirected/dumb output remains append-only and scrollback is not erased.
+In human-readable watch mode each check clears the visible screen and returns
+the cursor to the top left before any setup or diagnostic output. An interactive
+stderr works even when `TERM` is missing or empty. Scrollback stays intact.
+Redirected stderr, `TERM=dumb` and JSON output remain append-only.
 
 ## Stage inspection files
 

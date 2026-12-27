@@ -588,6 +588,7 @@ impl Watch {
             output.push_str(&line);
             output.push('\n');
             if line.starts_with("Watching ") {
+                assert!(!output.contains('\x1b'), "piped watch output: {output:?}");
                 return output;
             }
         }
