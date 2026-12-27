@@ -50,6 +50,13 @@ impl Lowerer<'_> {
                 cleanup: outputs,
             },
         );
+        if future
+            .return_contract
+            .as_ref()
+            .is_some_and(|c| c.caller_scoped)
+        {
+            self.emit(node, FlowInstruction::Limit(Place::whole(output)));
+        }
         Ok(Value {
             place: Place::whole(output),
             ty: self.substitute(info.result)?,

@@ -28,7 +28,7 @@ describe the changed contracts and platform limits.
 | `std::net` | `SocketError`, `Datagram`, `datagram` | OS error codes, receive byte counts and decoded sender metadata |
 | `std::sys::unix::native` | `stats`, `seek`, `close`, `sync_all`, `unsupported_permissions` | POSIX descriptor metadata, checked offsets/handles, close and sync contracts |
 | `std::iter` | iter, Iter, Filter, Map, Into, Reduce | Scoped input, type-changing maps, scoped captures, empty reduction and collection |
-| `std::Vector<T>` | new, len, capacity, is_empty, push, index, pop, pop_clone, clear | In-place loop construction, independent scalar buffers and explicit object cloning |
+| `std::Vector<T>` | new, len, capacity, is_empty, push, index, drop_last, clear | In-place construction, independent nested buffers and explicit destruction |
 | `std::collections` | HashMap, Pool, PoolError, A | Scalar values and collision chains, stable typed slots, Full before insertion and scoped reacquisition |
 | `std` | String, BoundedString, BoundedStringError | Region-backed UTF-8 bytes, checked slicing, bounded replacement and split |
 | `std::text` | split, Split, byte_len, byte_at | Owned input snapshot, empty and trailing pieces, byte access |
@@ -98,12 +98,51 @@ region. For example, `points.push(x, y)` invokes the constructor of Point.
 For a scalar, `v.push(n)` copies the value and keeps n available.
 Raw sequence push and items with independent attachments still require
 finite insertion evidence.
-Use `v.pop()` for scalars and `v.pop_clone()` for values with an explicit
-clone method. [Nested buffers](tests/vector_string.crb) keep their own regions.
-[Pool access](tests/pool.crb) uses a scoped A. Call `pool.next_slot()` before
-construction to handle a full pool without a fatal capacity failure.
+[Nested buffers](tests/vector_string.crb) keep their own regions.
+[Pool access](tests/pool.crb) uses `pool.get(i)` on initialized indices.
+The pool constructs the exclusive `A<T>` for you. It stays in the calling
+scope. Ending it makes that same item available again, including its changes.
+
+```corbo
+let pool = Pool<Counter>::new();
+pool.insert(40);
+{
+    let a = pool.get(0);
+    a.bump();
+}
+let b = pool.get(0);
+// b.value() is 41
+```
+
+Check `pool.next_slot()` before inserting to handle a full pool. Ending
+an acquisition leaves length and capacity unchanged. `clear()` destroys
+the stored items and resets length. Pool destruction cleans all remaining
+items. Applications can implement different reuse policies with the same
+[scope and storage contracts](../docs/stages/116-caller-scope.md).
 [String slices](tests/text_owned.crb) temporarily acquire byte ranges.
 Splitting copies the input to an owned iterator snapshot.
+
+## Removing the last Vector item
+
+Check for an empty vector before computing the last index. Compute the index
+first so the read of `v.len()` ends before `v.index(...)` acquires the vector.
+
+```corbo
+if !v.is_empty() {
+    let pos = v.len() - 1;
+    {
+        let last := v.index(pos);
+        // Use the item here. The acquisition ends at the closing brace.
+    }
+    v.drop_last();
+}
+```
+
+`drop_last()` destroys the item in place and returns the new length. It
+requires a nonempty vector with no active item acquisitions. Call it
+directly if you only need to remove the item. To keep an independent value,
+use [scalar assignment](tests/vector_drop_last.crb) or explicitly call
+[`clone()`](tests/vector_cleanup.crb) on an object that implements it.
 
 ## Buffered streams
 

@@ -51,6 +51,10 @@ pub(super) struct Lowerer<'a> {
     depth: usize,
     next_slot: usize,
     construction: Option<Value>,
+    caller_scoped: bool,
+    /// Only the root expression of a fresh result uses caller storage.
+    /// A named local and nested operands retain their original scope limits.
+    direct_result: Option<NodeId>,
     loops: Vec<LoopTarget>,
     rhs_mutations: BodyRhsMutations,
     places: effects::BodyPlaces,
@@ -101,6 +105,10 @@ impl<'a> Lowerer<'a> {
             depth: 1,
             next_slot: 0,
             construction: None,
+            caller_scoped: program
+                .signature_of(key.declaration)
+                .is_some_and(|s| s.return_contract.caller_scoped),
+            direct_result: None,
             loops: vec![],
             rhs_mutations: BodyRhsMutations::new(),
             places: HashMap::new(),
@@ -607,7 +615,11 @@ impl<'a> Lowerer<'a> {
         }
         if self.current.is_some() {
             if let Some(e) = &b.tail {
-                let v = self.expr(e)?;
+                let v = if return_tail {
+                    self.result_expr(e)?
+                } else {
+                    self.expr(e)?
+                };
                 if return_tail {
                     self.return_value(id(b), Some(v))?;
                 } else if v.owned {
@@ -621,6 +633,14 @@ impl<'a> Lowerer<'a> {
         self.depth -= 1;
         Ok(())
     }
+    fn result_expr(&mut self, expr: &ast::Expression) -> Result<Value, ValidationError> {
+        let saved = self.direct_result;
+        self.direct_result = self.caller_scoped.then(|| id(expr));
+        let result = self.expr(expr);
+        self.direct_result = saved;
+        result
+    }
+
     fn return_value(&mut self, n: NodeId, v: Option<Value>) -> Result<(), ValidationError> {
         let v = if let Some(construction) = self.construction.clone() {
             if v.is_some() {
@@ -829,7 +849,7 @@ impl<'a> Lowerer<'a> {
                     .is_some_and(|s| s.kind == crate::symbol::SymbolKind::Variant)
                 {
                     let value = self.fresh(n, ty)?;
-                    if self.types.is_scoped(ty) {
+                    if self.types.is_scoped(ty) && self.direct_result != Some(n) {
                         self.emit(n, FlowInstruction::Limit(value.place.clone()));
                     }
                     self.emit(
@@ -1126,7 +1146,9 @@ impl<'a> Lowerer<'a> {
         let fields =
             self.lower_call_arguments(c, &saved, &contracts, ty, &mut arguments, &mut cleanup)?;
         let result = self.invoke_typed(n, &saved, arguments, cleanup, descriptor, ty)?;
-        self.limit_result_fields(n, &result, fields);
+        if self.direct_result != Some(n) {
+            self.limit_result_fields(n, &result, fields);
+        }
         Ok(result)
     }
 
@@ -1287,11 +1309,18 @@ impl<'a> Lowerer<'a> {
                 },
             );
         }
-        if self.types.is_scoped(ty)
-            && self.program.node(saved.declaration).is_some_and(|node| {
-                node.as_any().is::<ast::ConstructorDefinition>()
-                    || node.as_any().is::<ast::EnumVariant>()
-            })
+        let scoped_call = !sig.is_some_and(|s| s.is_async)
+            && saved
+                .return_contract
+                .as_ref()
+                .is_some_and(|c| c.caller_scoped);
+        if scoped_call
+            || (self.direct_result != Some(n)
+                && self.types.is_scoped(ty)
+                && self.program.node(saved.declaration).is_some_and(|node| {
+                    node.as_any().is::<ast::ConstructorDefinition>()
+                        || node.as_any().is::<ast::EnumVariant>()
+                }))
         {
             self.emit(n, FlowInstruction::Limit(Place::whole(output)));
         }
@@ -1425,7 +1454,7 @@ impl<'a> Lowerer<'a> {
             }
             ast::Statement::Block(b) => self.body(b, false)?,
             ast::Statement::Return(r) => {
-                let value = r.value.as_ref().map(|e| self.expr(e)).transpose()?;
+                let value = r.value.as_ref().map(|e| self.result_expr(e)).transpose()?;
                 self.return_value(n, value)?;
             }
             ast::Statement::If(i) => self.if_instruction(i)?,

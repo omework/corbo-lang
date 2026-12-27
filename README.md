@@ -212,8 +212,8 @@ scope and [decisions for review](docs/stages/115-stdlib-completion.md).
 - [x] Check P-256 SPKI and DER integer framing and unkeyed BLAKE2b against known bytes.
 - [x] Check DNS labels, single-label wildcards, DER time intervals and certificate extensions.
 - [x] Test UTF-8 split boundaries and empty pieces with the private byte cursor.
-- [x] Complete the remaining collection and String APIs, including pop and repeated insertion with separate nested reservations.
-- [x] Implement std Pool/A facilities and their resource contracts.
+- [x] Support explicit last-item access and `drop_last()` on Vector, String operations and repeated insertion with separate nested reservations.
+- [x] Compile `scope` on types and results through native execution. [Pool.get(i)](docs/stages/116-caller-scope.md) returns an exclusive `A<T>`. Ending it restores the same initialized item.
 - [x] Expose the std executor/thread APIs over the native runtime.
 - [x] Port encoding, compression, crypto, I/O, networking and platform modules.
 - [x] Exercise process arguments, initialized payload counters, bounded channels, mutex guards, async I/O and worker cancellation.

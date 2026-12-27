@@ -161,7 +161,8 @@ impl Builder {
         cursor.expect("LEFT_PARENT")?;
         let parameters = self.parameters(cursor.expect("FUNCTION_PARAMS")?)?;
         cursor.expect("RIGHT_PARENT")?;
-        let return_type = self.return_type(cursor.expect("FUNCTION_RETURN_TYPE")?)?;
+        let (return_scope, return_type) =
+            self.return_type(cursor.expect("FUNCTION_RETURN_TYPE")?)?;
         let return_annotation = cursor
             .take("return_annotation")
             .map(|node| self.return_annotation(node))
@@ -173,6 +174,7 @@ impl Builder {
             is_async,
             annotations,
             parameters,
+            return_scope,
             return_type,
             return_annotation,
             syntax: node.clone(),
@@ -210,7 +212,8 @@ impl Builder {
         };
         list.finish()?;
         cursor.expect("RIGHT_PARENT")?;
-        let return_type = self.return_type(cursor.expect("FUNCTION_RETURN_TYPE")?)?;
+        let (return_scope, return_type) =
+            self.return_type(cursor.expect("FUNCTION_RETURN_TYPE")?)?;
         let return_annotation = cursor
             .take("return_annotation")
             .map(|node| self.return_annotation(node))
@@ -223,6 +226,7 @@ impl Builder {
             annotations,
             receiver,
             parameters,
+            return_scope,
             return_type,
             return_annotation,
             syntax: node.clone(),
@@ -235,11 +239,17 @@ impl Builder {
     /// Handle an optional recognized return-type wrapper without inferring from body
     /// syntax. None preserves source omission; the semantic Unit convention is applied
     /// by the later signature/type machinery.
-    fn return_type(&self, node: &cst::Node) -> Result<Option<Type>> {
+    fn return_type(&self, node: &cst::Node) -> Result<(Option<ScopedQualifier>, Option<Type>)> {
         let mut cursor = Cursor::new(node);
+        let scope = cursor.take("SCOPE").map(|node| ScopedQualifier {
+            syntax: node.clone(),
+            node_id: None,
+            scope_id: None,
+            span: node.span(),
+        });
         let ty = cursor.peek().map(|_| self.ty(cursor.next()?)).transpose()?;
         cursor.finish()?;
-        Ok(ty)
+        Ok((scope, ty))
     }
 
     /// Keep the declared outer generic name and its written argument identifiers.
@@ -365,9 +375,9 @@ impl Builder {
         };
         let scoped = parts
             .take(if read.is_some() {
-                "SCOPED"
+                "SCOPE"
             } else {
-                "SCOPED_QUALIFIER"
+                "SCOPE_QUALIFIER"
             })
             .map(|node| ScopedQualifier {
                 syntax: node.clone(),

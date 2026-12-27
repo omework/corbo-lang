@@ -105,13 +105,13 @@ EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust", "tls_trust"}
 
 NEGATIVE = {
     "string": [("string_write", "ReadOnly(")],
-    "vector_pop": [
-        ("discard_read", "ReadOnly("),
-        ("discard_view", "Bounds(OutOfBounds)"),
-        ("pop_alias", "Unavailable("),
-        ("pop_move", "PartialRetain("),
+    "vector_drop_last": [
+        ("drop_last_read", "ReadOnly("),
+        ("drop_last_view", "Bounds(OutOfBounds)"),
+        ("drop_last_alias", "Unavailable("),
+        ("vector_item_move", "ExistingObligation("),
     ],
-    "pool": [("pool_conflict", "DanglingTarget(")],
+    "pool": [("pool_conflict", "OverlappingRegions")],
     "session_tcp": [("session_private", '"new" is private to its defining module')],
     "buffered_reader": [
         ("buffered_masked", "Inactive("),
@@ -171,7 +171,9 @@ def run(compiler, key, run_timeout=None, cpu=None):
             timeout = 14400
         arguments = [binary, "A"] if key == "process" else [binary]
         result = subprocess.run(arguments, cwd=work, timeout=run_timeout or timeout,
-                                stdout=subprocess.PIPE if key == "vector_cleanup" else None)
+                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool"} else None)
+        if key == "pool" and result.stdout != b"31 10 42 77 ":
+            raise RuntimeError(f"wrong pool cleanup order {result.stdout!r}")
         if key == "vector_cleanup" and result.stdout != b"3 3 2 1 4 ":
             raise RuntimeError(f"wrong item cleanup order {result.stdout!r}")
         if result.returncode != 42:

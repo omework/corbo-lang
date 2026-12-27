@@ -817,12 +817,12 @@ fn emit_instruction(
             alignment,
             region_capacity,
         } => {
-            if let crate::types::SequenceQueryKind::DiscardLast(element) = query {
+            if let crate::types::SequenceQueryKind::DropLast(element) = query {
                 writeln!(out,r#"  {{Ref descriptor={};auto count=sequence_query(stack,descriptor,{stride}ULL,false);
-    if(!count || count>UINT64_MAX/{stride}ULL)fail("empty or invalid sequence discard");
+    if(!count || count>UINT64_MAX/{stride}ULL)fail("drop_last on empty or invalid sequence");
     auto* home=descriptor.home?descriptor.home:stack;
     auto bounds=corbo_position_binding(home,descriptor.address,0);
-    if(!bounds.growth_limit.stack || corbo_address_info(bounds.current.stack,bounds.current.address).size!=count*{stride}ULL)fail("invalid discard authority");
+    if(!bounds.growth_limit.stack || corbo_address_info(bounds.current.stack,bounds.current.address).size!=count*{stride}ULL)fail("drop_last requires an original initialized sequence");
     Ref last=sequence_cell(stack,descriptor,count-1,{stride}ULL,{alignment}ULL);
     last.definitive=true;
     finalize_{}(stack,last,{});

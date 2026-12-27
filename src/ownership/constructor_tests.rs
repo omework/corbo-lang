@@ -314,11 +314,7 @@ fn provider_program(source: &str) -> Program {
 
 #[test]
 fn storage_provider_rejects_malformed_declarations_and_non_protocol_calls() {
-    const VECTOR: &str = concat!(
-        include_str!("../../stdlib/src/option.crb"),
-        "\n",
-        include_str!("../../stdlib/src/collections.crb")
-    );
+    const VECTOR: &str = include_str!("../../stdlib/src/collections.crb");
     for invalid in [
         "struct Bad {alias push=new;}",
         "struct Bad {system fn offset(self)usize{return 0;}}",
@@ -351,11 +347,7 @@ fn storage_provider_rejects_malformed_declarations_and_non_protocol_calls() {
 
 #[test]
 fn storage_provider_requires_exclusive_receiver_and_readable_scalar() {
-    let vector = concat!(
-        include_str!("../../stdlib/src/option.crb"),
-        "\n",
-        include_str!("../../stdlib/src/collections.crb")
-    );
+    let vector = include_str!("../../stdlib/src/collections.crb");
     for invalid in [
         "fn bad(v:read Vector<i64>){v.push(1);}",
         "fn main(){let v=Vector<i64>::new();let n=1;let temp:=n;v.new(n);}",
@@ -376,11 +368,7 @@ fn storage_provider_requires_exclusive_receiver_and_readable_scalar() {
 
 #[test]
 fn storage_provider_preserves_constructor_contracts_and_separate_item_resources() {
-    let vector = concat!(
-        include_str!("../../stdlib/src/option.crb"),
-        "\n",
-        include_str!("../../stdlib/src/collections.crb")
-    );
+    let vector = include_str!("../../stdlib/src/collections.crb");
     for (definition, body, diagnostic) in [
         (
             "struct Item{new(x:retain i64){}}",

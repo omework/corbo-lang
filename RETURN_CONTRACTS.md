@@ -112,6 +112,15 @@ The callee must establish the actual bound target for every successful
 dereference. A fresh value of the same type cannot satisfy that operation.
 The physical projection through the address field stays internal.
 
+A return type may start with `scope`. In `fn get(self, i: read usize) scope A<T>`
+a fresh result is limited to the caller's current scope. Its source contract
+`#(return: partial self.slots in scope(i: unique))` independently identifies
+the acquisition and imposes disjointness. The former limits escape, the latter
+protects the selected slot. No receiver argument belongs on the result marker.
+A marker never widens the limit of an existing value. Callable signatures
+and feature requirements compare this property along with the source contract.
+See [Stage 116](docs/stages/116-caller-scope.md).
+
 A constructor such as `Handle::new(value)` uses `#(return: value)`.
 The result owns its address binding and continues the target acquisition
 until the holder ends. Returning the holder never lifts its scope limit.

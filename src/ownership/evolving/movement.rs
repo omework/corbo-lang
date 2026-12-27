@@ -5,6 +5,15 @@ use super::access::{guard_error, invalid};
 use super::*;
 use crate::types::{ParameterContract, Type};
 
+/// A selection parent may already contain masked subtrees. Their current
+/// descendants travel with the active owner, never with the shadow position.
+#[derive(Clone, Copy)]
+enum Descendants {
+    All,
+    Active,
+    SelectedParent,
+}
+
 #[derive(Clone, Copy)]
 enum Movement {
     Acquire(ParameterContract),
@@ -157,6 +166,7 @@ impl Engine<'_> {
                     self.evolving_destination(state, destination)?;
                     (state.scope(), state.activation())
                 };
+            let selected_parent = positions.is_some();
             let sources = match positions {
                 Some(positions) => positions,
                 None => self.resolve_evolving(state, source, false)?,
@@ -316,7 +326,19 @@ impl Engine<'_> {
                         .map_err(guard_error)?;
                     }
                     state.set_reachable(storage_when).map_err(invalid)?;
-                    self.copy_evolving_structure(state, old, &new, false)?;
+                    if selected_parent {
+                        // The root has already changed owners. Descend through
+                        // active children only, as on return across the boundary.
+                        self.copy_evolving_structure_inner(
+                            state,
+                            old,
+                            &new,
+                            false,
+                            Descendants::SelectedParent,
+                        )?;
+                    } else {
+                        self.copy_evolving_structure(state, old, &new, false)?;
+                    }
                     if let Movement::Acquire(contract) = movement {
                         let read = self.evolving_inherited_read(state, old, contract.read)?;
                         let mut facts = state.position(&new).unwrap().clone();
@@ -420,7 +442,7 @@ impl Engine<'_> {
         to: &OwnershipPosition,
         rename_root: bool,
     ) -> Result<(), ValidationError> {
-        self.copy_evolving_structure_inner(state, from, to, rename_root, true)
+        self.copy_evolving_structure_inner(state, from, to, rename_root, Descendants::All)
     }
 
     /// Boundary rebasing may visit a partial owner. Below a wholly borrowed
@@ -432,7 +454,7 @@ impl Engine<'_> {
         from: &OwnershipPosition,
         to: &OwnershipPosition,
     ) -> Result<(), ValidationError> {
-        self.copy_evolving_structure_inner(state, from, to, false, false)
+        self.copy_evolving_structure_inner(state, from, to, false, Descendants::Active)
     }
 
     fn copy_evolving_structure_inner(
@@ -441,13 +463,17 @@ impl Engine<'_> {
         from: &OwnershipPosition,
         to: &OwnershipPosition,
         rename_root: bool,
-        follow_suspended: bool,
+        traversal: Descendants,
     ) -> Result<(), ValidationError> {
         if from == to {
             return Ok(());
         }
         let when = state.reachable();
-        let descendants = if follow_suspended {
+        let nested = match traversal {
+            Descendants::All => Descendants::All,
+            Descendants::Active | Descendants::SelectedParent => Descendants::Active,
+        };
+        let descendants = if !matches!(traversal, Descendants::Active) {
             when
         } else {
             let active = state.position_active_when(from).map_err(invalid)?;
@@ -530,7 +556,7 @@ impl Engine<'_> {
             let mut new = to.clone();
             new.path.push(component);
             state.set_reachable(child_when).map_err(invalid)?;
-            self.copy_evolving_structure_inner(state, &old, &new, true, follow_suspended)?;
+            self.copy_evolving_structure_inner(state, &old, &new, true, nested)?;
         }
         for field in state.structural_fields(from) {
             let StructuralField::Resource(region) = &field else { continue; };
@@ -539,7 +565,7 @@ impl Engine<'_> {
                 let StructuralValue::Resource(Some(old)) = value else { continue; };
                 let new = OwnershipPosition { scope: to.scope, owner: to.owner, address: old.address, path: old.path.clone() };
                 state.set_reachable(under).map_err(invalid)?;
-                self.copy_evolving_structure_inner(state, old, &new, true, follow_suspended)?;
+                self.copy_evolving_structure_inner(state, old, &new, true, nested)?;
                 state.update_structural(to.clone(), StructuralField::Resource(region.clone()),
                     ConditionalFact::known(StructuralValue::Resource(Some(new)))).map_err(invalid)?;
             }

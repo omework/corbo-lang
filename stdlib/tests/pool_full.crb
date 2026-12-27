@@ -8,11 +8,16 @@ fn main() i64 {
     match pool.next_slot() {
         Result::Err(PoolError::Full)=>{}, _=>{return 2;}
     }
+    {let a=pool.get(0);}
+    match pool.next_slot() {
+        Result::Err(PoolError::Full)=>{}, _=>{return 4;}
+    }
     pool.clear();
     match pool.next_slot() {
         Result::Ok(0)=>{}, _=>{return 3;}
     }
     pool.insert(42);
-    let n=pool.index(0);
+    let a=pool.get(0);
+    let n=*a;
     return n;
 }

@@ -798,3 +798,53 @@ fn partial_unique_signatures_keep_fields_positions_and_arithmetic() {
         assert!(!program.has_declaration_types());
     }
 }
+
+#[test]
+fn caller_scope_survives_resolution_and_specialization_and_is_checked_in_features() {
+    let source = r#"
+        struct Token: scope { new(){} }
+        #(type:T with {fn issue(self) scope Token;})
+        fn obtain(provider:T) scope Token {let t=provider.issue();return Token::new();}
+        struct Factory {new(){} fn issue(self) scope Token {return Token::new();}}
+        fn main(){let f=Factory::new();let t=obtain<Factory>(f);}
+    "#;
+    let mut program = named(Program::new(file(source)));
+    let qualifiers: Vec<_> = program
+        .node_ids()
+        .filter(|&node| {
+            program
+                .node(node)
+                .unwrap()
+                .as_any()
+                .is::<ast::ScopedQualifier>()
+        })
+        .collect();
+    assert_eq!(qualifiers.len(), 4);
+    for marker in qualifiers {
+        assert!(program.scope_of(marker).is_some());
+    }
+    crate::type_analysis::TypeAnalyzer::new()
+        .resolve(&mut program)
+        .unwrap();
+    let sig = program.signature(root(&program, "obtain")).unwrap();
+    assert!(sig.return_contract.caller_scoped);
+    assert!(program.call_types().resolved().any(|call| {
+        call.declaration == sig.declaration
+            && call
+                .return_contract
+                .as_ref()
+                .is_some_and(|c| c.caller_scoped)
+    }));
+
+    let mismatch = source.replace(
+        "scope Token {return Token::new();}",
+        "Token {return Token::new();}",
+    );
+    let mut program = named(Program::new(file(&mismatch)));
+    assert!(
+        crate::type_analysis::TypeAnalyzer::new()
+            .resolve(&mut program)
+            .is_err()
+    );
+    assert!(!program.has_type_resolution());
+}

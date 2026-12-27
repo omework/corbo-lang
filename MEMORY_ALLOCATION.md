@@ -562,6 +562,11 @@ allocation semantics from any nominal type name. See
 
 ### 4.5 Sized pools
 
+The allocator design below concerns explicitly released storage. The
+[standard object pool](docs/stages/116-caller-scope.md) keeps items initialized
+when access ends. Dropping its `A<T>` causes restitution and creates no
+allocation hole. It uses ordinary sequence storage and cleanup.
+
 A pool is a sized reservation on the main datastack. Its backing
 reservation follows ordinary datastack placement and reclamation.
 Internally it operates like a datastack with its own cursor, plus an

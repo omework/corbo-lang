@@ -21,21 +21,25 @@ types or relocation. The following decisions are recorded for review.
    The outer growth record pairs that child with its parent byte offset.
    Several live items can never share the same child reservation. No word is
    added to each element. Ordinary elements need no entry in this list.
-3. The shared sequence mutation `discard_last()` requires a writable,
+3. The shared sequence mutation `drop_last()` requires a writable,
    unrestricted original prefix. Reject outstanding item acquisitions,
    narrowed ranges and contents requiring individual lifetime evidence.
    The generated operation finalizes the last initialized item in place
-   before shrinking the prefix. Shrink releases the slot's attached regions
+   before shrinking the prefix. It returns the new length as `usize`.
+   Calling `drop_last()` on an empty sequence is a fatal bounds error.
+   Shrink releases the slot's attached regions
    in reverse order, clears retired binding, growth and exported-address
    metadata and decreases occupied bytes. Other slots keep their identities.
    Clearing and destruction apply the same ordering. A whole release also
    removes empty views at the reservation's end.
-4. `Vector.pop()` takes an independent scalar copy before removal. An object
-   requires `pop_clone()` and its own explicit `clone(self: read) T`. The
-   original gets its cleanup and the caller owns the duplicate. Empty pop
-   returns None. No permanent move out of an array or implicit object copy
-   occurs. The cleanup regression expects the two distinct 3s followed by
-   2, 1 and the newly inserted 4.
+4. Vector exposes `index(i)` and `drop_last()` as separate operations. The
+   caller checks for emptiness and computes the last index before acquiring
+   the item. Any temporary acquisition must end before removal. To keep a
+   value, the caller can copy a scalar by assignment or explicitly clone an
+   object. Removal itself requires neither duplication nor permanent transfer.
+   The [cleanup regression](../../stdlib/tests/vector_cleanup.crb) checks
+   that a clone remains usable after the original is destroyed. Both are
+   cleaned once, followed by items 2, 1 and the newly inserted 4.
 5. The general raw `[T].push(value)` still tracks transfers that carry debts.
    It is a different contract from constructing a fresh item directly at a
    provider offset. Unbounded repetition of individually tracked items,
@@ -46,9 +50,9 @@ types or relocation. The following decisions are recorded for review.
 - `std::collections::Pool<T>` owns a region. `next_slot()` returns a checked
   index or `PoolError::Full` before construction. `insert(args)` delegates to
   the element constructor. Scope and a live acquisition protect the slot.
-  `A<T>::new(pool.index(i))` acquires an existing slot through a scoped
-  non-send address. Dropping A restores access. Only the pool destroys its
-  items. `clear()` allows reuse of the empty prefix. There is no implicit
+  [`pool.get(i)`](116-caller-scope.md) returns an exclusive caller-scoped
+  `A<T>` through a private constructor. Dropping A restores access. Only
+  the pool destroys its items. `clear()` allows reuse of the empty prefix. There is no implicit
   recycling of arbitrary holes or relocation of existing values.
 - `std::collections::HashMap<K,V>` uses up to 64 heads and one-based chain
   indices. Integer and Boolean keys select a bucket. Compare the actual key

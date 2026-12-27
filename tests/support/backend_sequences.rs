@@ -532,11 +532,7 @@ fn unique_method_keys_reuse_the_frozen_receiver_and_nested_sequence() {
     );
 }
 
-const VECTOR: &str = concat!(
-    include_str!("../../stdlib/src/option.crb"),
-    "\n",
-    include_str!("../../stdlib/src/collections.crb")
-);
+const VECTOR: &str = include_str!("../../stdlib/src/collections.crb");
 
 #[test]
 fn storage_provider_scalar_loop_preserves_sources_and_restitution() {
@@ -708,6 +704,32 @@ fn storage_provider_preserves_an_individually_scoped_item_receipt() {
             return n;
         }"#
         ),
+        42,
+    );
+}
+
+#[test]
+fn drop_last_returns_the_new_length_and_preserves_the_prefix() {
+    returns(
+        r#"
+        #(datastack:region_size=1K)
+        struct Bytes {
+            data: [u8];
+            new() {
+                self.data.push(7);
+                self.data.push(8);
+            }
+        }
+
+        fn main() i64 {
+            let bytes = Bytes::new();
+            let remaining = bytes.data.drop_last();
+            if remaining != 1 { return 1; }
+            if bytes.data.len() != remaining { return 2; }
+            if bytes.data[0] != 7 { return 3; }
+            if bytes.data.drop_last() != 0 { return 4; }
+            return 42;
+        }"#,
         42,
     );
 }

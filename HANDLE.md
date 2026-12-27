@@ -23,10 +23,10 @@ supplies an address or a lifetime parameter.
 | --- | --- |
 | `:=` | Temporarily acquire an existing value and record where to restore it. |
 | `retain` | Acquire the argument definitively. Its previous owner gets no restitution of that argument. |
-| `scoped` | Limit how far a value and its holders may travel. |
+| `scope` | Limit how far a value and its holders may travel. |
 | `Handle<T>` | Own a handle definitively while its target remains temporarily acquired. |
 
-`scoped` is a general type qualifier, independent of `retain`. It grants
+`scope` is a general type qualifier, independent of `retain`. It grants
 neither indirection nor permission to acquire another value. A handle adds
 those specific operations. [Mow](MOW.md) permits several handles to a shared
 descriptor. A Handle cannot be shared or cloned.
@@ -36,7 +36,7 @@ descriptor. A Handle cannot be shared or cloned.
 `Handle<T>` is always `!send`, even when `T` is send. The handle keeps a
 temporary acquisition on the originating thread. Its scope limit controls
 how long it may live. The independent `!send` qualifier prevents transferring
-that acquisition to another thread. Declaring a type `scoped` alone does
+that acquisition to another thread. Declaring a type `scope` alone does
 not make it `!send`.
 
 The ordinary send rules propagate this restriction through stored fields,
@@ -174,7 +174,7 @@ The body must still establish the actual target and its restitution chain.
 ## Creation scope and scope limit
 
 The creation scope determines normal local destruction. The scope limit is
-the outermost active scope a value may reach. A directly `scoped` instance
+the outermost active scope a value may reach. A directly `scope` instance
 gets its limit at its creation site. A move preserves that limit. A holder
 inherits the limits of the values it contains, transitively.
 
@@ -197,6 +197,27 @@ nested scopes this gives the innermost limit. Replacing or destroying a
 component must settle its acquisition and preserve any remaining limits.
 Choosing one branch cannot authorize an escape that fails on another
 reachable branch.
+
+### Returning a fresh holder
+
+A result marker gives a factory one explicit destination for creation.
+
+```corbo
+fn wrap(value: Data) scope Handle<Data>
+#(return: value) {
+    return Handle::new(value);
+}
+```
+
+Here the immediate caller's active scope limits the new handle. The annotation
+identifies the acquired input. Both checks apply. The factory cannot make a
+local target survive, promote a previously created holder, or pass on another
+call's limited result for an additional level. A holder stored in an outer
+object still limits that object.
+
+The standard pool follows the same contract with an indexed source. Ending
+its `A<T>` restores the selected item in place. The pool retains the initialized
+object and its state until clear or destruction. See [Stage 116](docs/stages/116-caller-scope.md).
 
 ## Why the target outlives the handle
 
@@ -266,7 +287,7 @@ consumed bytes that remain in the reader's buffer.
 Both operations are visible in [the std source](stdlib/src/handle.crb).
 ```corbo
 #(type:T)
-pub struct Handle: scoped !send {
+pub struct Handle: scope !send {
     address: Address<T>;
 
     pub new(value: T)
@@ -287,7 +308,7 @@ pub struct Handle: scoped !send {
 
 ### Compiler contract
 
-1. Extend the existing type qualifiers on structs and enums with `scoped`.
+1. Extend the existing type qualifiers on structs and enums with `scope`.
    Keep the qualifier's source location on the AST and its declared property
    on the resolved type. The active limit belongs to a concrete value.
 2. Extend the existing native address representation with a typed,

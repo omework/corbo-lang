@@ -80,6 +80,9 @@ impl ReturnSource {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ReturnContract {
+    /// A fresh result belongs to the immediate caller's current activation.
+    /// This property travels with function values and specialized signatures.
+    pub caller_scoped: bool,
     pub alternatives: Vec<Vec<ReturnSource>>,
 }
 

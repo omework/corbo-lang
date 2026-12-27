@@ -28,7 +28,7 @@ pub struct String {
     }
 
     pub fn clear(self) {
-        while self.buffer.bytes.len() > 0 { self.buffer.bytes.discard_last(); }
+        while self.buffer.bytes.len() > 0 { self.buffer.bytes.drop_last(); }
     }
 
     pub fn push_str(self, text: read str) {

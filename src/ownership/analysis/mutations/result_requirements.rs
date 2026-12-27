@@ -107,3 +107,57 @@ pub(super) fn verify_target(
     }
     Ok(())
 }
+
+/// An address in caller-created storage needs an actual surviving target.
+/// Check each selected return against its guarded membership, before publishing
+/// the caller's receipt. A local target cannot become a fresh independent result.
+pub(super) fn verify_address_source(
+    proof: &GuardedBodyProof,
+    code: &CallableEffects,
+    ids: &OwnershipIdentities,
+    field: Component,
+) -> Result<(), ValidationError> {
+    let resources = &proof.resources;
+    let guards = &resources.guards;
+    let invalid = |_| ValidationError::InvalidAddressOrigin;
+    for &event in &proof.root_returns {
+        let exit = &proof.events[event];
+        let GuardedWitness::Return {
+            when, positions, ..
+        } = &exit.witness
+        else {
+            return Err(ValidationError::InvalidAddressOrigin);
+        };
+        for (under, root) in positions {
+            let mut binding = root.clone();
+            binding.path.push(field);
+            let mut covered = vec![];
+            for key in resources.memberships.keys().filter(|(p, _)| p == &binding) {
+                for (active, member) in resources
+                    .memberships
+                    .at(guards, key, exit.point, *when)
+                    .map_err(invalid)?
+                {
+                    for (at, &address) in resources
+                        .storage
+                        .at(guards, member, exit.point, *when)
+                        .map_err(invalid)?
+                    {
+                        if let Some(input) = proof.entry.input_origin(ids, address)
+                            && !code.parameters[input.parameter].contract.retain
+                        {
+                            covered.push(vec![active, at]);
+                        }
+                    }
+                }
+            }
+            if !guards
+                .all_imply_any_terms(&[*under, *when], &covered)
+                .map_err(|_| ValidationError::InvalidAddressOrigin)?
+            {
+                return Err(ValidationError::InvalidAddressOrigin);
+            }
+        }
+    }
+    Ok(())
+}

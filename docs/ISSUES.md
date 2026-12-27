@@ -680,7 +680,7 @@ See [Stage 66](stages/66-unit-and-propagation.md) and
 
 ## STD-001 — Sequence source interface for collections
 
-**Status: push, len and capacity approved; finite execution implemented; pop pending.**
+**Status** — Finite push, len, capacity, index and drop_last are implemented.
 
 The approved queries are len(self: read) usize for initialized item count and
 capacity(self: read) usize for authorized capacity in items. Original bindings
@@ -688,7 +688,7 @@ use their growth grant; a derived range reports only its narrowed extent.
 Queries use ordinary read acquisition, so they cannot acquire a partially
 unavailable whole sequence. push(self, item: retain T) preserves contained debts.
 Finite push/index/query paths now execute through native code (Stage 75).
-General repeated contents, incoming-prefix finalization and pop remain unfinished.
+See STD-063 for removal and Stage 115 for the limits on repeated contents.
 Collection algorithms remain visible in std using shared primitives; no container
 stub or compiler type-name implementation bypasses these dependencies.
 
@@ -4081,11 +4081,12 @@ summarized. See vector_nested, vector_string and the runtime nested test.
 
 ## STD-063 — Removal could invalidate an active item
 
-The shared sequence operation discard_last checks exclusive access to an
+The shared sequence operation `drop_last()` checks exclusive access to an
 original prefix and finalizes an item before shrinking. The vector tests
-cover empty and repeated pop, reverse cleanup and reuse. Rejections cover
-a read receiver, a range, a live item and a permanent object move. A scalar
-pop copies. Object duplication explicitly invokes clone. The pool checks
+cover emptiness checks, last-item access, reverse cleanup and reuse. Rejections
+cover a read receiver, a range, a live item and a permanent object move.
+Vector exposes removal separately from access. Callers choose whether to
+copy a scalar or explicitly clone an object before removal. The pool checks
 capacity before construction and restores the slot when a scoped A ends.
 
 ## STD-064 — Old text and mapper interfaces depended on references
@@ -4152,3 +4153,26 @@ guard. Missing region configuration also prevented planning. Import in
 bounded batches with distinct names and explicit capacity. Validate each
 target through C++ emission and run concrete clients separately. Neither
 the analysis guard nor the required pipeline was relaxed.
+
+## STD-071 — Returning an exclusive acquisition from an object pool
+
+**Resolved.** Previously callers constructed A from an exposed index
+operation. A normal factory limited a new holder to the factory activation.
+A `scope` result now limits direct construction to the immediate caller.
+The return annotation independently preserves the selected input. Ending
+A restores access to the initialized object. Releasing its storage or
+running its finalizer at that point would lose state between acquisitions.
+The pool tests check the cleanup trace and full-capacity behavior.
+
+## OWN-056 — Address carriers and simultaneous indexed selections
+
+**Resolved.** Selection originally compared the element type against the
+entire result type, losing an address-backed holder's receipt. A second
+selection also tried to copy descendants of a masked item whose active
+fields belonged to the first holder. The compiler now resolves the target
+from the declared path and typed address, attaches its actual acquisition
+and traverses active children when transferring selection parents. It
+checks surviving input provenance on the saved return witnesses. Generic
+shape preparation also checks substitutions on the callable receiver,
+including methods with no explicit parameters. See
+[Stage 116](stages/116-caller-scope.md).

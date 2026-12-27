@@ -2,7 +2,7 @@
 
 [HANDLE.md](../../HANDLE.md) defines the ownership rules. The stage number
 indexes this change across the existing pipeline. There is no separate handle
-pass. The library implementation lives in [handle.crb](../../stdlib/src/handle.crb).
+pass. [Stage 116](116-caller-scope.md) adds caller-scoped results and replaces the previous qualifier spelling. The library implementation lives in [handle.crb](../../stdlib/src/handle.crb).
 
 ## Using the API
 
@@ -33,8 +33,8 @@ When that call ends, h regains access. Ending h restores c with both increments.
 
 ## Grammar and saved semantic resources
 
-- Struct and enum qualifiers use `: scoped`, `: scoped !send` or
-  `: read scoped !send` with the independent markers optional. The AST retains
+- Struct and enum qualifiers use `: scope`, `: scope !send` or
+  `: read scope !send` with the independent markers optional. The AST retains
   the qualifier, its CST and source location. The type table records the
   defining symbol and qualifier node across specializations.
 - An unqualified `Address<T>` takes one type argument. Name resolution

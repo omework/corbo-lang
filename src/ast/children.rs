@@ -371,6 +371,7 @@ component_children!(FunctionHeaderDefinition {
     name,
     annotations,
     parameters,
+    return_scope,
     return_type,
     return_annotation
 });
@@ -387,6 +388,7 @@ component_children!(MethodHeaderDefinition {
     annotations,
     receiver,
     parameters,
+    return_scope,
     return_type,
     return_annotation
 });

@@ -243,6 +243,9 @@ impl Pass {
         for parameter in &method.header.parameters {
             self.parameter(parameter, scope);
         }
+        if let Some(marker) = &method.header.return_scope {
+            self.visit(marker, scope);
+        }
         if let Some(ty) = &method.header.return_type {
             self.visit(ty.as_component(), scope);
         }

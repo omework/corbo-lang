@@ -31,7 +31,7 @@ impl Builder {
             let unique = if let Some(scope) = item.take("return_scope") {
                 let mut key = Cursor::new(scope);
                 key.expect("IN")?;
-                key.expect("RETURN_SCOPE")?;
+                key.expect("SCOPE")?;
                 key.expect("LEFT_PARENT")?;
                 let expression = self.expression(key.expect("expression")?)?;
                 key.expect("COLON")?;

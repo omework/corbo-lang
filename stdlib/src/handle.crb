@@ -2,7 +2,7 @@
 //! Exclusive access to an existing value until the last holder ends.
 //! Moving the handle preserves the original scope limit and restitution.
 #(type:T)
-pub struct Handle: scoped !send {
+pub struct Handle: scope !send {
     address: Address<T>;
 
     pub new(value: T)

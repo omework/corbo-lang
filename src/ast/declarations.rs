@@ -167,6 +167,8 @@ pub struct FunctionHeaderDefinition {
     pub parameters: Vec<Parameter>,
     /// Written result type; None preserves omission, which means Unit.
     pub return_type: Option<Type>,
+    /// A fresh result is created in the immediate caller’s scope.
+    pub return_scope: Option<ScopedQualifier>,
     /// Optional provisional suffix describing which input possessions the result may carry.
     pub return_annotation: Option<ReturnAnnotation>,
     /// Owned CST provenance for diagnostics and tools; inspecting this component never needs the
@@ -264,6 +266,8 @@ pub struct MethodHeaderDefinition {
     pub parameters: Vec<Parameter>,
     /// Written result type; source omission has Unit semantics.
     pub return_type: Option<Type>,
+    /// A fresh result is created in the immediate caller’s scope.
+    pub return_scope: Option<ScopedQualifier>,
     /// Provisional suffix linking permitted result sources to receiver/parameter paths.
     pub return_annotation: Option<ReturnAnnotation>,
     /// Owned CST provenance for diagnostics and tools; inspecting this component never needs the

@@ -41,6 +41,7 @@ fn arguments(f: &mut Fixture, flag: LabelId) -> Vec<ConditionalFact<Option<Opera
 }
 fn contract() -> ReturnContract {
     ReturnContract {
+        caller_scoped: false,
         alternatives: (1..=2)
             .map(|parameter| vec![ReturnSource::input(parameter)])
             .collect(),
@@ -111,6 +112,7 @@ fn declared_return_group_is_one_joint_choice_even_with_a_false_boolean_input() {
     let flag = boolean(&mut f, Some(false));
     let inputs = arguments(&mut f, flag);
     let grouped = ReturnContract {
+        caller_scoped: false,
         alternatives: vec![vec![ReturnSource::input(1), ReturnSource::input(2)]],
     };
     let result = choices(&mut f, &grouped, &inputs);
@@ -140,6 +142,7 @@ fn declared_return_choice_failure_preserves_state_and_predicate_evidence() {
     let before = f.state.value_predicates().to_vec();
     let incoming = f.state.reachable();
     let invalid = ReturnContract {
+        caller_scoped: false,
         alternatives: vec![vec![ReturnSource::input(inputs.len())]],
     };
     let result = Engine::new(&mut f.ids, &f.symbols, &f.types).declared_return_choices_evolving(
@@ -152,6 +155,7 @@ fn declared_return_choice_failure_preserves_state_and_predicate_evidence() {
     assert_eq!(f.state.reachable(), incoming);
     assert_eq!(f.state.value_predicates(), before);
     let empty_group = ReturnContract {
+        caller_scoped: false,
         alternatives: vec![vec![]],
     };
     assert!(

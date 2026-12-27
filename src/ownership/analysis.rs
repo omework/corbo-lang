@@ -498,6 +498,7 @@ pub(super) fn prepare(
                 && c.parameters
                     .iter()
                     .chain(std::iter::once(&c.return_type))
+                    .chain(c.arguments.iter().map(|(_, ty)| ty))
                     .all(|&t| !dependent(&types, t))
                 && program
                     .node(c.declaration)
@@ -606,6 +607,15 @@ pub(super) fn prepare(
                     if !bindings.is_empty() {
                         effects.address_inputs.insert(key.clone(), bindings);
                     }
+                }
+                if constructor.is_none()
+                    && let Some((field, input, target)) =
+                        interfaces::carried_address(&code, &types, &shapes)
+                {
+                    effects.carried_targets.insert(key.clone(), target);
+                    effects
+                        .address_inputs
+                        .insert(key.clone(), vec![(field, input)]);
                 }
                 if let Some(field) = program.signatures().dereference_field(key.declaration) {
                     effects
@@ -778,12 +788,13 @@ fn dependent(types: &TypeTable, t: crate::types::TypeId) -> bool {
             Type::Struct { arguments, .. } | Type::Enum { arguments, .. } | Type::Tuple(arguments),
         ) => arguments.iter().any(|&t| dependent(types, t)),
         Some(Type::Partial { base, .. }) => dependent(types, *base),
-        Some(Type::Sequence(element)) => dependent(types, *element),
+        Some(Type::Sequence(element) | Type::Address(element)) => dependent(types, *element),
         Some(Type::Callable(c) | Type::Future(c)) => {
             !c.generic_parameters.is_empty()
                 || c.parameters
                     .iter()
                     .chain(std::iter::once(&c.return_type))
+                    .chain(c.arguments.iter().map(|(_, ty)| ty))
                     .any(|&t| dependent(types, t))
         }
         _ => false,

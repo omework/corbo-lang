@@ -21,7 +21,7 @@ pub enum SequenceQueryKind {
     Length,
     Capacity,
     /// Finalize one self-contained element and report the resulting length.
-    DiscardLast(TypeId),
+    DropLast(TypeId),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SequenceQueryMember {
@@ -41,7 +41,7 @@ pub(crate) fn select(
     };
     if matches!(
         field.field.text.as_str(),
-        "len" | "capacity" | "discard_last"
+        "len" | "capacity" | "drop_last"
     ) {
         return select_query(s, output, field, owner);
     }
@@ -157,11 +157,11 @@ fn select_query(
     s.inputs.get_mut(&node).unwrap().kind = InputKind::Linked(vec![receiver]);
     let kind = if field.field.text == "len" {
         SequenceQueryKind::Length
-    } else if field.field.text == "discard_last" {
+    } else if field.field.text == "drop_last" {
         let Some(Type::Sequence(item)) = s.types.get(owner) else {
             unreachable!()
         };
-        SequenceQueryKind::DiscardLast(*item)
+        SequenceQueryKind::DropLast(*item)
     } else {
         SequenceQueryKind::Capacity
     };

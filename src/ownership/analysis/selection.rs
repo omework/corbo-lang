@@ -56,6 +56,7 @@ fn verify(
     types: &TypeTable,
     shapes: &ShapeTable,
     code: &CallableEffects,
+    target: TypeId,
     spec: &ReturnSource,
     key: &Key,
 ) -> Result<(), ValidationError> {
@@ -82,7 +83,7 @@ fn verify(
     let mut sequences = HashSet::new();
     let mut pending = vec![(root, path)];
     while let Some((shape, path)) = pending.pop() {
-        if matches!(types.get(shape.ty),Some(Type::Sequence(item)) if *item == code.return_type) {
+        if matches!(types.get(shape.ty),Some(Type::Sequence(item)) if *item == target) {
             sequences.insert(path);
             continue;
         }
@@ -264,8 +265,20 @@ pub(super) fn prepare(
             .flat_map(|c| c.alternatives.iter().flatten())
         {
             if let Some(key) = &source.unique {
-                verify(program, types, shapes, code, source, key)
-                    .map_err(|e| (body.declaration, e))?;
+                verify(
+                    program,
+                    types,
+                    shapes,
+                    code,
+                    effects
+                        .carried_targets
+                        .get(body)
+                        .copied()
+                        .unwrap_or(code.return_type),
+                    source,
+                    key,
+                )
+                .map_err(|e| (body.declaration, e))?;
                 keyed
                     .entry(body)
                     .or_insert_with(Vec::new)

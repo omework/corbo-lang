@@ -133,8 +133,9 @@ No special branch in the compiler recognizes the name Vector.
 - The raw sequence `push(value)` retains its existing acquisition contract.
   Mixing an individually tracked suffix with a new summarized prefix is
   rejected. The compiler does not silently forget the suffix.
-- The protocol defines append at the initialized boundary. Pool reuse,
-  fallible constructors and enum variant selection remain separate decisions.
+- The protocol defines append at the initialized boundary. [Object pool
+  reuse](116-caller-scope.md) reacquires an existing item. Fallible constructors
+  and enum variant selection remain separate decisions.
 
 ## Verification
 

@@ -3,5 +3,5 @@ struct Data {bytes:[u8];new(){self.bytes.push(42);}}
 fn main() {
     let v=Data::new();
     let slice=v.bytes[0..1];
-    slice.discard_last();
+    slice.drop_last();
 }

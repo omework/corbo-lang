@@ -26,19 +26,20 @@ pub struct Pool: storage<T>(slots) {
     }
 
     pub fn clear(self) {
-        while self.slots.len() > 0 { self.slots.discard_last(); }
+        while self.slots.len() > 0 { self.slots.drop_last(); }
     }
 
-    pub fn index(self, i: read usize) T
+    /// Exclusive access until A ends. Reacquisition preserves the item's state.
+    pub fn get(self, i: read usize) scope A<T>
     #(return: partial self.slots in scope(i: unique)) {
-        return self.slots[i];
+        return A<T>::new(self.slots[i]);
     }
 }
 
 #(type:T)
-pub struct A: scoped !send {
+pub struct A: scope !send {
     address: Address<T>;
-    pub new(value:T)
+    new(value:T)
     #(return: value) {
         unchecked { self.address = addrof(value); }
     }

@@ -281,3 +281,4 @@ defines the validation architecture; state storage alone is not a proof.
 - [113 — Blocking TCP and UDP sockets](113-blocking-sockets.md)
 - [114 — Storage providers and in-place Vector construction](114-storage-providers.md)
 - [115 — Standard library migration and review decisions](115-stdlib-completion.md)
+- [116 — Caller-scoped results and reusable pool items](116-caller-scope.md)

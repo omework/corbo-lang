@@ -46,9 +46,11 @@ Native Windows permission verification remains a platform test requirement.
 ### Decisions for review
 
 - Construct Vector and Pool items directly at a checked byte offset. Allocate
-  independent backing regions for nested scalar sequences. Pop copies
-  scalars or calls an explicit clone. Scoped A restores a pool slot. Capacity
-  is checked before insert with next_slot. Slots are reclaimed on clear.
+  independent backing regions for nested scalar sequences. Access the last
+  item separately and end its acquisition before calling `drop_last()`.
+  `pool.get(i)` returns a caller-scoped A. Ending A restores the item
+  with its contents intact. Check capacity with `next_slot()` before
+  insertion. Only clear and pool destruction finalize stored items.
 - Keep maps scalar-valued and synchronization payloads integer-valued.
   Pool, A and HashMap are ordinary types under std::collections. No hidden
   native type bindings or implicit object duplication.
@@ -107,7 +109,7 @@ The second column names the current implementation or the evidence for its repla
 | --- | --- | --- |
 | `bytes/content_eq.crb` | Complete — `src/bytes/content_eq.crb`, actual-source native regression | ordinary read contracts and checked scalar indexing |
 | `collections/string_value.crb` | Native — String, byte ranges, BoundedString and splitting in src/string.crb | native C++, refs, fixed arrays |
-| `collections/vector_value.crb` | Native — Vector storage provider, repeated construction, scalar pop, pop_clone and clear | native C++, refs |
+| `collections/vector_value.crb` | Native — Vector storage provider, repeated construction, index, drop_last and clear | native C++, refs |
 | `collections.crb` | Native — Vector and String at root, HashMap, Pool, PoolError and scoped A in std::collections | refs, fixed arrays |
 | `compression/gzip/entropy.crb` | Native — bounded Huffman lengths, canonical codes and dynamic selection | refs, fixed arrays, casts |
 | `compression/gzip/gzip.crb` | Native — stored, fixed and dynamic coding, full default workspace, STD-030 timing limit | refs, fixed arrays, casts |

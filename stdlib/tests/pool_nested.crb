@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::collections::Pool;
+use std::String;
+#(datastack:region_size=4K)
+struct Empty {new(){}}
+fn main()i64 {
+    let strings=Pool<String>::new();
+    strings.insert();
+    strings.insert();
+    {
+        let s=strings.get(0);
+        s.push_str("hi");
+        if s.len()!=2 {return 1;}
+    }
+    {
+        let t=strings.get(0);
+        if t.len()!=2 {return 2;}
+        t.push_str("ok");
+    }
+    strings.clear();
+    let empty=Pool<Empty>::new();
+    empty.insert();
+    {let a=empty.get(0);}
+    {let b=empty.get(0);}
+    if empty.len()!=1 {return 3;}
+    return 42;
+}

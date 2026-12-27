@@ -143,7 +143,7 @@ impl Backend {
                 }
                 for instruction in &block.instructions {
                     if let F::SequenceQuery {
-                        kind: crate::types::SequenceQueryKind::DiscardLast(element),
+                        kind: crate::types::SequenceQueryKind::DropLast(element),
                         ..
                     } = &instruction.instruction
                     {

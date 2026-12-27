@@ -46,6 +46,7 @@ int main() noexcept {{
 #[test]
 fn generated_await_drives_a_child_and_keeps_each_result_in_saved_storage() {
     for code in [
+        "struct Token:scope{n:i64;new(){self.n=7;}}async fn child()scope Token{yield;return Token::new();}async fn parent()i64{let t=child().await;let n=t.n;return n;}fn main(){let future=parent();}",
         "async fn child(n:i64)i64{yield;return n+1;}async fn parent()i64{let result=child(6).await;return result;}fn main(){let future=parent();}",
         "async fn child(n:i64)i64{n+=3;yield;let result=n;return result;}async fn parent()i64{let n=2;return n+child(n).await;}fn main(){let future=parent();}",
         "async fn child(flag:bool)i64{let first=3;let second=7;yield;if flag{return first;}return second;}async fn parent()i64{return child(false).await;}fn main(){let future=parent();}",

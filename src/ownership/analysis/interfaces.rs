@@ -43,6 +43,70 @@ pub(super) fn address_bindings(
     Ok(bindings)
 }
 
+/// A single address field can carry a single declared acquisition. Resolve
+/// the formal field path before comparing types. Selecting an existing holder
+/// (for example an item of [Handle<T>]) must keep the holder itself.
+pub(super) fn carried_address(
+    code: &CallableEffects,
+    types: &TypeTable,
+    shapes: &ShapeTable,
+) -> Option<(Component, usize, crate::types::TypeId)> {
+    let contract = code.return_contract.as_ref()?;
+    let [group] = contract.alternatives.as_slice() else {
+        return None;
+    };
+    let [source] = group.as_slice() else {
+        return None;
+    };
+    if !contract.caller_scoped && !source.partial {
+        return None;
+    }
+    let parameter = &code.parameters[source.parameter];
+    if parameter.contract.retain {
+        return None;
+    }
+    let output = shapes.get(code.return_type)?;
+    let mut fields =
+        output
+            .children
+            .iter()
+            .filter_map(|(&field, child)| match types.get(child.ty) {
+                Some(Type::Address(target)) => Some((field, *target)),
+                _ => None,
+            });
+    let (field, target) = fields.next()?;
+    if fields.next().is_some() {
+        return None;
+    }
+    let mut root = shapes.get(parameter.ty)?;
+    for &id in &source.fields {
+        root = root.children.get(&Component::Field(id))?;
+    }
+    if source.partial {
+        let mut pending = vec![root];
+        let mut found = false;
+        while let Some(parent) = pending.pop() {
+            for ty in shapes
+                .sequence_element(parent.ty)
+                .into_iter()
+                .chain(parent.children.values().map(|child| child.ty))
+            {
+                if ty == code.return_type {
+                    return None;
+                }
+                found |= ty == target;
+            }
+            pending.extend(parent.children.values());
+        }
+        if !found {
+            return None;
+        }
+    } else if root.ty != target {
+        return None;
+    }
+    Some((field, source.parameter, target))
+}
+
 /// Only locally produced scalar slots qualify. A descriptor, argument,
 /// captured field or opaque call output cannot establish independence.
 /// This selects a candidate before scheduling. The ordinary live-return

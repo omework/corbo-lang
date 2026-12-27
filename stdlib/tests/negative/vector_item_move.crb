@@ -1,8 +1,9 @@
 use std::Vector;
 #(datastack:region_size=1K)
 struct Item {pub new() {}}
+fn consume(item: retain Item) {}
 fn main() {
     let v=Vector<Item>::new();
     v.push();
-    v.pop();
+    consume(v.index(0));
 }

@@ -476,6 +476,9 @@ impl Pass {
         for parameter in &function.header.parameters {
             self.parameter(parameter, function_scope);
         }
+        if let Some(marker) = &function.header.return_scope {
+            self.visit(marker, function_scope);
+        }
         if let Some(ty) = &function.header.return_type {
             self.visit(ty.as_component(), function_scope);
         }

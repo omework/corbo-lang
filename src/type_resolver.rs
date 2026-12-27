@@ -943,7 +943,7 @@ impl<'a> Pass<'a> {
                     .downcast_ref::<ast::MethodHeaderDefinition>()
                     .and_then(|header| header.return_annotation.as_ref())
             });
-        let return_contract = match self.return_contract(
+        let mut return_contract = match self.return_contract(
             annotation,
             receiver.iter().chain(&parameters),
             semantic_return,
@@ -951,6 +951,14 @@ impl<'a> Pass<'a> {
             Some(contract) => contract,
             None => return,
         };
+        return_contract.caller_scoped = header
+            .as_any()
+            .downcast_ref::<ast::FunctionHeaderDefinition>()
+            .is_some_and(|h| h.return_scope.is_some())
+            || header
+                .as_any()
+                .downcast_ref::<ast::MethodHeaderDefinition>()
+                .is_some_and(|h| h.return_scope.is_some());
         self.signatures.insert_function(
             FunctionSignature {
                 declaration,
@@ -1026,7 +1034,10 @@ impl<'a> Pass<'a> {
             }
         };
         alternatives.sort();
-        Some(crate::types::ReturnContract { alternatives })
+        Some(crate::types::ReturnContract {
+            caller_scoped: false,
+            alternatives,
+        })
     }
 
     fn acquisition_key(

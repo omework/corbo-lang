@@ -313,11 +313,18 @@ where
                                 .selection_keys
                                 .get(&(point.body.clone(), point.node, spec.parameter))
                                 .copied();
+                            let selected_shape = match self.effects.carried_targets.get(key) {
+                                Some(target) => self
+                                    .state_shapes
+                                    .and_then(|table| table.get(*target))
+                                    .ok_or_else(|| gap("missing carried address target shape"))?,
+                                None => &shape,
+                            };
                             selected.extend(engine.partial_receipt(
                                 state,
                                 &code,
                                 place,
-                                &shape,
+                                selected_shape,
                                 spec.unique.is_some(),
                                 index,
                                 point.node,
@@ -350,7 +357,26 @@ where
                                 .actions;
                             for &(field, input) in bindings {
                                 let binding = Place::whole(slot).component(field);
-                                let receipt = Place::whole(code.parameters[input].slot);
+                                let index = contract.alternatives[alternative]
+                                    .iter()
+                                    .position(|spec| spec.parameter == input)
+                                    .ok_or(ValidationError::InvalidAddressOrigin)?;
+                                let (ty, place) = &source[index];
+                                let receipt = if place.path.is_empty() {
+                                    place.clone()
+                                } else {
+                                    let output = SlotId(next_slot);
+                                    next_slot += 1;
+                                    actions.extend(result::receipt(
+                                        engine,
+                                        state,
+                                        place,
+                                        *ty,
+                                        output,
+                                        LabelOrigin::Temporary(point.node),
+                                    )?);
+                                    Place::whole(output)
+                                };
                                 engine.mark_binding(
                                     state,
                                     &binding,

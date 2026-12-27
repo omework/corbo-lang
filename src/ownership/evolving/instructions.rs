@@ -506,18 +506,18 @@ impl Engine<'_> {
                     shape,
                     kind,
                 } => {
-                    let discard = matches!(kind, crate::types::SequenceQueryKind::DiscardLast(_));
+                    let drop_last = matches!(kind, crate::types::SequenceQueryKind::DropLast(_));
                     result.actions.extend(
                         engine
                             .operand_operations_evolving(state, source, |_, source| {
                                 Ok(Operation::AccessOperand {
                                     source: source.clone(),
-                                    write: discard,
+                                    write: drop_last,
                                 })
                             })?
                             .actions,
                     );
-                    if discard {
+                    if drop_last {
                         let regions = engine.owned_regions_evolving(state, source)?;
                         let positions = engine.resolve_evolving_regions(state, &regions, true)?;
                         let when = state.reachable();

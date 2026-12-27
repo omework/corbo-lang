@@ -1944,14 +1944,129 @@ mod scoped_handles {
     }
 
     #[test]
+    fn caller_scope_is_part_of_the_result_contract() {
+        execute(
+            r#"
+            use std::Handle;
+            struct Token: read scope !send { n:i64; new(){self.n=40;} }
+            enum Status: scope { Ready, Waiting }
+            fn make() scope Token {return Token::new();}
+            fn status() scope Status {return Status::Ready;}
+            fn wrap(n:i64) scope Handle<i64>
+            #(return:n) {return Handle::new(n);}
+            fn main()i64 {
+                let factory=make;
+                let token=factory();
+                let n=1;
+                {let a=wrap(n);let v:=*a;v+=1;}
+                match status() {
+                    Status::Ready=>{return token.n+n;},
+                    Status::Waiting=>{return 0;}
+                }
+            }
+            "#,
+            &[],
+        );
+    }
+
+    #[test]
+    fn caller_scope_preserves_an_exact_field_receipt() {
+        execute(
+            r#"
+            use std::Handle;
+            struct Data {
+                n:i64;
+                new(){self.n=41;}
+                fn get(self) scope Handle<i64>
+                #(return:self.n) {return Handle::new(self.n);}
+            }
+            fn main()i64 {
+                let data=Data::new();
+                {let h=data.get();let y:=*h;y+=1;}
+                let n=data.n;
+                return n;
+            }
+            "#,
+            &[],
+        );
+    }
+
+    #[test]
+    fn caller_scope_does_not_promote_existing_limits_or_local_targets() {
+        let header = "struct X:scope{new(){}}fn make()scope X{return X::new();}";
+        for body in [
+            "fn fail()X{return make();}fn main(){let x=fail();}",
+            "fn fail()scope X{let x=X::new();return x;}fn main(){let x=fail();}",
+            "fn fail()scope X{return make();}fn main(){let x=fail();}",
+            "fn main(){let x=X::new();{x=make();}}",
+        ] {
+            reject(&format!("{header}{body}"), "ScopedEscape");
+        }
+        reject("struct X:scoped{new(){}}fn main(){}", "syntax");
+        reject(
+            "struct X{new(){}}fn make()scope X{return X::new();}fn fail()X{return make();}fn main(){let x=fail();}",
+            "ScopedEscape",
+        );
+        reject(
+            "struct X:scope{new(){}}async fn make()scope X{yield;return X::new();}async fn fail()X{return make().await;}fn main(){let future=fail();}",
+            "ScopedEscape",
+        );
+        reject(
+            "use std::Handle;fn wrap()scope Handle<i64>{let n=1;return Handle::new(n);}fn main(){let h=wrap();}",
+            "InvalidAddressOrigin",
+        );
+    }
+
+    #[test]
+    fn allocation_owns_its_slot_until_cleanup_and_cannot_escape_or_alias() {
+        let prelude = "use std::collections::Pool;use std::collections;#(datastack:region_size=1K)";
+        for (body, reason) in [
+            ("let a=p.get(0);let b=p.get(0);", "OverlappingRegions"),
+            ("let a=p.get(0);p.clear();", "Unavailable"),
+            ("let a=collections::A<i64>::new(3);", "private"),
+        ] {
+            reject(
+                &format!("{prelude}fn main(){{let p=Pool<i64>::new();p.insert(1);{body}}}"),
+                reason,
+            );
+        }
+        reject(
+            &format!(
+                "{prelude}fn leak(p:Pool<i64>)collections::A<i64> #(return:partial p){{return p.get(0);}}fn main(){{let p=Pool<i64>::new();p.insert(1);let a=leak(p);}}"
+            ),
+            "ScopedEscape",
+        );
+    }
+
+    #[test]
+    fn pool_reacquisition_preserves_the_original_item() {
+        execute(
+            r#"
+            use std::collections::Pool;
+            #(datastack:region_size=1K)
+            fn main()i64 {
+                let p=Pool<i64>::new();
+                p.insert(41);
+                {let a=p.get(0);let item:=*a;item+=1;}
+                if p.len()!=1 {return 1;}
+                let b=p.get(0);
+                let n=*b;
+                return n;
+            }
+            "#,
+            &[],
+        );
+    }
+
+    #[test]
     fn activation_limits_apply_to_holders_and_assignments() {
         let prelude =
-            "struct X:scoped{new(){}} struct R{x:X;new(x:retain X) #(return:x){self.x=x;}}";
+            "struct X:scope{new(){}} struct R{x:X;new(x:retain X) #(return:x){self.x=x;}}";
         for invalid in [
             "fn fail()X{return X::new();}fn main(){let x=fail();}",
             "fn fail()R{return R::new(X::new());}fn main(){let x=fail();}",
             "fn fail()(X,i64){return (X::new(),1);}fn main(){let t=fail();}",
-            "enum E:scoped{A,B}fn fail()E{return E::A;}fn main(){let e=fail();}",
+            "enum E:scope{A,B}fn fail()E{return E::A;}fn main(){let e=fail();}",
             "fn main(){let x=X::new();{x=X::new();}}",
             "fn mutate(r:R){r.x=X::new();}fn main(){let r=R::new(X::new());mutate(r);}",
         ] {
@@ -2156,7 +2271,7 @@ mod scoped_handles {
         );
         reject(
             r#"
-            struct Cycle:scoped {
+            struct Cycle:scope {
                 p:Address<Cycle>;
                 new(x:Cycle) #(return:x){unchecked{self.p=addrof(x);}}
                 fn deref(self) Cycle #(return:self){unchecked{return valueof<Cycle>(self.p);}}
@@ -2180,7 +2295,7 @@ mod scoped_handles {
                 "ImmutableAddress",
             ),
             (
-                "struct H:scoped{a:Address<i64>;new(n:i64,m:i64) #(return:n){unchecked{self.a=addrof(m);}}}fn main(){let a=1;let b=2;let h=H::new(a,b);}",
+                "struct H:scope{a:Address<i64>;new(n:i64,m:i64) #(return:n){unchecked{self.a=addrof(m);}}}fn main(){let a=1;let b=2;let h=H::new(a,b);}",
                 "InvalidAddressOrigin",
             ),
             (
@@ -2188,7 +2303,7 @@ mod scoped_handles {
                 "expected deref",
             ),
             (
-                "struct H:scoped{a:Address<i64>;new(x:i64) #(return:x){unchecked{self.a=addrof(x);}}fn deref(self)i64 #(return:self){return 1;}}fn main(){let n=1;let h=H::new(n);let x=*h;}",
+                "struct H:scope{a:Address<i64>;new(x:i64) #(return:x){unchecked{self.a=addrof(x);}}fn deref(self)i64 #(return:self){return 1;}}fn main(){let n=1;let h=H::new(n);let x=*h;}",
                 "InvalidAddressOrigin",
             ),
         ] {

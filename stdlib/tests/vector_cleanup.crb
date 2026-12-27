@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use std::{Vector,Option};
+use std::Vector;
 #(datastack:region_size=1K)
 struct Item {
     value:i64;
@@ -15,7 +15,12 @@ fn main() i64 {
     v.push(1);
     v.push(2);
     v.push(3);
-    match v.pop_clone() {Option::Some(item)=>{if item.value!=3 {return 1;}},_=>{return 2;}}
+    {
+        let pos = v.len() - 1;
+        let copy = v.index(pos).clone();
+        if v.drop_last() != 2 { return 1; }
+        if copy.value != 3 { return 2; }
+    }
     v.clear();
     v.push(4);
     return 42;
