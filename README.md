@@ -213,6 +213,7 @@ scope and [decisions for review](docs/stages/115-stdlib-completion.md).
 - [x] Check DNS labels, single-label wildcards, DER time intervals and certificate extensions.
 - [x] Test UTF-8 split boundaries and empty pieces with the private byte cursor.
 - [x] Support explicit last-item access and `drop_last()` on Vector, String operations and repeated insertion with separate nested reservations.
+- [x] Compile std-only [primitive extensions](docs/stages/117-primitive-extensions.md) through native execution. HashMap accepts keys satisfying the existing `eq` and `hash` method requirements.
 - [x] Compile `scope` on types and results through native execution. [Pool.get(i)](docs/stages/116-caller-scope.md) returns an exclusive `A<T>`. Ending it restores the same initialized item.
 - [x] Expose the std executor/thread APIs over the native runtime.
 - [x] Port encoding, compression, crypto, I/O, networking and platform modules.

@@ -1149,8 +1149,16 @@ conditional_package_section
       { package_instruction },
       SHARP, LEFT_PARENT, ENDIF,  RIGHT_PARENT;
 
+EXTEND = "extend";
+PRIMITIVE_TARGET = NUMERIC_TYPE | TYPE_CHAR | TYPE_BOOL | TYPE_STR;
+
+primitive_extension
+    = EXTEND, PRIMITIVE_TARGET, { PIPE, PRIMITIVE_TARGET },
+      LEFT_BRACE, { method_definition | LINE_COMMENT }, RIGHT_BRACE;
+
 package_instruction
-    = import
+    = primitive_extension
+    | import
     | LINE_COMMENT
     | global_annotation
     | struct_definition

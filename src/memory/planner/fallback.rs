@@ -87,7 +87,8 @@ impl Pass<'_> {
             .suspensions
             .iter()
             .any(|s| self.any_live_at(s.point, &values));
-        if let Some(scope) = safe_scope.filter(|_| !persistent) {
+        let stored = self.retained_storage.get(&id).copied();
+        if let Some(scope) = safe_scope.filter(|_| !persistent && stored.is_none()) {
             states[id.0] = Fallback::Scoped { values, scope };
             return Ok(());
         }
@@ -104,12 +105,16 @@ impl Pass<'_> {
                     )
                 })
         });
-        if parent.is_none() || sequence_item {
+        if stored.is_some() || parent.is_none() || sequence_item {
             // A transported interior value can keep its original reservation
             // alive after the old descriptor ends. Its outgoing owner retains
             // the whole physical allocation; no payload is relocated.
-            if let Some(holder) = self.retention_holder(id, addresses, reservations) {
-                if sites[r.site.0].repeated && self.reuse_proof(&birth.key).is_none() {
+            if let Some(holder) =
+                stored.or_else(|| self.retention_holder(id, addresses, reservations))
+            {
+                if sites[r.site.0].repeated
+                    && (stored.is_some() || self.reuse_proof(&birth.key).is_none())
+                {
                     return Err(MemoryErrorKind::RepeatedEscape(r.witness));
                 }
                 let mut place = addresses[&holder].clone();
@@ -127,6 +132,21 @@ impl Pass<'_> {
                     place = addresses[&holder].clone();
                 }
                 let anchor = reservation_base(&place, addresses, &mut BTreeSet::new());
+                if let Some(owner) = anchor
+                    && stored.is_some()
+                {
+                    let enclosing = &mut reservations[owner.0];
+                    let parent = &self.births[&enclosing.witness];
+                    if parent.step > birth.step {
+                        let scope = enclosing
+                            .scope
+                            .ok_or(MemoryErrorKind::UnresolvedEscape(r.witness))?;
+                        if !birth.frames.contains(&scope) || sites[enclosing.site.0].repeated {
+                            return Err(MemoryErrorKind::UnresolvedEscape(r.witness));
+                        }
+                        enclosing.point = ReservationPoint::ScopeEntry(scope.scope);
+                    }
+                }
                 let scope = anchor.and_then(|owner| reservations[owner.0].scope);
                 let point = anchor
                     .map(|owner| reservations[owner.0].point.clone())

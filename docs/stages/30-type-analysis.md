@@ -28,9 +28,9 @@ status. Per-pass flags mean that pass processed its input, not that every later
 obligation is settled. Completion rejects unresolved concrete expressions/type
 equalities, nominal/tuple operators, missing numeric targets and unsupported
 concrete feature requirements, non-send contract arguments and unresolved
-concrete send requirements. The supported builtin capability set is the
-established scalar operator matrix; no nominal operator spelling or implicit
-builtin method namespace is invented.
+concrete send requirements. The scalar operator matrix and [primitive extension methods](117-primitive-extensions.md)
+are independent. Only loaded std declarations contribute methods to a
+builtin namespace.
 
 Earlier tables remain stage outputs. A generic-pass deferred method application
 may have its effective result in the later member/callable/call table. Dependent

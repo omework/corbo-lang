@@ -26,6 +26,8 @@ pub enum ResolutionErrorKind {
     PackageNotDependency { name: String },
     PrivateSymbol { name: String, declaration: NodeId },
     MissingTarget,
+    ExtensionOutsideStd,
+    InvalidPrimitiveMethod { name: String },
     NativeOutsideUnchecked,
     InvalidReturnSource { name: String },
     ReservedTypeProperty { name: String },
@@ -64,6 +66,12 @@ impl fmt::Display for ResolutionError {
                 out,
                 "return source {name:?} must name a formal input of this callable"
             ),
+            ResolutionErrorKind::ExtensionOutsideStd => {
+                write!(out, "only std can extend primitive types")
+            }
+            ResolutionErrorKind::InvalidPrimitiveMethod { name } => {
+                write!(out, "invalid primitive method {name:?}")
+            }
             ResolutionErrorKind::NativeOutsideUnchecked => write!(
                 out,
                 "native operations require an enclosing unchecked block"
@@ -134,6 +142,7 @@ struct Pass {
     // duplicate type a second time.
     type_symbols: HashMap<NodeId, Option<SymbolId>>,
     type_contexts: HashMap<NodeId, (ScopeId, ScopeId)>,
+    std_package: Option<ModuleId>,
     current_type: Option<SymbolId>,
     current_receiver: Option<SymbolId>,
     restriction_start: Option<usize>,
@@ -160,6 +169,7 @@ impl Pass {
             errors: Vec::new(),
             type_symbols: HashMap::new(),
             type_contexts: HashMap::new(),
+            std_package: None,
             current_type: None,
             current_receiver: None,
             restriction_start: None,
@@ -325,6 +335,7 @@ impl Pass {
     fn prepare_file(&mut self, items: &[&ast::Item], scope: ScopeId) {
         for &item in items {
             match item {
+                ast::Item::Extension(node) => self.prepare_extension(node, scope),
                 ast::Item::Struct(node) => {
                     self.prepare_structure(node, scope);
                 }
@@ -348,6 +359,7 @@ impl Pass {
             let node = item.as_component();
             match item {
                 ast::Item::Function(_)
+                | ast::Item::Extension(_)
                 | ast::Item::Struct(_)
                 | ast::Item::Enum(_)
                 | ast::Item::Constant(_)
@@ -448,6 +460,8 @@ impl Pass {
             let arm_scope = self.new_scope_for(id(arm), scope);
             self.pattern(&arm.pattern, arm_scope);
             self.visit(&arm.body, arm_scope);
+        } else if let Some(extension) = value.downcast_ref::<ast::PrimitiveExtension>() {
+            self.extension(extension, scope);
         } else if let Some(structure) = value.downcast_ref::<ast::StructDefinition>() {
             self.structure(structure, scope);
         } else if let Some(enumeration) = value.downcast_ref::<ast::EnumDefinition>() {

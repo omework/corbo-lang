@@ -111,8 +111,10 @@ checks concrete nominal features and provable generic bounds. Constructor-domain
 bounds are checked against the promised inputs, recursively: an implementation
 cannot demand stronger input bounds. Constructor-level methods are checked on
 the applied input context. Kind/arity validity remains the generic pass's result.
-Only the established builtin operator capabilities are supported; builtin method
-requirements do not acquire invented implementations.
+For builtins the checker reads the [primitive namespace](117-primitive-extensions.md)
+registered from std source. Its methods undergo ordinary signature and
+visibility checks. A concrete missing method in a registered namespace
+produces `MissingMember`. The operator matrix stays independent.
 
 ## Partial signature contexts
 

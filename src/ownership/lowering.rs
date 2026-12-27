@@ -171,7 +171,7 @@ impl<'a> Lowerer<'a> {
                         .shapes
                         .sequence_element(seq)
                         .ok_or_else(|| gap("missing provider item shape"))?;
-                    if !l.shape(element)?.requires_item_identity(l.types) {
+                    if !l.tracked_element(element)? {
                         l.emit(
                             id(c),
                             FlowInstruction::RuntimeExtent(value.place.component(field)),
@@ -335,6 +335,42 @@ impl<'a> Lowerer<'a> {
         *self.shapes = b.into_table();
         result
     }
+    /// A definitive field may still refer to the original storage of a
+    /// retained constructor argument. A count alone cannot keep that storage
+    /// alive. Use the same rule for creation, publication and removal.
+    fn tracked_element(&mut self, element: TypeId) -> Result<bool, ValidationError> {
+        if self.shape(element)?.requires_item_identity(self.types) {
+            return Ok(true);
+        }
+        let Some(Type::Struct { symbol, arguments }) = self.types.get(element) else {
+            return Ok(false);
+        };
+        let symbols = self.program.symbols();
+        let data = symbols.symbol(*symbol).unwrap();
+        let Some(ctor) = data
+            .member_scope
+            .and_then(|scope| symbols.lookup_local(scope, "new"))
+            .and_then(|id| self.program.signature(id))
+        else {
+            return Ok(false);
+        };
+        let mut env = Substitution::default();
+        for (&formal, &actual) in data.generic_parameters.iter().zip(arguments) {
+            env.insert(formal, actual);
+        }
+        for source in ctor.return_contract.alternatives.iter().flatten() {
+            let input = &ctor.parameters[source.parameter];
+            let Some(ty) = input.ty.type_id() else {
+                return Ok(true);
+            };
+            let ty = env.apply(self.types, ty).map_err(|e| gap(e.to_string()))?;
+            if !self.scalar(ty) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn opened(&self, n: NodeId) -> Result<ScopeId, ValidationError> {
         self.program
             .introduced_scopes(n)

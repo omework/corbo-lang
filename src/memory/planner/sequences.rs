@@ -85,3 +85,114 @@ impl Pass<'_> {
         Ok(result)
     }
 }
+
+/// Follow existing physical projections to their allocation, including a
+/// sequence field of an input. An element index is never a descriptor offset.
+fn root(
+    places: &BTreeMap<AddressId, StoragePlace>,
+    mut id: AddressId,
+) -> Result<(AddressId, &StorageBase), MemoryErrorKind> {
+    for _ in 0..=places.len() {
+        let place = places
+            .get(&id)
+            .ok_or(MemoryErrorKind::UnresolvedEscape(id))?;
+        match &place.base {
+            StorageBase::Projection(parent, _) => id = *parent,
+            base => return Ok((id, base)),
+        }
+    }
+    Err(MemoryErrorKind::UnresolvedEscape(id))
+}
+
+impl Pass<'_> {
+    /// An input installed inside a prepared item keeps its own storage.
+    /// Translate the callee's input indices at each actual call. Unioning
+    /// possible retention here only prolongs reservations, never ownership.
+    pub(super) fn link_inserted_inputs(
+        &mut self,
+        places: &BTreeMap<AddressId, StoragePlace>,
+        insertions: &[SequenceInsertion],
+        callees: &HashMap<BodyKey, BodyMemoryPlan>,
+    ) -> Result<BTreeSet<(usize, usize)>, MemoryErrorKind> {
+        let mut edges = BTreeSet::new();
+        if insertions.iter().any(|i| !i.copy) {
+            let mut children = BTreeMap::<_, Vec<_>>::new();
+            for (child, parent, _) in self.lifetimes.storage.parent_relations() {
+                children.entry(parent).or_default().push(child);
+            }
+            for item in insertions
+                .iter()
+                .filter(|i| !i.copy && i.location.calls.is_empty())
+            {
+                let mut todo = vec![item.item];
+                let mut seen = BTreeSet::new();
+                while let Some(id) = todo.pop() {
+                    if !seen.insert(id) {
+                        continue;
+                    }
+                    if let Some(StorageBase::Input(i)) = places.get(&id).map(|p| &p.base)
+                        && self.body.effects.parameters[*i].contract.retain
+                    {
+                        edges.insert((id, item.sequence));
+                    }
+                    if let Some(next) = children.get(&id) {
+                        todo.extend(next);
+                    }
+                }
+            }
+        }
+        for &index in &self.invocations {
+            let step = &self.body.state.steps[index];
+            if !step.calls.is_empty() || step.source.body != self.body.effects.key {
+                continue;
+            }
+            let Some(LocatedInstruction {
+                instruction: FlowInstruction::Invoke { callee, .. },
+                ..
+            }) = &step.operation
+            else {
+                continue;
+            };
+            let Some(plan) = callees.get(callee) else {
+                continue;
+            };
+            let Some(Ok(call)) = &step.invocation else {
+                continue;
+            };
+            for &(source, owner) in &plan.stored_inputs {
+                for input in &call.inputs[source] {
+                    for holder in &call.inputs[owner] {
+                        edges.insert((input.value, holder.value));
+                    }
+                }
+            }
+        }
+        let mut forwarded = BTreeSet::new();
+        for (input, owner) in edges {
+            let (source, base) = root(places, input)?;
+            let (holder, target) = root(places, owner)?;
+            if base == target {
+                continue;
+            }
+            match (base, target) {
+                (StorageBase::Input(i), StorageBase::Input(j)) => {
+                    forwarded.insert((*i, *j));
+                }
+                (StorageBase::Reservation(id), _) => {
+                    if !self.optimize {
+                        return Err(MemoryErrorKind::UnresolvedEscape(source));
+                    }
+                    if self
+                        .retained_storage
+                        .insert(*id, holder)
+                        .is_some_and(|other| places[&other] != places[&holder])
+                    {
+                        return Err(MemoryErrorKind::UnresolvedEscape(source));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(forwarded)
+    }
+}

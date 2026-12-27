@@ -4176,3 +4176,36 @@ checks surviving input provenance on the saved return witnesses. Generic
 shape preparation also checks substitutions on the callable receiver,
 including methods with no explicit parameters. See
 [Stage 116](stages/116-caller-scope.md).
+
+## STD-072 — Primitive calls and key constraints disagreed
+
+A builtin receiver had no member scope. A direct call failed lookup and a
+generic requirement stayed pending even for a concrete integer. The std
+prelude now declares methods with `extend`. Direct, static and constrained
+calls use the same registered symbols and signatures. HashMap uses those
+methods instead of casting a key in its bucket implementation. Holding one
+entry per chain step avoids overlapping acquisitions when comparing a key
+and reading the next link. See [Stage 117](stages/117-primitive-extensions.md).
+
+## STD-073 — A retained key lost its reservation after insertion
+
+An entry constructed in place could own an existing struct key. The caller
+released the key after a unit-returning call, so subsequent comparisons
+could observe reused bytes and cleanup could fail with “address outside
+active datastack”. The constructor contract now preserves the insertion's
+storage identity. The memory planner propagates retained input relationships
+through calls and uses the existing reservation fallback. The
+[native regression](../stdlib/tests/map_key.crb) checks collisions, replacement
+and exact cleanup order. The [planner test](../src/memory/sequence_tests.rs)
+also checks reordered arguments and a value constructed before its holder.
+
+## STD-074 — Repeated insertion of address-bound keys
+
+**Open.** [Scalar insertion in a loop](../stdlib/tests/map_loop.crb) compiles
+and runs. [Creating a fresh struct key on every iteration](../stdlib/tests/negative/map_repeated_key.crb)
+still stops during ownership validation with “repeated sequence insertion
+requires a finite contents summary”. Each live stored object can have its
+own original allocation. A count alone cannot describe those dependencies.
+The validator rejects this program before planning. The finite insertion
+and forwarding fix in STD-073 does not authorize reusing one slot for
+several live keys.

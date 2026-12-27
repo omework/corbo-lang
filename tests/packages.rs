@@ -2362,3 +2362,100 @@ fn storage_provider_preserves_the_element_constructors_module_visibility() {
             .unwrap(),
     );
 }
+
+mod primitive_extensions {
+    use super::*;
+
+    const BLOCK: &str = r#"
+        extend u16 | u32 {
+            fn hidden(self: read) bool { return self == 0; }
+            pub fn zero() Self { return 0; }
+        }
+        extend u16 | u32 {
+            pub fn check(self: read) bool { return self.hidden(); }
+
+            #(type:T)
+            pub fn ignore(self: read, value: read T) bool { return self.check(); }
+        }
+    "#;
+
+    fn reject(t: &Temp, source: &str, expected: &str) {
+        t.write("main.crb", source);
+        let output = t.run(&["check", "main.crb", "--stdlib-dir", "library"]);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains(expected),
+            "{source}\n{error}"
+        );
+    }
+
+    #[test]
+    fn grouped_methods_are_ordinary_native_calls_without_imports() {
+        let t = Temp::new();
+        t.write("library/primitives/numbers.crb", BLOCK);
+        t.write(
+            "main.crb",
+            r#"
+            fn main() i64 {
+                let v = u16::zero();
+                let w = u32::zero();
+                if !v.check() { return 1; }
+                if !w.ignore<i64>(3) { return 2; }
+                return 42;
+            }
+        "#,
+        );
+        success(t.run(&[
+            "build",
+            "main.crb",
+            "--stdlib-dir",
+            "library",
+            "-o",
+            "client",
+        ]));
+        let result = Command::new(t.0.join("client")).output().unwrap();
+        assert_eq!(result.status.code(), Some(42), "{result:?}");
+    }
+
+    #[test]
+    fn namespaces_preserve_visibility_and_reject_ordinary_package_extensions() {
+        let t = Temp::new();
+        t.write("library/primitives/numbers.crb", BLOCK);
+        reject(&t, "extend i8 { pub fn f(self) {} }", "only std");
+        reject(&t, "fn main(){let x:u16=0; x.hidden();}", "PrivateMember");
+        reject(&t, "fn main(){let x:u16=0; x.eq(x);}", "UnknownMember");
+        reject(
+            &t,
+            "fn main(){let x:u16=0; let y:u32=0; x.ignore<u16>(y);}",
+            "expected u16, found u32",
+        );
+        t.write(
+            "library/primitives/other/file.crb",
+            "extend u16 {fn hidden(self) {}}",
+        );
+        reject(&t, "fn main(){}", "duplicate declaration");
+    }
+
+    #[test]
+    fn only_methods_can_extend_builtins_and_all_target_bodies_are_checked() {
+        let t = Temp::new();
+        for (block, message) in [
+            ("extend Thing {fn check(self){}}", "syntax:"),
+            ("extend i64 {value:i64;}", "syntax:"),
+            ("extend i64 {new(){}}", "syntax:"),
+            ("extend i64 {fn clean(self){}}", "invalid primitive method"),
+            (
+                "extend i64 {system fn offset(self)usize{return 0;}}",
+                "invalid primitive method",
+            ),
+            ("extend i64 {fn SIZE()usize{return 1;}}", "syntax:"),
+            (
+                "extend i64 | bool {fn sum(self) Self {return self+1;}}",
+                "operator",
+            ),
+        ] {
+            t.write("library/primitives/block.crb", block);
+            reject(&t, "fn main(){}", message);
+        }
+    }
+}

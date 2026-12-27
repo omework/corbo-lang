@@ -94,7 +94,14 @@ pub(crate) fn resolve(
             Type::Struct { symbol, arguments } | Type::Enum { symbol, arguments } => {
                 (*symbol, arguments.clone())
             }
-            _ => return Err("dependent path owner has no nominal namespace".into()),
+            Type::Builtin(kind) => (
+                program
+                    .symbols()
+                    .primitive(*kind)
+                    .ok_or("primitive has no method namespace")?,
+                Vec::new(),
+            ),
+            _ => return Err("dependent path owner has no member namespace".into()),
         };
         let data = program.symbols().symbol(symbol).unwrap();
         if data.generic_parameters.len() != arguments.len() {

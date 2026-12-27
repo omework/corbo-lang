@@ -574,3 +574,52 @@ fn native_operations_require_unchecked_and_resolve_only_explicit_operands() {
             .any(|e| matches!(&e.kind, ResolutionErrorKind::UnknownName{name} if name=="missing"))
     );
 }
+
+#[test]
+fn extension_blocks_share_one_namespace_per_kind_and_distinct_concrete_bodies() {
+    use crate::ast::BuiltinTypeKind::{U8, U16};
+    let mut p = make_program("fn main(){let x:u16=0;x.probe(1);}");
+    let file = ast::Builder::new()
+        .source_file(&cst(
+            "source_file",
+            r#"
+        extend u8 | u16 {pub fn probe(self: read, n: read Self) bool {return self == n;}}
+        extend u8 {pub fn extra(self: read) bool {return self == 0;}}
+    "#,
+        ))
+        .unwrap();
+    let std = p.add_module("std", file).unwrap();
+    p.module_packages.insert(std, std);
+    let mut p = resolve_program(p);
+    crate::type_analysis::TypeAnalyzer::new()
+        .resolve(&mut p)
+        .unwrap();
+    let mut declarations = HashSet::new();
+    for kind in [U8, U16] {
+        let symbols = p.symbols();
+        let owner = symbols.primitive(kind).unwrap();
+        let scope = symbols.symbol(owner).unwrap().member_scope.unwrap();
+        assert_eq!(symbols.lookup_local(scope, "extra").is_some(), kind == U8);
+        let member = symbols.lookup_local(scope, "probe").unwrap();
+        let signature = p.signature(member).unwrap();
+        assert!(declarations.insert(signature.declaration));
+        let ty = p.type_of_symbol(owner).unwrap();
+        assert_eq!(p.types().get(ty), Some(&crate::types::Type::Builtin(kind)));
+        assert_eq!(signature.receiver.as_ref().unwrap().ty.type_id(), Some(ty));
+        assert_eq!(signature.parameters[0].ty.type_id(), Some(ty));
+    }
+}
+
+#[test]
+fn a_module_named_std_does_not_authorize_primitive_declarations() {
+    let mut p = make_program("");
+    let file = ast::Builder::new()
+        .source_file(&cst("source_file", "extend u8 {fn probe(self){}}"))
+        .unwrap();
+    p.add_module("std", file).unwrap();
+    let errors = Resolver::new().resolve(&mut p).unwrap_err();
+    assert!(matches!(
+        errors[0].kind,
+        ResolutionErrorKind::ExtensionOutsideStd
+    ));
+}

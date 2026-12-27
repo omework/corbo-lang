@@ -742,3 +742,48 @@ fn forwarding_a_projected_input_supplies_distinct_linked_slots_at_each_call() {
     }
     assert_eq!(slots.len(), 2);
 }
+
+#[test]
+fn inserted_constructor_inputs_keep_their_own_storage_through_forwarded_calls() {
+    let program = super::tests::planned(
+        r#"
+        #(datastack:region_size=1K)
+        struct Data { n:i64; new(){self.n=42;} }
+        struct Entry {
+            value:Data;
+            new(value:retain Data) #(return:value) {self.value=value;}
+        }
+        struct Store:storage<Entry>(items) {
+            items:[Entry];
+            new(){}
+            system fn offset(self)usize{return self.items.len()*Entry::SIZE;}
+        }
+        fn put(dst:Store, value:retain Data){dst.new(value);}
+        fn forward(value:retain Data, dst:Store){put(dst,value);}
+        fn run(){let value=Data::new();let store=Store::new();forward(value,store);}
+    "#,
+    );
+    assert_eq!(named(&program, "put").stored_inputs, [(1, 0)].into());
+    assert_eq!(named(&program, "forward").stored_inputs, [(0, 1)].into());
+    let run = named(&program, "run");
+    let (key, holder) = run
+        .placements
+        .iter()
+        .find_map(|p| {
+            if let PlacementReason::RetainedReservation { holder } = p.reason {
+                Some((p.address, holder))
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    let StorageBase::Reservation(id) = run.place(key).unwrap().base else {
+        panic!()
+    };
+    let StorageBase::Reservation(root) = run.place(holder).unwrap().base else {
+        panic!()
+    };
+    assert_ne!(id, root);
+    assert_eq!(run.reservations[id.0].owner, Some(root));
+    assert_eq!(run.reservations[id.0].scope, run.reservations[root.0].scope);
+}

@@ -174,6 +174,7 @@ impl<'a> Pass<'a> {
         arguments: Vec<TypeId>,
     ) -> Option<TypeId> {
         let ty = match self.program.symbols().symbol(symbol).map(|s| s.kind) {
+            Some(SymbolKind::Primitive(kind)) => Type::Builtin(kind),
             Some(SymbolKind::Struct) => Type::Struct { symbol, arguments },
             Some(SymbolKind::Enum) => Type::Enum { symbol, arguments },
             Some(SymbolKind::TypeParameter) => Type::Parameter { symbol, arguments },
@@ -415,6 +416,9 @@ impl<'a> Pass<'a> {
         while let Some(parent) = self.program.parent(node) {
             node = parent;
             let value = self.program.node(node)?.as_any();
+            if let Some(target) = value.downcast_ref::<ast::ExtensionTarget>() {
+                return self.program.symbols().primitive(target.ty.kind);
+            }
             let declaration =
                 if let Some(feature) = value.downcast_ref::<ast::FeatureTypeAnnotation>() {
                     id(&feature.declaration)
@@ -554,7 +558,10 @@ impl<'a> Pass<'a> {
             }
             if matches!(
                 symbol.kind,
-                SymbolKind::Struct | SymbolKind::Enum | SymbolKind::TypeParameter
+                SymbolKind::Primitive(_)
+                    | SymbolKind::Struct
+                    | SymbolKind::Enum
+                    | SymbolKind::TypeParameter
             ) {
                 self.declaration_type(symbol.id);
             }

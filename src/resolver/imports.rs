@@ -12,6 +12,7 @@ struct ImportRequest {
 impl Pass {
     pub(super) fn compilation(&mut self, program: &Program) {
         self.target = program.target();
+        self.std_package = program.module_id("std");
         self.module_packages = program.module_packages.clone();
         self.package_dependencies = program.package_dependencies.clone();
         self.node_visibility = program

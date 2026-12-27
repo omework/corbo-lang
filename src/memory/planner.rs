@@ -262,6 +262,7 @@ struct Pass<'a> {
     cyclic: HashSet<NodeId>,
     call_holds: Vec<(ScopeInstance, BTreeSet<AddressId>)>,
     hold_frames: BTreeMap<AddressId, BTreeSet<ScopeInstance>>,
+    retained_storage: BTreeMap<ReservationId, AddressId>,
     region_policies: BTreeMap<AddressId, CapacitySetting>,
     aliases: BTreeMap<AddressId, AddressId>,
     creation_origins: BTreeMap<AddressId, StorageOrigin>,
@@ -333,6 +334,7 @@ impl<'a> Pass<'a> {
             cyclic: HashSet::new(),
             call_holds: vec![],
             hold_frames: BTreeMap::new(),
+            retained_storage: BTreeMap::new(),
             region_policies: state.region_policies,
             aliases: BTreeMap::new(),
             creation_origins: state.creation_origins,
@@ -1558,6 +1560,7 @@ impl<'a> Pass<'a> {
             }
         }
         bindings::resolve_components(&mut addresses, &sources)?;
+        let stored_inputs = self.link_inserted_inputs(&addresses, &sequence_insertions, callees)?;
         let fallbacks = self.plan_fallbacks(
             &sites,
             &mut reservations,
@@ -2139,6 +2142,7 @@ impl<'a> Pass<'a> {
             cancellations,
             regions,
             sequence_insertions,
+            stored_inputs,
             item_regions: HashMap::new(),
             owned_bindings: vec![],
             reservation_dependencies: BTreeMap::new(),

@@ -48,6 +48,8 @@ pub enum Item {
     Function(FunctionDefinition),
     /// A nominal stored type, its fields and associated declarations.
     Struct(StructDefinition),
+    /// A shared method body may have several concrete primitive receivers.
+    Extension(PrimitiveExtension),
     /// A nominal tagged alternative type; payload layout is established later.
     Enum(EnumDefinition),
     /// File-level configuration that must remain visible to the stage interpreting it.
@@ -55,6 +57,29 @@ pub enum Item {
     /// An ordered group of declarations guarded by a target condition, retained even before target
     /// selection.
     Conditional(ConditionalPackageSection),
+}
+
+/// One extension block. Each target has its own method occurrences before
+/// Program assigns IDs, so a grouped body has independent types and flow per Self.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrimitiveExtension {
+    pub targets: Vec<ExtensionTarget>,
+    pub syntax: crate::cst::Node,
+    pub node_id: Option<NodeId>,
+    pub scope_id: Option<ScopeId>,
+    pub span: Span,
+}
+
+/// The target retains the written builtin and its source location. Ordinary
+/// method components retain the original CST even when shared across targets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionTarget {
+    pub ty: BuiltinType,
+    pub methods: Vec<MethodDefinition>,
+    pub syntax: crate::cst::Node,
+    pub node_id: Option<NodeId>,
+    pub scope_id: Option<ScopeId>,
+    pub span: Span,
 }
 
 /// A source `use` instruction. Its structured path preserves grouped imports and
@@ -609,6 +634,8 @@ component_spans!(
     ConstantDefinition,
     ConstantHeader,
     StructDefinition,
+    PrimitiveExtension,
+    ExtensionTarget,
     StructFieldDefinition,
     EnumDefinition,
     EnumVariant,
@@ -619,6 +646,7 @@ variant_spans!(Item {
     Constant,
     Function,
     Struct,
+    Extension,
     Enum,
     Annotation,
     Conditional

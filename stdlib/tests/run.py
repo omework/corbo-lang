@@ -104,6 +104,11 @@ EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust", "tls_trust"}
 
 
 NEGATIVE = {
+    "map_loop": [("map_repeated_key", "repeated sequence insertion requires a finite contents summary")],
+    "map_key": [
+        ("map_missing_hash", "MissingMember"),
+        ("map_wrong_contract", ": Contract"),
+    ],
     "string": [("string_write", "ReadOnly(")],
     "vector_drop_last": [
         ("drop_last_read", "ReadOnly("),
@@ -171,7 +176,10 @@ def run(compiler, key, run_timeout=None, cpu=None):
             timeout = 14400
         arguments = [binary, "A"] if key == "process" else [binary]
         result = subprocess.run(arguments, cwd=work, timeout=run_timeout or timeout,
-                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool"} else None)
+                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool", "map_key"} else None)
+        # Duplicate argument, lookup temporaries, then stored keys in reverse order.
+        if key == "map_key" and result.stdout != b"11 3 2 1 2 1 ":
+            raise RuntimeError(f"wrong key cleanup order {result.stdout!r}")
         if key == "pool" and result.stdout != b"31 10 42 77 ":
             raise RuntimeError(f"wrong pool cleanup order {result.stdout!r}")
         if key == "vector_cleanup" and result.stdout != b"3 3 2 1 4 ":

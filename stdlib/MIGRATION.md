@@ -52,6 +52,8 @@ Native Windows permission verification remains a platform test requirement.
   with its contents intact. Check capacity with `next_slot()` before
   insertion. Only clear and pool destruction finalize stored items.
 - Keep maps scalar-valued and synchronization payloads integer-valued.
+  [Primitive extensions](../docs/stages/117-primitive-extensions.md) let
+  primitive and user-defined keys satisfy the same method requirements.
   Pool, A and HashMap are ordinary types under std::collections. No hidden
   native type bindings or implicit object duplication.
 - String ranges use bounded bytes. Split owns its input snapshot. BoundedString

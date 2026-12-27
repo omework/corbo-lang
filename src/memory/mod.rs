@@ -408,6 +408,9 @@ pub struct BodyMemoryPlan {
     pub cancellations: Vec<CancellationPlan>,
     pub regions: Vec<BackingRegion>,
     pub sequence_insertions: Vec<SequenceInsertion>,
+    /// (supplied input, receiving input) pairs for externally stored items.
+    /// These are storage dependencies, even on a call returning unit.
+    pub(super) stored_inputs: BTreeSet<(usize, usize)>,
     pub owned_bindings: Vec<OwnedReservationBinding>,
     /// A provider invocation creates these child regions at its prepared
     /// slot. They follow that slot through shrink or whole-region release.

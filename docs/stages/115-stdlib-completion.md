@@ -55,10 +55,10 @@ types or relocation. The following decisions are recorded for review.
   the pool destroys its items. `clear()` allows reuse of the empty prefix. There is no implicit
   recycling of arbitrary holes or relocation of existing values.
 - `std::collections::HashMap<K,V>` uses up to 64 heads and one-based chain
-  indices. Integer and Boolean keys select a bucket. Compare the actual key
-  to resolve collisions. Updating an existing scalar value keeps its entry.
-  Scalar lookup returns an independent copy. Use insert to replace it.
-  Native object handles and arbitrary user objects are outside this API.
+  indices. [Stage 117](117-primitive-extensions.md) replaces the original
+  integer and Boolean key list with `eq` and `hash` requirements. Insertion
+  retains the key and value. Updating an existing scalar value keeps its
+  entry. Scalar lookup returns an independent copy.
 - String owns UTF-8 bytes. The read acquisitions from `as_bytes()` and
   `slice(start,end)` use the existing bounded byte representation. Invalid
   endpoints and cuts through an encoding return distinct errors.

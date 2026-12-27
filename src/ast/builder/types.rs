@@ -68,7 +68,7 @@ impl Builder {
                 scope_id: None,
                 span: node.span(),
             })),
-            "TYPE" | "NUMERIC_TYPE" | "COMPOUND_LAYOUT_TYPE" => {
+            "TYPE" | "PRIMITIVE_TARGET" | "NUMERIC_TYPE" | "COMPOUND_LAYOUT_TYPE" => {
                 let mut cursor = Cursor::new(node);
                 if cursor.take("LEFT_PARENT").is_some() {
                     let mut elements = vec![self.ty(cursor.next()?)?];

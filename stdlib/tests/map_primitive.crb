@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+#(datastack:region_size=4K)
+use std::collections::HashMap;
+use std::Option;
+
+fn main() i64 {
+    let numbers = HashMap<f64,i64>::new();
+    numbers.insert(-0.0, 3);
+    numbers.insert(0.0, 7);
+    if numbers.len() != 1 { return 1; }
+    match numbers.get(-0.0) {
+        Option::Some(7) => {},
+        _ => { return 2; }
+    }
+
+    let words = HashMap<str,i64>::new();
+    words.insert("a", 42);
+    match words.get("a") {
+        Option::Some(n) => { let code = n; return code; },
+        _ => { return 3; }
+    }
+}

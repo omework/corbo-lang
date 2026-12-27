@@ -585,8 +585,12 @@ impl Pass<'_> {
                     .map(Some)
                     .collect()
             }
-            Type::Builtin(_) => {
-                return Decision::Pending(vec![PendingFeature::IntrinsicMembers(actual)]);
+            Type::Builtin(kind) => {
+                let symbols = self.program.symbols();
+                let Some(owner) = symbols.primitive(kind) else {
+                    return Decision::Pending(vec![PendingFeature::IntrinsicMembers(actual)]);
+                };
+                vec![symbols.symbol(owner).unwrap().member_scope]
             }
             _ => vec![None],
         };

@@ -17,7 +17,7 @@ impl Lowerer<'_> {
             let Some(Type::Sequence(element)) = self.types.get(source.ty).cloned() else {
                 return Err(gap("drop_last needs a concrete sequence"));
             };
-            if self.shape(element)?.requires_item_identity(self.types) {
+            if self.tracked_element(element)? {
                 return Err(gap(
                     "drop_last requires an item without individually tracked ownership",
                 ));
@@ -133,8 +133,7 @@ impl Lowerer<'_> {
             // A separately reserved child or a scoped receipt must keep its
             // own lifetime witness. Only self-contained contents can collapse
             // into the descriptor's finalized prefix.
-            let shape = self.shape(element)?;
-            let publish = if shape.requires_item_identity(self.types) {
+            let publish = if self.tracked_element(element)? {
                 FlowInstruction::AppendSequence {
                     sequence,
                     item: value.place,

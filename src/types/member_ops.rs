@@ -129,9 +129,14 @@ pub(crate) fn select_named(
         Type::Partial { base, fields } => (base, Some(fields)),
         _ => (owner, None),
     };
-    let (symbol, arguments) = match session.types.get(base).unwrap().clone() {
+    let namespace = match session.types.get(base).unwrap().clone() {
+        Type::Builtin(kind) => session
+            .program
+            .symbols()
+            .primitive(kind)
+            .map(|id| (id, Vec::new())),
         Type::Struct { symbol, arguments } | Type::Enum { symbol, arguments } => {
-            (symbol, arguments)
+            Some((symbol, arguments))
         }
         Type::Parameter { symbol, arguments } => {
             return generic_member(
@@ -146,13 +151,14 @@ pub(crate) fn select_named(
                 &arguments,
             );
         }
-        _ => {
-            return if session.program.type_of(receiver).is_some() {
-                Err(MemberErrorKind::NotNamespace(session.type_name(base)))
-            } else {
-                Ok(None)
-            };
-        }
+        _ => None,
+    };
+    let Some((symbol, arguments)) = namespace else {
+        return if session.program.type_of(receiver).is_some() {
+            Err(MemberErrorKind::NotNamespace(session.type_name(base)))
+        } else {
+            Ok(None)
+        };
     };
     let program = session.program;
     let declaration = program.symbols().symbol(symbol).unwrap();

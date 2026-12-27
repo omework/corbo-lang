@@ -29,7 +29,8 @@ describe the changed contracts and platform limits.
 | `std::sys::unix::native` | `stats`, `seek`, `close`, `sync_all`, `unsupported_permissions` | POSIX descriptor metadata, checked offsets/handles, close and sync contracts |
 | `std::iter` | iter, Iter, Filter, Map, Into, Reduce | Scoped input, type-changing maps, scoped captures, empty reduction and collection |
 | `std::Vector<T>` | new, len, capacity, is_empty, push, index, drop_last, clear | In-place construction, independent nested buffers and explicit destruction |
-| `std::collections` | HashMap, Pool, PoolError, A | Scalar values and collision chains, stable typed slots, Full before insertion and scoped reacquisition |
+| `std::primitives` | eq, hash | Automatically loaded methods on integers, floats, bool, char and str |
+| `std::collections` | HashMap, Pool, PoolError, A | Constrained keys, scalar values and collision chains, stable typed slots, Full before insertion and scoped reacquisition |
 | `std` | String, BoundedString, BoundedStringError | Region-backed UTF-8 bytes, checked slicing, bounded replacement and split |
 | `std::text` | split, Split, byte_len, byte_at | Owned input snapshot, empty and trailing pieces, byte access |
 | `std::runtime` | block_on, block_on_with | Drive an async status callable from synchronous main |
@@ -220,3 +221,38 @@ retains the discussed representation and placement ideas.
 The constant policy remains **provisional, to be challenged**. Rewritten files
 retain their SPDX notices; [third-party notices](THIRD_PARTY_NOTICES.txt) are
 preserved for the Zstandard adaptations.
+
+## Primitive methods and map keys
+
+With std configured, public primitive methods are available without imports.
+The implementations are in [scalars.crb](src/primitives/scalars.crb) and
+[str.crb](src/primitives/str.crb).
+
+```corbo
+use std::collections::HashMap;
+#(datastack:region_size=4K)
+
+fn main() {
+    let a: usize = 7;
+    let b: usize = 7;
+    let equal = a.eq(b);
+    let code = a.hash();
+
+    let counts = HashMap<usize,i64>::new();
+    counts.insert(a, 42);
+    let found = counts.get(b);
+}
+```
+
+A [custom key](tests/map_key.crb) defines public methods
+`fn eq(self: read, other: read Self) bool` and `fn hash(self: read) usize`.
+Equal keys must hash identically. Collisions are resolved by comparing keys.
+Floating keys treat both signed zeros as equal and group NaNs together.
+Text keys compare the bytes in the descriptor's bounds.
+
+**Insertion retains the key and value.** Lookup reads the key. An equal key
+replaces only the value and the incoming duplicate key is finalized.
+The value types remain integers, bool and floats, with a copy returned by
+`get`. Scalar keys work in loops. The compiler currently rejects creating
+and retaining a fresh struct key on every iteration at the same insertion
+site. See [the full contract](../docs/stages/117-primitive-extensions.md).

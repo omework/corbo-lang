@@ -402,6 +402,8 @@ component_children!(ConstantHeader {
 component_children!(NonSendQualifier {});
 component_children!(ScopedQualifier {});
 component_children!(ReadQualifier {});
+component_children!(PrimitiveExtension { targets });
+component_children!(ExtensionTarget { ty, methods });
 component_children!(StructDefinition {
     name,
     storage_type,

@@ -76,6 +76,8 @@ inert!(
     ConstantDefinition,
     ConstantHeader,
     StructDefinition,
+    PrimitiveExtension,
+    ExtensionTarget,
     StructFieldDefinition,
     EnumDefinition,
     EnumVariant,

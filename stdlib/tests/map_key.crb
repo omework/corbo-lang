@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+#(datastack:region_size=4K)
+use std::collections::HashMap;
+use std::Option;
+
+struct Key {
+    n: i64;
+    new(n: read i64) { self.n = n; }
+
+    pub fn eq(self: read, other: read Self) bool { return self.n % 10 == other.n % 10; }
+    // Force every key into the same bucket.
+    pub fn hash(self: read) usize { return 7; }
+
+    fn clean(self) {
+        let n = self.n;
+        unchecked {
+            @c++(includes={"stdio.h"}) { printf("%lld ", static_cast<long long>(${n})); }
+        }
+    }
+}
+
+fn put(table: HashMap<Key,i64>, key: retain Key, value: retain i64) {
+    table.insert(key, value);
+}
+
+fn main() i64 {
+    let table = HashMap<Key,i64>::new();
+    let first = Key::new(1);
+    put(table, first, 5);
+    table.insert(Key::new(2), 17);
+    table.insert(Key::new(11), 42);
+    if table.len() != 2 { return 1; }
+    match table.get(Key::new(3)) {
+        Option::None => {},
+        _ => { return 2; }
+    }
+    match table.get(Key::new(2)) {
+        Option::Some(17) => {},
+        _ => { return 3; }
+    }
+    match table.get(Key::new(1)) {
+        Option::Some(n) => { let code = n; return code; },
+        _ => { return 4; }
+    }
+}

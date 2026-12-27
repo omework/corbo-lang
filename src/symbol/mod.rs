@@ -29,6 +29,8 @@ pub enum SymbolKind {
     Method,
     Constructor,
     Constant,
+    /// Member namespace only. The semantic value keeps its builtin type and layout.
+    Primitive(crate::ast::BuiltinTypeKind),
     Struct,
     Enum,
     Variant,
@@ -117,6 +119,7 @@ impl Eq for SymbolTable {}
 #[derive(Clone, Debug)]
 pub struct SymbolTable {
     inherited: Inherited,
+    pub(crate) primitives: std::collections::HashMap<crate::ast::BuiltinTypeKind, SymbolId>,
     declared: std::collections::HashMap<(NodeId, SymbolKind), SymbolId>,
     scopes: Vec<Scope>,
     symbols: Vec<Symbol>,
@@ -132,10 +135,16 @@ impl SymbolTable {
     pub fn new() -> Self {
         Self {
             inherited: Inherited::default(),
+            primitives: Default::default(),
             declared: Default::default(),
             scopes: vec![Scope::new(ScopeId::new(0), None)],
             symbols: Vec::new(),
         }
+    }
+
+    /// All active extension blocks for this primitive contribute to one namespace.
+    pub fn primitive(&self, kind: crate::ast::BuiltinTypeKind) -> Option<SymbolId> {
+        self.primitives.get(&kind).copied()
     }
 
     pub fn root_scope(&self) -> ScopeId {
@@ -214,7 +223,7 @@ impl SymbolTable {
         let symbol = &mut self.symbols[symbol.index()];
         debug_assert!(matches!(
             symbol.kind,
-            SymbolKind::Struct | SymbolKind::Enum | SymbolKind::Module
+            SymbolKind::Primitive(_) | SymbolKind::Struct | SymbolKind::Enum | SymbolKind::Module
         ));
         debug_assert!(symbol.member_scope.is_none());
         symbol.member_scope = Some(scope);

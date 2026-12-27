@@ -76,6 +76,7 @@ impl Builder {
                 })
             }
             "const_definition" => Item::Constant(self.constant(node)?),
+            "primitive_extension" => Item::Extension(self.extension(node)?),
             "struct_definition" => Item::Struct(self.structure(node)?),
             "enum_definition" => Item::Enum(self.enumeration(node)?),
             "global_annotation" => Item::Annotation(self.annotation(node)?),
@@ -499,22 +500,7 @@ impl Builder {
                         span: member.span(),
                     })
                 }
-                "method_definition" => {
-                    let mut method = Cursor::new(member);
-                    let is_system = method.take("SYSTEM").is_some();
-                    let header = self.method_header(method.expect("method_header_definition")?)?;
-                    let body = self.block(method.expect("bloc")?)?;
-                    method.finish()?;
-                    StructMember::Method(MethodDefinition {
-                        is_system,
-                        header,
-                        body,
-                        syntax: member.clone(),
-                        node_id: None,
-                        scope_id: None,
-                        span: member.span(),
-                    })
-                }
+                "method_definition" => StructMember::Method(self.method(member)?),
                 _ => return Err(error(member, "unsupported struct member")),
             });
         }
@@ -626,4 +612,67 @@ pub(super) fn closing_conditional(cursor: &mut Cursor<'_>) -> Result<()> {
     cursor.expect("ENDIF")?;
     cursor.expect("RIGHT_PARENT")?;
     Ok(())
+}
+
+impl Builder {
+    /// Build identical method syntax for nominal and primitive owners.
+    fn method(&self, member: &cst::Node) -> Result<MethodDefinition> {
+        let mut method = Cursor::new(member);
+        let is_system = method.take("SYSTEM").is_some();
+        let header = self.method_header(method.expect("method_header_definition")?)?;
+        let body = self.block(method.expect("bloc")?)?;
+        method.finish()?;
+        Ok(MethodDefinition {
+            is_system,
+            header,
+            body,
+            syntax: member.clone(),
+            node_id: None,
+            scope_id: None,
+            span: member.span(),
+        })
+    }
+
+    fn extension(&self, node: &cst::Node) -> Result<PrimitiveExtension> {
+        let mut cursor = Cursor::new(node);
+        cursor.expect("EXTEND")?;
+        let mut targets = Vec::new();
+        loop {
+            let target = cursor.expect("PRIMITIVE_TARGET")?;
+            let Type::Builtin(ty) = self.ty(target)? else {
+                return Err(error(target, "expected primitive target"));
+            };
+            targets.push(ExtensionTarget {
+                ty,
+                methods: Vec::new(),
+                syntax: target.clone(),
+                node_id: None,
+                scope_id: None,
+                span: target.span(),
+            });
+            if cursor.take("PIPE").is_none() {
+                break;
+            }
+        }
+        cursor.expect("LEFT_BRACE")?;
+        let mut methods = Vec::new();
+        while !cursor.is("RIGHT_BRACE") {
+            if cursor.take("LINE_COMMENT").is_none() {
+                methods.push(self.method(cursor.expect("method_definition")?)?);
+            }
+        }
+        cursor.expect("RIGHT_BRACE")?;
+        cursor.finish()?;
+        for target in &mut targets[1..] {
+            target.methods = methods.clone();
+        }
+        targets[0].methods = methods;
+        Ok(PrimitiveExtension {
+            targets,
+            syntax: node.clone(),
+            node_id: None,
+            scope_id: None,
+            span: node.span(),
+        })
+    }
 }

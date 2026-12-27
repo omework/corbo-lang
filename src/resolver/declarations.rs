@@ -41,6 +41,83 @@ impl Pass {
         (context, members)
     }
 
+    pub(super) fn prepare_extension(
+        &mut self,
+        extension: &ast::PrimitiveExtension,
+        scope: ScopeId,
+    ) {
+        // Only the package graph can identify std. A module spelling alone
+        // (including a manually added module named std) confers no privilege.
+        if !self
+            .std_package
+            .is_some_and(|std| self.module_packages.get(&self.current_module) == Some(&std))
+        {
+            self.errors.push(ResolutionError {
+                node_id: id(extension),
+                span: extension.span,
+                kind: ResolutionErrorKind::ExtensionOutsideStd,
+            });
+            return;
+        }
+        for target in &extension.targets {
+            let kind = target.ty.kind;
+            let owner = if let Some(owner) = self.symbols.primitive(kind) {
+                owner
+            } else {
+                // Keep the namespace out of lexical lookup. An identifier with
+                // the same spelling is still an ordinary variable.
+                let namespace = self.new_scope(scope);
+                let name = format!("{kind:?}").to_ascii_lowercase();
+                let Some(owner) = self.register(
+                    target,
+                    &name,
+                    SymbolKind::Primitive(kind),
+                    id(target),
+                    namespace,
+                ) else {
+                    continue;
+                };
+                let members = self.new_scope(namespace);
+                self.symbols.attach_member_scope(owner, members);
+                self.symbols.primitives.insert(kind, owner);
+                owner
+            };
+            let members = self.symbols.symbol(owner).unwrap().member_scope.unwrap();
+            for method in &target.methods {
+                let name = &method.header.name;
+                if method.is_system || name.text == "clean" {
+                    self.errors.push(ResolutionError {
+                        node_id: id(name),
+                        span: name.span,
+                        kind: ResolutionErrorKind::InvalidPrimitiveMethod {
+                            name: name.text.clone(),
+                        },
+                    });
+                } else if !self.reserved_layout_property(name) {
+                    self.declare(name, SymbolKind::Method, id(method), members);
+                }
+            }
+        }
+    }
+
+    pub(super) fn extension(&mut self, extension: &ast::PrimitiveExtension, scope: ScopeId) {
+        for target in &extension.targets {
+            self.mark(target, scope);
+            self.mark(&target.ty, scope);
+            let Some(owner) = self.symbols.primitive(target.ty.kind) else {
+                continue;
+            };
+            let members = self.symbols.symbol(owner).unwrap().member_scope.unwrap();
+            let previous = self.current_type.replace(owner);
+            // Methods share lookup by receiver, but their lexical context and
+            // private access always come from their own declaration module.
+            for method in &target.methods {
+                self.method(method, members, scope);
+            }
+            self.current_type = previous;
+        }
+    }
+
     pub(super) fn prepare_structure(
         &mut self,
         structure: &ast::StructDefinition,

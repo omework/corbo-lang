@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Immutable text descriptors compare by their byte contents, including NUL.
+extend str {
+    pub fn eq(self: read, other: read Self) bool {
+        let equal = false;
+        unchecked {
+            let left = addrof(self);
+            let right = addrof(other);
+            @c++(includes={"stdint.h","string.h"}) {
+                uint64_t a[2], b[2];
+                memcpy(a, ${left}, sizeof(a));
+                memcpy(b, ${right}, sizeof(b));
+                ${equal} = a[1] == b[1] && (!a[1] ||
+                    !memcmp(reinterpret_cast<const void*>(a[0]),
+                            reinterpret_cast<const void*>(b[0]), a[1]));
+            }
+        }
+        return equal;
+    }
+
+    pub fn hash(self: read) usize {
+        let result: usize = 0;
+        unchecked {
+            let descriptor = addrof(self);
+            @c++(includes={"stdint.h","string.h"}) {
+                uint64_t words[2];
+                memcpy(words, ${descriptor}, sizeof(words));
+                const auto* bytes = reinterpret_cast<const uint8_t*>(words[0]);
+                uint64_t h = 14695981039346656037ULL;
+                for (uint64_t i = 0; i < words[1]; ++i) {
+                    h = (h ^ bytes[i]) * 1099511628211ULL;
+                }
+                ${result} = h;
+            }
+        }
+        return result;
+    }
+}

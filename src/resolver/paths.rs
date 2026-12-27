@@ -25,7 +25,10 @@ impl Pass {
             let owner = self.symbols.symbol(owner).unwrap();
             if !matches!(
                 owner.kind,
-                SymbolKind::Struct | SymbolKind::Enum | SymbolKind::TypeParameter
+                SymbolKind::Primitive(_)
+                    | SymbolKind::Struct
+                    | SymbolKind::Enum
+                    | SymbolKind::TypeParameter
             ) && !self.async_declarations.contains(&owner.declaration)
             {
                 // Module constants and other ordinary paths retain their existing semantics.
@@ -51,7 +54,13 @@ impl Pass {
 
     fn path_segments(&mut self, segments: &[ast::PathSegment], scope: ScopeId) -> Option<SymbolId> {
         let first = segments.first()?;
-        let mut symbol = if first.name.text == "Self" {
+        let primitive = builtin(&first.name.text)
+            .filter(|_| segments.len() > 1 && first.type_arguments.is_empty())
+            .and_then(|kind| self.symbols.primitive(kind));
+        let mut symbol = if let Some(owner) = primitive {
+            self.resolutions.bind(id(&first.name), owner);
+            owner
+        } else if first.name.text == "Self" {
             match self.current_type {
                 Some(symbol) => {
                     self.resolutions.bind(id(&first.name), symbol);

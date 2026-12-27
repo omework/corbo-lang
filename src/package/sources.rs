@@ -252,6 +252,15 @@ pub fn load_sources(
     if queue.is_empty() {
         queue.push_back(String::new());
     }
+    // Std's primitive prelude participates in normal parsing, target selection,
+    // source mapping and module resolution, even without an explicit import.
+    for (name, module) in &modules {
+        if module.owner == "std"
+            && (name == "std::primitives" || name.starts_with("std::primitives::"))
+        {
+            queue.push_back(name.clone());
+        }
+    }
     let grammar = crate::timing::measure("grammar", || {
         let mut parser = crate::grammar::Parser::new(include_str!("../corbo.ebnf"));
         parser
