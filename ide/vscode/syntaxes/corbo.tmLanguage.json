@@ -3,140 +3,21 @@
   "name": "Corbo",
   "scopeName": "source.corbo",
   "patterns": [
-    {
-      "include": "#comments"
-    },
-    {
-      "include": "#strings"
-    },
-    {
-      "include": "#assembly"
-    },
-    {
-      "include": "#cpp"
-    },
-    {
-      "match": "(#\\s*\\()\\s*(if|endif|branch|datastack|directive|free_pages|lock|stack_region|type|configurable|override|thread)\\b",
-      "captures": {
-        "1": {
-          "name": "punctuation.definition.annotation.corbo"
-        },
-        "2": {
-          "name": "storage.type.annotation.corbo"
-        }
-      }
-    },
-    {
-      "name": "keyword.other.corbo keyword.other.rust",
-      "match": "@unchecked\\b"
-    },
-    {
-      "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z_0-9]*)",
-      "captures": {
-        "1": {
-          "name": "keyword.other.fn.corbo keyword.other.fn.rust"
-        },
-        "2": {
-          "name": "entity.name.function.corbo"
-        }
-      }
-    },
-    {
-      "match": "\\b(struct)\\s+([A-Za-z_][A-Za-z_0-9]*)",
-      "captures": {
-        "1": {
-          "name": "keyword.declaration.struct.corbo keyword.declaration.struct.rust storage.type.rust"
-        },
-        "2": {
-          "name": "entity.name.type.corbo"
-        }
-      }
-    },
-    {
-      "match": "\\b(enum)\\s+([A-Za-z_][A-Za-z_0-9]*)",
-      "captures": {
-        "1": {
-          "name": "keyword.declaration.enum.corbo keyword.declaration.enum.rust storage.type.rust"
-        },
-        "2": {
-          "name": "entity.name.type.corbo"
-        }
-      }
-    },
-    {
-      "name": "keyword.other.fn.corbo keyword.other.fn.rust",
-      "match": "\\bfn\\b"
-    },
-    {
-      "name": "keyword.other.corbo keyword.other.rust storage.type.rust",
-      "match": "\\b(?:extern|let)\\b"
-    },
-    {
-      "name": "storage.modifier.corbo storage.modifier.rust",
-      "match": "\\bconst\\b"
-    },
-    {
-      "name": "keyword.declaration.type.corbo keyword.declaration.type.rust storage.type.rust",
-      "match": "\\btype\\b"
-    },
-    {
-      "name": "keyword.declaration.struct.corbo keyword.declaration.struct.rust storage.type.rust",
-      "match": "\\bstruct\\b"
-    },
-    {
-      "name": "keyword.declaration.enum.corbo keyword.declaration.enum.rust storage.type.rust",
-      "match": "\\benum\\b"
-    },
-    {
-      "name": "storage.modifier.visibility.corbo storage.modifier.visibility.rust",
-      "match": "\\bpub\\b"
-    },
-    {
-      "name": "storage.modifier.mut.corbo storage.modifier.mut.rust",
-      "match": "\\bmut\\b"
-    },
-    {
-      "name": "keyword.other.corbo keyword.other.rust",
-      "match": "\\b(?:as|async|impl|in|move|unsafe|use)\\b"
-    },
-    {
-      "name": "keyword.control.corbo keyword.control.rust",
-      "match": "\\b(?:if|else|match|loop|while|for|break|continue|return|yield|await)\\b"
-    },
-    {
-      "name": "constant.language.boolean.corbo constant.language.bool.rust",
-      "match": "\\b(?:true|false)\\b"
-    },
-    {
-      "name": "variable.language.corbo variable.language.self.rust",
-      "match": "\\b(?:self|Self)\\b"
-    },
-    {
-      "name": "support.type.corbo",
-      "match": "\\b(?:bool|Void|i32|i64|u8|u16|u32|u64|usize|f32|f64|str|char|String|A|Pool|PoolError|Vector|Option|Result|Mutex|AsyncMutex|HashMap)\\b"
-    },
-    {
-      "name": "support.module.corbo",
-      "match": "\\b(?:std|runtime)(?=::)"
-    },
-    {
-      "name": "support.function.corbo",
-      "match": "\\b(?:addr|copy|drop|print)\\b(?=\\s*\\()"
-    },
-    {
-      "name": "constant.numeric.float.corbo",
-      "match": "\\b[0-9]+\\.(?!\\.)[0-9]*|(?<![\\w.])\\.[0-9]+"
-    },
-    {
-      "name": "constant.numeric.integer.corbo",
-      "match": "\\b(?:0[xX][0-9A-Fa-f]+|[0-9]+[KMG]?)\\b"
-    },
-    {
-      "name": "keyword.operator.corbo",
-      "match": "<<=|>>=|::|->|=>|\\.\\.|==|!=|<=|>=|&&|\\|\\||<<|>>|[-+*/%&|^]=|[-+*/%&|^!~?=<>]"
-    }
+    { "include": "#code" }
   ],
   "repository": {
+    "code": {
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#literals" },
+        { "include": "#annotation" },
+        { "include": "#cpp" },
+        { "include": "#c" },
+        { "include": "#assembly" },
+        { "include": "#declarations" },
+        { "include": "#expressions" }
+      ]
+    },
     "comments": {
       "patterns": [
         {
@@ -149,29 +30,377 @@
         }
       ]
     },
-    "strings": {
-      "name": "string.quoted.double.corbo",
-      "begin": "\"",
-      "end": "\"|$",
+    "literals": {
       "patterns": [
         {
-          "name": "constant.character.escape.corbo",
-          "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9A-Fa-f]{4})"
+          "name": "string.quoted.double.corbo",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.corbo",
+              "match": "\\\\[\"\\\\nrt0]"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.corbo",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.corbo",
+              "match": "\\\\['\\\\nrt0]"
+            }
+          ]
+        },
+        {
+          "name": "constant.language.boolean.corbo",
+          "match": "\\b(?:true|false)\\b"
+        },
+        {
+          "name": "constant.numeric.size.corbo",
+          "match": "\\b[0-9]+[KMG]\\b"
+        },
+        {
+          "name": "constant.numeric.float.corbo",
+          "match": "\\b[0-9]+\\.(?!\\.)(?:[0-9]+|(?!\\w))|(?<![\\w.])\\.[0-9]+"
+        },
+        {
+          "name": "constant.numeric.integer.corbo",
+          "match": "\\b[0-9]+\\b"
         }
       ]
     },
-    "assembly": {
-      "begin": "(@asm)\\b(?=[ \\t]*(?:\\(|\\{|$))",
-      "end": "(?<=\\})|(?=[^\\s{])",
+    "annotation": {
+      "name": "meta.annotation.corbo",
+      "begin": "(#\\s*\\()\\s*(?:(type|return|if|endif|datastack|async_pool|lock|free_pages|configurable|stack_region|override)\\b|(\\?))",
+      "end": "\\)",
       "beginCaptures": {
-        "1": {
-          "name": "keyword.other.corbo"
-        }
+        "1": { "name": "punctuation.definition.annotation.begin.corbo" },
+        "2": { "name": "entity.other.attribute-name.annotation.corbo" },
+        "3": { "name": "keyword.operator.propagation.corbo" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.annotation.end.corbo" }
       },
       "patterns": [
+        { "include": "#annotation-contents" }
+      ]
+    },
+    "annotation-contents": {
+      "patterns": [
         {
-          "include": "#assembly-body"
+          "name": "meta.group.corbo",
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            { "include": "#annotation-contents" }
+          ]
+        },
+        {
+          "name": "storage.modifier.relationship.corbo",
+          "match": "\\b(?:partial|unique|scope)\\b"
+        },
+        {
+          "name": "keyword.operator.constraint.corbo",
+          "match": "\\b(?:is|with|in)\\b"
+        },
+        {
+          "name": "variable.language.target.corbo",
+          "match": "\\btarget(?=\\.)"
+        },
+        {
+          "name": "entity.other.attribute-name.option.corbo",
+          "match": "\\b(?:size|region_stack_size|region_size|reclaim_threshold|region_reclaim_threshold|max_size|count|on|through_result)\\b(?=\\s*=(?!=))"
+        },
+        { "include": "#code" }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "name": "meta.enum.corbo",
+          "begin": "\\b(enum)\\s+([A-Z][a-zA-Z0-9]*)\\b",
+          "end": "(?<=\\})",
+          "beginCaptures": {
+            "1": { "name": "storage.type.corbo" },
+            "2": { "name": "entity.name.type.corbo" }
+          },
+          "patterns": [
+            {
+              "name": "meta.enum.body.corbo",
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                { "include": "#comments" },
+                { "include": "#annotation" },
+                {
+                  "name": "meta.enum.payload.corbo",
+                  "begin": "\\(",
+                  "end": "\\)",
+                  "patterns": [
+                    { "include": "#tuple" },
+                    { "include": "#code" }
+                  ]
+                },
+                {
+                  "name": "constant.other.enum.corbo",
+                  "match": "\\b[A-Z][a-zA-Z0-9]*\\b"
+                },
+                { "include": "#code" }
+              ]
+            },
+            { "include": "#code" }
+          ]
+        },
+        {
+          "name": "meta.function.parameters.corbo",
+          "begin": "\\b(fn)\\s+([a-z][a-zA-Z0-9_]*)\\s*(\\()",
+          "end": "\\)",
+          "beginCaptures": {
+            "1": { "name": "storage.type.function.corbo" },
+            "2": { "name": "entity.name.function.corbo" },
+            "3": { "name": "punctuation.section.parameters.begin.corbo" }
+          },
+          "endCaptures": {
+            "0": { "name": "punctuation.section.parameters.end.corbo" }
+          },
+          "patterns": [
+            { "include": "#tuple" },
+            { "include": "#partial-fields" },
+            {
+              "name": "variable.parameter.corbo",
+              "match": "\\b(?!self\\b)[a-z][a-zA-Z0-9_]*(?=\\s*:(?![:=]))"
+            },
+            { "include": "#code" }
+          ]
+        },
+        {
+          "match": "\\b(fn|alias)\\s+([a-z][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "storage.type.function.corbo" },
+            "2": { "name": "entity.name.function.corbo" }
+          }
+        },
+        {
+          "match": "\\b(struct)\\s+([A-Z][a-zA-Z0-9]*)\\b",
+          "captures": {
+            "1": { "name": "storage.type.corbo" },
+            "2": { "name": "entity.name.type.corbo" }
+          }
+        },
+        {
+          "match": "\\b(let|const)\\s+([a-z][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "storage.type.corbo" },
+            "2": { "name": "variable.other.readwrite.corbo" }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+([A-Z][A-Z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "storage.type.corbo" },
+            "2": { "name": "variable.other.constant.corbo" }
+          }
+        },
+        {
+          "name": "storage.type.corbo",
+          "match": "\\b(?:fn|struct|enum|let|const|extend|alias)\\b"
+        },
+        {
+          "name": "storage.modifier.corbo",
+          "match": "\\b(?:pub|async|system)\\b"
+        },
+        {
+          "name": "storage.modifier.ownership.corbo",
+          "match": "!send\\b|\\b(?:read|retain|send|scope)\\b(?!\\s*\\()"
+        },
+        {
+          "name": "storage.modifier.provider.corbo",
+          "match": "\\bstorage(?=\\s*<)"
+        },
+        {
+          "name": "entity.name.function.constructor.corbo",
+          "match": "\\bnew\\b"
+        },
+        {
+          "name": "keyword.control.import.corbo",
+          "match": "\\buse\\b"
+        },
+        {
+          "name": "keyword.control.corbo",
+          "match": "\\b(?:if|else|match|loop|while|for|in|break|continue|return|yield|await|with|unchecked)\\b"
         }
+      ]
+    },
+    "expressions": {
+      "patterns": [
+        {
+          "name": "variable.language.self.corbo",
+          "match": "\\bself\\b"
+        },
+        {
+          "name": "support.function.builtin.corbo",
+          "match": "\\b(?:addrof|valueof|narrow)\\b"
+        },
+        {
+          "name": "support.type.primitive.corbo",
+          "match": "\\b(?:bool|char|str|[iu](?:8|16|32|64|size)|f(?:32|64))\\b"
+        },
+        {
+          "name": "variable.other.constant.corbo",
+          "match": "\\b(?:SIZE|ALIGN|[A-Z][A-Z0-9]*_[A-Z0-9_]+)\\b"
+        },
+        {
+          "name": "variable.other.constant.corbo",
+          "match": "\\b[A-Z][A-Z0-9]+\\b(?!\\s*[:<])"
+        },
+        {
+          "match": "\\b([A-Z][a-zA-Z0-9]*)(::)((?!SIZE\\b|ALIGN\\b)[A-Z][a-zA-Z0-9]*)\\b(?!\\s*::)",
+          "captures": {
+            "1": { "name": "entity.name.type.corbo" },
+            "2": { "name": "punctuation.accessor.corbo" },
+            "3": { "name": "constant.other.enum.corbo" }
+          }
+        },
+        {
+          "name": "entity.name.namespace.corbo",
+          "match": "\\b[a-z][a-zA-Z0-9_]*(?=\\s*::)"
+        },
+        {
+          "name": "entity.name.function.call.corbo",
+          "match": "\\b[a-z][a-zA-Z0-9_]*(?=\\s*(?:<[\\w\\s,:<>\\[\\]().]+>\\s*)?\\()"
+        },
+        {
+          "name": "variable.other.property.corbo",
+          "match": "(?<=\\.)[a-z][a-zA-Z0-9_]*\\b"
+        },
+        {
+          "name": "variable.parameter.corbo",
+          "match": "(?<=[(,|])\\s*\\K[a-z][a-zA-Z0-9_]*(?=\\s*:(?![:=]))"
+        },
+        {
+          "name": "variable.other.property.corbo",
+          "match": "\\b[a-z][a-zA-Z0-9_]*(?=\\s*:(?![:=]))"
+        },
+        {
+          "name": "entity.name.type.corbo",
+          "match": "\\b[A-Z][a-zA-Z0-9]*\\b"
+        },
+        {
+          "name": "keyword.operator.range.corbo",
+          "match": "\\.\\.=?"
+        },
+        {
+          "name": "keyword.operator.assignment.corbo",
+          "match": ":=|<<=|>>=|[-+*/%&|^]=|=(?!=|>)"
+        },
+        {
+          "name": "keyword.operator.propagation.corbo",
+          "match": "\\?"
+        },
+        {
+          "name": "keyword.operator.corbo",
+          "match": "=>|==|!=|<=|>=|&&|\\|\\||<<|>>|[-+*/%&|^!~<>]"
+        },
+        {
+          "name": "punctuation.accessor.corbo",
+          "match": "::|\\."
+        },
+        {
+          "name": "punctuation.separator.corbo",
+          "match": "[:,;]"
+        },
+        {
+          "name": "variable.other.readwrite.corbo",
+          "match": "\\b[a-z][a-zA-Z0-9_]*\\b"
+        }
+      ]
+    },
+    "native-options": {
+      "begin": "\\(",
+      "end": "\\)",
+      "patterns": [
+        { "include": "#literals" },
+        {
+          "match": "\\bincludes\\b",
+          "name": "entity.other.attribute-name.corbo"
+        }
+      ]
+    },
+    "native-operand": {
+      "name": "variable.other.interpolation.corbo",
+      "match": "\\$\\{[a-z][a-zA-Z0-9_]*\\}"
+    },
+    "cpp": {
+      "name": "meta.native.cpp.corbo",
+      "begin": "(@c\\+\\+)(?=\\s*(?:\\(|\\{|$))",
+      "end": "(?<=\\})|(?=[^\\s{(])",
+      "beginCaptures": {
+        "1": { "name": "keyword.other.native.corbo" }
+      },
+      "patterns": [
+        { "include": "#native-options" },
+        { "include": "#cpp-body" }
+      ]
+    },
+    "cpp-body": {
+      "name": "meta.block.cpp.corbo",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": { "name": "punctuation.section.block.begin.corbo" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.section.block.end.corbo" }
+      },
+      "patterns": [
+        { "include": "#native-operand" },
+        { "include": "#cpp-body" },
+        { "include": "source.cpp" }
+      ],
+      "contentName": "meta.embedded.block.cpp.corbo"
+    },
+    "c": {
+      "name": "meta.native.c.corbo",
+      "begin": "(@c)(?=\\s*(?:\\(|\\{|$))",
+      "end": "(?<=\\})|(?=[^\\s{(])",
+      "beginCaptures": {
+        "1": { "name": "keyword.other.native.corbo" }
+      },
+      "patterns": [
+        { "include": "#native-options" },
+        { "include": "#c-body" }
+      ]
+    },
+    "c-body": {
+      "name": "meta.block.c.corbo",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": { "name": "punctuation.section.block.begin.corbo" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.section.block.end.corbo" }
+      },
+      "patterns": [
+        { "include": "#native-operand" },
+        { "include": "#c-body" },
+        { "include": "source.c" }
+      ],
+      "contentName": "meta.embedded.block.c.corbo"
+    },
+    "assembly": {
+      "name": "meta.native.assembly.corbo",
+      "begin": "(@asm)(?=\\s*(?:\\(|\\{|$))",
+      "end": "(?<=\\})|(?=[^\\s{(])",
+      "beginCaptures": {
+        "1": { "name": "keyword.other.native.corbo" }
+      },
+      "patterns": [
+        { "include": "#native-options" },
+        { "include": "#assembly-body" }
       ]
     },
     "assembly-body": {
@@ -179,38 +408,36 @@
       "begin": "\\{",
       "end": "\\}",
       "patterns": [
+        { "include": "#comments" },
+        { "include": "#native-operand" },
         {
-          "include": "#comments"
-        },
-        {
-          "name": "variable.other.interpolation.corbo",
-          "match": "\\$\\{[A-Za-z_][A-Za-z_0-9]*\\}"
+          "name": "string.quoted.double.corbo",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.corbo",
+              "match": "\\\\[\"\\\\nrt0]"
+            }
+          ]
         },
         {
           "match": "(?:^|(?<=\\{))[ \\t]*([A-Za-z_.$][\\w.$]*|[0-9]+)(:)",
           "captures": {
-            "1": {
-              "name": "entity.name.label.assembly"
-            },
-            "2": {
-              "name": "punctuation.separator.label.assembly"
-            }
+            "1": { "name": "entity.name.label.assembly" },
+            "2": { "name": "punctuation.separator.label.assembly" }
           }
         },
         {
           "match": "(?:^|(?<=[{:]))[ \\t]*(\\.[A-Za-z_][\\w.]*)",
           "captures": {
-            "1": {
-              "name": "keyword.control.directive.assembly"
-            }
+            "1": { "name": "keyword.control.directive.assembly" }
           }
         },
         {
           "match": "(?:^|(?<=[{:]))[ \\t]*([A-Za-z][\\w.]*)(?=[ \\t}]|$)",
           "captures": {
-            "1": {
-              "name": "keyword.other.mnemonic.assembly"
-            }
+            "1": { "name": "keyword.other.mnemonic.assembly" }
           }
         },
         {
@@ -227,67 +454,39 @@
         }
       ],
       "beginCaptures": {
-        "0": {
-          "name": "punctuation.section.block.begin.corbo"
-        }
+        "0": { "name": "punctuation.section.block.begin.corbo" }
       },
       "endCaptures": {
-        "0": {
-          "name": "punctuation.section.block.end.corbo"
-        }
+        "0": { "name": "punctuation.section.block.end.corbo" }
       }
     },
-    "cpp": {
-      "begin": "(@c\\+\\+)(?=[ \\t]*(?:\\(|\\{|$))",
-      "end": "(?<=\\})|(?=[^\\s{(])",
-      "beginCaptures": {
-        "1": {
-          "name": "keyword.other.corbo"
-        }
-      },
-      "patterns": [
-        {
-          "include": "#cpp-options"
-        },
-        {
-          "include": "#cpp-body"
-        }
-      ]
-    },
-    "cpp-body": {
-      "contentName": "meta.embedded.block.cpp.corbo",
-      "begin": "\\{",
-      "end": "\\}",
-      "beginCaptures": {
-        "0": {
-          "name": "punctuation.section.block.begin.c"
-        }
-      },
-      "endCaptures": {
-        "0": {
-          "name": "punctuation.section.block.end.c"
-        }
-      },
-      "patterns": [
-        {
-          "include": "#cpp-body"
-        },
-        {
-          "include": "source.cpp"
-        }
-      ]
-    },
-    "cpp-options": {
+    "tuple": {
+      "name": "meta.group.corbo",
       "begin": "\\(",
       "end": "\\)",
       "patterns": [
+        { "include": "#tuple" },
+        { "include": "#code" }
+      ]
+    },
+    "partial-fields": {
+      "name": "meta.partial.corbo",
+      "begin": "\\{(?=\\s*[a-z][\\w.]*\\s*[,}])",
+      "end": "\\}",
+      "patterns": [
+        { "include": "#comments" },
         {
-          "include": "#strings"
+          "name": "variable.other.property.corbo",
+          "match": "\\b[a-z][a-zA-Z0-9_]*\\b"
         },
-        {
-          "match": "\\bincludes\\b",
-          "name": "entity.other.attribute-name.corbo"
-        }
+        { "include": "#expressions" }
+      ]
+    }
+  },
+  "injections": {
+    "L:meta.embedded.block.cpp.corbo -comment -string, L:meta.embedded.block.c.corbo -comment -string": {
+      "patterns": [
+        { "include": "#native-operand" }
       ]
     }
   }

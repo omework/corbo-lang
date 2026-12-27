@@ -4,6 +4,7 @@
 - [x] Check the mapping from 107 earlier files and the three target selections.
 - [x] Exercise the example package, selected clients and native runtime on macOS.
 - [x] Refresh both READMEs, guides and generated source indexes.
+- [x] Align [VS Code highlighting](../ide/vscode/README.md) with the current syntax and test the optional Corbo Night theme.
 - [ ] Extend verification to the remaining clients and native Linux and Windows runs.
 
 See the [cycle report](cycles/STDLIB_45B3684.md) and [guides](README.md). Earlier checklists follow.

@@ -1,8 +1,8 @@
 {
   "name": "corbo",
   "displayName": "Corbo",
-  "description": "Syntax highlighting and editing support for Corbo source files",
-  "version": "0.1.2",
+  "description": "Corbo syntax, native blocks and the optional Corbo Night color theme",
+  "version": "0.2.0",
   "publisher": "omework",
   "license": "MIT OR Apache-2.0",
   "engines": {
@@ -13,7 +13,8 @@
     "url": "https://github.com/omework/corbo-lang.git"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Themes"
   ],
   "contributes": {
     "languages": [
@@ -35,9 +36,24 @@
         "scopeName": "source.corbo",
         "path": "./syntaxes/corbo.tmLanguage.json",
         "embeddedLanguages": {
+          "meta.embedded.block.c.corbo": "c",
           "meta.embedded.block.cpp.corbo": "cpp"
         }
       }
+    ],
+    "themes": [
+      {
+        "label": "Corbo Night",
+        "uiTheme": "vs-dark",
+        "path": "./themes/corbo-night.json"
+      }
     ]
+  },
+  "devDependencies": {
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.2.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.cjs"
   }
 }

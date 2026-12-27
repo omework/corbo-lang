@@ -5,6 +5,7 @@
 | Inventory | 107 original files accounted for, 64 modules selected on each of three targets |
 | Native macOS arm64 | Shared README program, 25 clients, 4 socket cleanup scenarios and 2 runtime tests passed |
 | Linux and Windows | Module imports through C++ emission only |
+| [VS Code 0.2.0](cycles/VSCODE_0_2.md) | Six tokenizer and theme checks passed with and without the bundled C/C++ grammars |
 
 See the [report and commands](cycles/STDLIB_45B3684.md). Earlier verification records follow.
 

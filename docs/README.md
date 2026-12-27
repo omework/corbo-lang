@@ -10,6 +10,7 @@ parameter, a bounded collection and a pending operation in one short program.
 
 | Task | Guide | Source or test |
 | --- | --- | --- |
+| Highlight Corbo in VS Code | [Installation and Corbo Night](../ide/vscode/README.md) | [Syntax tests](../ide/vscode/test/highlighting.test.cjs) |
 | Build a file or package with this library | [Compiler setup](COMPILER_REPOSITORY.md) | [Package manifest](../examples/current/package.toml) |
 | Grow storage, reuse a slot or look up a key | [Collections](COLLECTIONS_API.md) · [Hash maps](HASH_MAP.md) | [Pool](../stdlib/tests/pool.crb) |
 | Process a sequence | [Iterators](ITERATORS.md) | [Map](../stdlib/tests/iter_map.crb) |
