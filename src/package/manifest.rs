@@ -236,6 +236,30 @@ impl Manifest {
                 path: path.to_owned(),
                 line: number + 1,
                 column: 1,
+                diagnostic: {
+                    use crate::diagnostics::{Diagnostic, DiagnosticCode, SourceLocation};
+                    let start = text
+                        .split_inclusive('\n')
+                        .take(number)
+                        .map(|s| s.chars().count())
+                        .sum::<usize>();
+                    let span = crate::ast::Span {
+                        start,
+                        end: start + line.chars().count(),
+                        line: number + 1,
+                        column: 1,
+                    };
+                    let at = SourceLocation {
+                        path: path.to_owned(),
+                        span,
+                        source: Some(text.into()),
+                    };
+                    Some(Box::new(Diagnostic::new(
+                        DiagnosticCode::E0001,
+                        at,
+                        s.clone(),
+                    )))
+                },
                 message: s,
             };
             let line = uncomment(line).trim();

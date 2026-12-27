@@ -5,6 +5,7 @@ mod sources;
 pub use graph::{Graph, LoadOptions, NativeProjects, Package};
 pub use manifest::{Dependency, Manifest, ProjectKind, ProjectOptions, binary_name, identifier};
 pub use sources::{LoadedProgram, SourceFile, SourceMap, load_sources};
+pub(crate) use sources::{SourceCache, load_sources_with};
 use std::{
     fmt,
     path::{Path, PathBuf},
@@ -16,6 +17,7 @@ pub struct PackageError {
     pub line: usize,
     pub column: usize,
     pub message: String,
+    pub(crate) diagnostic: Option<Box<crate::diagnostics::Diagnostic>>,
 }
 impl PackageError {
     pub(crate) fn new(path: impl Into<PathBuf>, message: impl Into<String>) -> Self {
@@ -24,6 +26,7 @@ impl PackageError {
             line: 1,
             column: 1,
             message: message.into(),
+            diagnostic: None,
         }
     }
     pub(crate) fn io(path: &Path, error: std::io::Error) -> Self {

@@ -132,6 +132,7 @@ fn prepared(
         span: None,
         error,
         detail: None,
+            transfer: None,
     };
     let mut prepared = crate::ownership::analysis::prepare(&program, &report).unwrap();
     prepared.effects.generate_finalizers(&prepared.shapes);

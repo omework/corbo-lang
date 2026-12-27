@@ -173,34 +173,107 @@ fn parse(
     text: &str,
     parser: &cst::consumer::CompiledParser<'_>,
 ) -> Result<ast::SourceFile, PackageError> {
-    let mut input = cst::consumer::Source::new(text);
-    let tree = crate::timing::measure("cst", || parser.parse(&mut input)).map_err(|e| {
-        let start = match &e {
-            cst::consumer::ParseError::UnexpectedInput { start, .. }
-            | cst::consumer::ParseError::Ambiguous { start, .. } => *start,
-            _ => 0,
-        };
-        let prefix = text.chars().take(start).collect::<Vec<_>>();
-        let line = prefix.iter().filter(|c| **c == '\n').count() + 1;
-        let column = prefix.iter().rev().take_while(|c| **c != '\n').count() + 1;
-        PackageError {
-            path: path.to_owned(),
+    use crate::diagnostics::{Applicability, Diagnostic, DiagnosticCode::*, SourceLocation};
+    use cst::consumer::ParseError;
+    let located = |start: usize, end: usize| {
+        let mut line = 1;
+        let mut column = 1;
+        for c in text.chars().take(start) {
+            if c == '\n' {
+                line += 1;
+                column = 1
+            } else {
+                column += 1
+            }
+        }
+        Span {
+            start,
+            end,
             line,
             column,
-            message: format!("syntax: {e}"),
         }
+    };
+    let issue = |code, span: Span, message: String| {
+        Diagnostic::new(
+            code,
+            SourceLocation {
+                path: path.to_owned(),
+                span,
+                source: Some(text.into()),
+            },
+            message,
+        )
+    };
+    let fail = |d: Diagnostic| PackageError {
+        path: path.to_owned(),
+        line: d.span.line,
+        column: d.span.column,
+        message: format!("syntax: {}", d.message),
+        diagnostic: Some(Box::new(d)),
+    };
+    let mut input = cst::consumer::Source::new(text);
+    let mut hints = vec![];
+    let tree = crate::timing::measure("cst", || {
+        parser.parse_with_expectations(&mut input, Some(&mut hints))
+    })
+    .map_err(|e| {
+        let d = match e {
+            ParseError::UnexpectedInput { start, end } => {
+                let found = text.chars().nth(start).map_or_else(
+                    || "end of file".to_owned(),
+                    |c| format!("`{}`", c.escape_default()),
+                );
+                let mut d = issue(E0102, located(start, end), format!("unexpected {found}"));
+                // Only suggest punctuation accepted by this chart. Confirm a unique
+                // complete parse with the same grammar, never publish the repaired AST.
+                for (offset, c) in hints.into_iter().take(6) {
+                    let mut candidate = text.to_owned();
+                    let byte = text
+                        .char_indices()
+                        .nth(offset)
+                        .map_or(text.len(), |(i, _)| i);
+                    candidate.insert(byte, c);
+                    if parser
+                        .parse(&mut cst::consumer::Source::new(&candidate))
+                        .is_ok()
+                    {
+                        d.code = if c == ';' { E0101 } else { E0102 };
+                        d.message = format!("expected `{c}` here");
+                        d.primary.location.span = located(offset, offset);
+                        d.edit(
+                            if c == ';' {
+                                Applicability::Automatic
+                            } else {
+                                Applicability::RequiresReview
+                            },
+                            format!("Insert `{c}`"),
+                            c.to_string(),
+                        );
+                        break;
+                    }
+                }
+                d
+            }
+            ParseError::Ambiguous { start, end, .. } => {
+                issue(E0103, located(start, end), "ambiguous syntax".into())
+            }
+            ParseError::NativeSyntax {
+                start,
+                end,
+                message,
+            } => issue(E0104, located(start, end), message),
+            _ => issue(E0105, located(0, 0), "could not read this source".into()),
+        };
+        let mut d = d;
+        if d.suggestions.is_empty() {
+            d.help(d.code.explanation())
+        }
+        fail(d)
     })?;
     crate::driver::dump::write("cst", Some(path), &tree)
         .map_err(|e| PackageError::new(path, format!("stage output: {e}")))?;
-    let built =
-        crate::timing::measure("ast", || ast::Builder::new().source_file(&tree)).map_err(|e| {
-            PackageError {
-                path: path.to_owned(),
-                line: e.span.line,
-                column: e.span.column,
-                message: format!("AST: {e}"),
-            }
-        })?;
+    let built = crate::timing::measure("ast", || ast::Builder::new().source_file(&tree))
+        .map_err(|e| fail(issue(E0105, e.span, e.message)))?;
     crate::driver::dump::write("ast", Some(path), &built)
         .map_err(|e| PackageError::new(path, format!("stage output: {e}")))?;
     Ok(built)
@@ -212,10 +285,54 @@ pub fn load_sources(
     graph: &Graph,
     compilation: CompilationTarget,
 ) -> Result<LoadedProgram, PackageError> {
+    load_sources_with(target, graph, compilation, None)
+}
+
+/// Only pre-registration trees can be reused. Node and scope identities
+/// belong exclusively to the Program that registered its own copy.
+#[derive(Default)]
+pub(crate) struct SourceCache {
+    pub overlays: HashMap<PathBuf, Arc<str>>,
+    trees: HashMap<PathBuf, (Arc<str>, ast::SourceFile)>,
+}
+impl SourceCache {
+    pub fn clear(&mut self) {
+        self.trees.clear();
+    }
+}
+pub(crate) fn load_sources_with(
+    target: &Target,
+    graph: &Graph,
+    compilation: CompilationTarget,
+    mut cache: Option<&mut SourceCache>,
+) -> Result<LoadedProgram, PackageError> {
     let mut modules = BTreeMap::new();
     for (name, package) in &graph.packages {
         let key = name.as_str();
         index(&package.source, key, name, 0, &mut modules)?;
+        if let Some(cache) = cache.as_ref() {
+            for path in cache.overlays.keys() {
+                let Some(dir) = path
+                    .parent()
+                    .and_then(|d| d.strip_prefix(&package.source).ok())
+                else {
+                    continue;
+                };
+                let mut module = key.to_owned();
+                for part in dir {
+                    module.push_str("::");
+                    module.push_str(&part.to_string_lossy());
+                }
+                if let Some(m) = modules.get_mut(&module)
+                    && is_source(path)
+                    && !m.files.contains(path)
+                    && !path.exists()
+                {
+                    m.files.push(path.clone());
+                    m.files.sort();
+                }
+            }
+        }
     }
     if target.root.is_none() {
         modules.insert(
@@ -227,7 +344,11 @@ pub fn load_sources(
         );
     }
     let selected = if let Some(file) = &target.file {
-        if !file.is_file() {
+        if !file.is_file()
+            && !cache
+                .as_ref()
+                .is_some_and(|c| c.overlays.contains_key(file))
+        {
             return Err(PackageError::new(file, "selected source file is missing"));
         }
         modules
@@ -294,9 +415,27 @@ pub fn load_sources(
             let mut ast = empty();
             let mut origins = vec![];
             for path in files {
-                let text = crate::timing::measure("source_read", || std::fs::read_to_string(&path))
-                    .map_err(|e| PackageError::io(&path, e))?;
-                let parsed = parse(&path, &text, &parser)?;
+                let text: Arc<str> = match cache.as_ref().and_then(|c| c.overlays.get(&path)) {
+                    Some(s) => s.clone(),
+                    None => {
+                        crate::timing::measure("source_read", || std::fs::read_to_string(&path))
+                            .map_err(|e| PackageError::io(&path, e))?
+                            .into()
+                    }
+                };
+                let parsed = if let Some((_, ast)) = cache
+                    .as_ref()
+                    .and_then(|c| c.trees.get(&path))
+                    .filter(|(t, _)| t == &text)
+                {
+                    ast.clone()
+                } else {
+                    let ast = parse(&path, &text, &parser)?;
+                    if let Some(c) = cache.as_mut() {
+                        c.trees.insert(path.clone(), (text.clone(), ast.clone()));
+                    }
+                    ast
+                };
                 crate::driver::dump::text("source", Some(&path), &text)
                     .map_err(|e| PackageError::new(&path, format!("stage output: {e}")))?;
                 let mut local_refs = vec![];
@@ -305,10 +444,7 @@ pub fn load_sources(
                 references.extend(local_refs.into_iter().map(|p| (key.clone(), p)));
                 imports.extend(local_imports.into_iter().map(|p| (key.clone(), p)));
                 let source = source_map.files.len();
-                source_map.files.push(SourceFile {
-                    path,
-                    text: text.into(),
-                });
+                source_map.files.push(SourceFile { path, text });
                 if ast.items.is_empty() {
                     ast.syntax = parsed.syntax.clone();
                     ast.span = parsed.span;

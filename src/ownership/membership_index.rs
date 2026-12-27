@@ -119,9 +119,9 @@ mod tests {
     #[test]
     fn single_point_and_equal_start_spans_keep_exclusive_endpoints() {
         let index = MembershipIndex::new([(5..6, 1), (5..100, 2), (5..6, 3)]);
-        assert_eq!(index.at(4), vec![]);
+        assert!(index.at(4).is_empty());
         assert_eq!(index.at(5), vec![1, 2, 3]);
         assert_eq!(index.at(6), vec![2]);
-        assert_eq!(index.at(100), vec![]);
+        assert!(index.at(100).is_empty());
     }
 }

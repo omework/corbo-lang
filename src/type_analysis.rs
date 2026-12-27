@@ -1,4 +1,8 @@
 //! Transactional orchestration and completion checks for type resolution.
+use crate::diagnostics::{
+    DiagnosticCode,
+    typing::{Detail, Explain},
+};
 use crate::{
     ast::{NodeId, Span},
     body_typer::BodyKey,
@@ -13,6 +17,7 @@ pub struct TypeAnalysisError {
     pub stage: &'static str,
     pub context: Option<BodyKey>,
     pub message: String,
+    pub(crate) diagnostic: Detail,
 }
 impl fmt::Display for TypeAnalysisError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -50,6 +55,7 @@ impl TypeAnalyzer {
                             span: e.span,
                             stage: $name,
                             context: None,
+                            diagnostic: e.kind.explain(&draft),
                             message: e.to_string(),
                         })
                         .collect::<Vec<_>>()
@@ -111,6 +117,7 @@ impl TypeAnalyzer {
                     span: e.span,
                     stage: "generic bodies",
                     context: e.context.clone(),
+                    diagnostic: e.kind.explain(&draft),
                     message: e.to_string(),
                 })
                 .collect::<Vec<_>>()
@@ -125,6 +132,7 @@ impl TypeAnalyzer {
                     node_id: e.node_id,
                     span: e.span,
                     stage: "send contracts",
+                    diagnostic: Detail(DiagnosticCode::E0309, e.message.clone(), e.not_send),
                     context: e.context.clone(),
                     message: e.to_string(),
                 })
@@ -143,6 +151,11 @@ fn issue(
     message: impl Into<String>,
 ) -> TypeAnalysisError {
     TypeAnalysisError {
+        diagnostic: Detail(
+            DiagnosticCode::E0308,
+            "type inference left an unresolved requirement".into(),
+            None,
+        ),
         node_id: node,
         span: program.node(node).unwrap().span(),
         stage,

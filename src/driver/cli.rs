@@ -1,11 +1,12 @@
 use super::*;
+use crate::diagnostics::{DiagnosticCode, SourceLocation};
 use std::{
     ffi::OsString,
     io::{IsTerminal, Write},
     time::Duration,
 };
 
-const USAGE: &str = "usage: corboc new NAME\n       corboc check [FILE|PACKAGE] [--watch] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc build [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--cxx COMPILER] [--profile debug|release] [--cpu CPU] [--tune CPU] [--target OS-ARCH] [--dump-stages DIR]\n       corboc emit-cpp [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]";
+const USAGE: &str = "usage: corboc new NAME\n       corboc lsp [--stdio] [--stdlib-dir DIR] [--target OS-ARCH]\n       corboc check [FILE|PACKAGE] [--watch] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc build [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--cxx COMPILER] [--profile debug|release] [--cpu CPU] [--tune CPU] [--target OS-ARCH] [--dump-stages DIR]\n       corboc emit-cpp [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc explain CODE\n       Use --error-format json for structured diagnostics on stderr.";
 
 #[derive(Debug)]
 struct Options {
@@ -14,6 +15,7 @@ struct Options {
     output: Option<PathBuf>,
     dump_stages: Option<PathBuf>,
     watch: bool,
+    json: bool,
     target: Option<package::Target>,
     load: LoadOptions,
     cxx: Option<OsString>,
@@ -35,6 +37,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
         output: None,
         dump_stages: None,
         watch: false,
+        json: false,
         target: None,
         load: LoadOptions::default(),
         cxx: None,
@@ -57,6 +60,12 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                     result.dump_stages = Some(PathBuf::from(
                         args.next().ok_or("missing stage-output directory")?,
                     ));
+                }
+                "--error-format" if !result.json => {
+                    if args.next().is_none_or(|a| a != "json") {
+                        return Err("expected --error-format json".into());
+                    }
+                    result.json = true;
                 }
                 "--watch" if result.command == "check" && !result.watch => result.watch = true,
                 "-o" if matches!(result.command.as_str(), "build" | "emit-cpp")
@@ -128,9 +137,19 @@ fn clear_terminal() {
     }
 }
 
-fn diagnostics(errors: Vec<Diagnostic>) {
+fn diagnostics(errors: Vec<Diagnostic>, json: bool) {
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::Value::Array(errors.iter().map(Diagnostic::json).collect())
+        );
+        return;
+    }
+    let color = std::io::stderr().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none()
+        && !std::env::var("TERM").is_ok_and(|v| v == "dumb");
     for error in errors {
-        eprint!("{error}");
+        eprint!("{}", error.render(color));
     }
 }
 
@@ -146,7 +165,10 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
     {
         Ok(session) => session,
         Err(error) => {
-            eprintln!("stage output: {error}");
+            diagnostics(
+                vec![PackageError::new(&options.input, format!("stage output: {error}")).into()],
+                options.json,
+            );
             return (false, tracker);
         }
     };
@@ -162,7 +184,9 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
             let _ = tracker.root(&options.input);
         }
     }
-    eprintln!("Checking {}", options.input.display());
+    if !options.json {
+        eprintln!("Checking {}", options.input.display());
+    }
     let checked = (|| {
         let target = options
             .target
@@ -190,7 +214,9 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
             return Err(scan_errors);
         }
         if options.command == "check" {
-            eprintln!("Finished check: {}", options.input.display());
+            if !options.json {
+                eprintln!("Finished check: {}", options.input.display());
+            }
             return Ok(());
         }
         // Continue the same pipeline with executable backend IR and C++ emission.
@@ -226,24 +252,34 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
                     checked.loaded.program.target().unwrap(),
                 )
             })
-            .map_err(|e| vec![e.into()])?;
+            .map_err(|e| vec![Diagnostic::native(e)])?;
             dump::native(&output).map_err(|e| {
                 vec![PackageError::new(&output, format!("stage output: {e}")).into()]
             })?;
-            eprintln!("Built {}", output.display());
+            if !options.json {
+                eprintln!("Built {}", output.display());
+            }
         }
         Ok(())
     })();
     if let Some(session) = &dumps {
         if let Err(error) = session.finish(result.is_ok()) {
-            eprintln!("stage output: {error}");
+            diagnostics(
+                vec![PackageError::new(&options.input, format!("stage output: {error}")).into()],
+                options.json,
+            );
             return (false, tracker);
         }
     }
     match result {
-        Ok(()) => (true, tracker),
+        Ok(()) => {
+            if options.json {
+                diagnostics(vec![], true);
+            }
+            (true, tracker)
+        }
         Err(errors) => {
-            diagnostics(errors);
+            diagnostics(ordered(errors), options.json);
             (false, tracker)
         }
     }
@@ -262,10 +298,69 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         return 0;
     }
 
+    if args.first().is_some_and(|a| a == "lsp") {
+        let mut options = args.into_iter().skip(1);
+        let mut load = LoadOptions::default();
+        let mut target = None;
+        while let Some(flag) = options.next() {
+            match flag.to_str() {
+                Some("--stdio") => continue,
+                Some("--stdlib-dir") => {
+                    if let Some(dir) = options.next() {
+                        load.stdlib = Some(dir.into());
+                        continue;
+                    }
+                }
+                Some("--target") => {
+                    if let Some(t) = options.next().and_then(|v| v.into_string().ok())
+                        && let Ok(parsed) = profile::parse_target(&t)
+                    {
+                        target = Some(parsed);
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            eprintln!("{USAGE}");
+            return 2;
+        }
+        return lsp::run(load, target);
+    }
+    if args.first().is_some_and(|a| a == "explain") {
+        if args.len() == 2
+            && let Some(code) = args[1].to_str().and_then(DiagnosticCode::parse)
+        {
+            println!(
+                "{} ({})\n\n{}",
+                code.id(),
+                code.stage().name(),
+                code.explanation()
+            );
+            return 0;
+        }
+        eprintln!(
+            "error[E0002]: expected a known diagnostic code, for example `corboc explain E0401`"
+        );
+        return 2;
+    }
+    let json = args
+        .windows(2)
+        .any(|w| w[0] == "--error-format" && w[1] == "json");
     let mut options = match parse(args.into_iter()) {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("{e}");
+            diagnostics(
+                vec![Diagnostic::new(
+                    DiagnosticCode::E0002,
+                    SourceLocation {
+                        path: "<command>".into(),
+                        source: None,
+                        span: Default::default(),
+                    },
+                    e,
+                )],
+                json,
+            );
             return 2;
         }
     };
@@ -284,11 +379,15 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         };
         return match package::create(&cwd, name) {
             Ok(path) => {
-                eprintln!("Created {}", path.display());
+                if options.json {
+                    diagnostics(vec![], true)
+                } else {
+                    eprintln!("Created {}", path.display());
+                }
                 0
             }
             Err(e) => {
-                eprintln!("{e}");
+                diagnostics(vec![e.into()], options.json);
                 1
             }
         };
@@ -298,7 +397,9 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     if !options.watch {
         return if once(&options).0 { 0 } else { 1 };
     }
-    clear_terminal();
+    if !options.json {
+        clear_terminal();
+    }
     let (_, mut tracker) = once(&options);
     // A target resolution failure still watches its original identity.
     if tracker.inputs.roots.is_empty() && tracker.inputs.files.is_empty() {
@@ -309,17 +410,21 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         }
     }
     let mut debounce = watch::Debounce::new(tracker.before.clone());
-    eprintln!(
-        "Watching {} (250ms; Ctrl-C to stop)",
-        options.input.display()
-    );
+    if !options.json {
+        eprintln!(
+            "Watching {} (250ms; Ctrl-C to stop)",
+            options.input.display()
+        );
+    }
     loop {
         std::thread::sleep(Duration::from_millis(250));
         if debounce.update(tracker.inputs.snapshot()) {
             if options.target.is_none() {
                 options.target = package::Target::resolve(&options.input).ok();
             }
-            clear_terminal();
+            if !options.json {
+                clear_terminal();
+            }
             let (_, mut next) = once(&options);
             if next.inputs.roots.is_empty() && next.inputs.files.is_empty() {
                 next = tracker;
@@ -327,10 +432,12 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
             }
             tracker = next;
             debounce = watch::Debounce::new(tracker.before.clone());
-            eprintln!(
-                "Watching {} (250ms; Ctrl-C to stop)",
-                options.input.display()
-            );
+            if !options.json {
+                eprintln!(
+                    "Watching {} (250ms; Ctrl-C to stop)",
+                    options.input.display()
+                );
+            }
         }
     }
 }

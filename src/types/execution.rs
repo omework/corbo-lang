@@ -382,7 +382,7 @@ pub(crate) fn analyze_context(
                     program.type_of_symbol(symbol).unwrap()
                 };
                 if let Some(member) = types::member_ops::select(&mut s, &mut members, field, owner)
-                    .map_err(|e| vec![error(node, CallErrorKind::Member(format!("{e:?}")))])?
+                    .map_err(|e| vec![error(node, CallErrorKind::Member(e))])?
                 {
                     if let Some(ty) = member.ty {
                         let known = s.graph.instantiate(ty, &owner_variables, &s.types);
@@ -405,7 +405,7 @@ pub(crate) fn analyze_context(
                                 .map(|call| call.return_type),
                         )
                         .map_err(|e| {
-                            vec![error(node, CallErrorKind::Callable(format!("{e:?}")))]
+                            vec![error(node, CallErrorKind::Callable(e))]
                         })?;
                         let mut interface = interface;
                         let base = match s.types.get(member.owner) {
@@ -837,7 +837,7 @@ pub(crate) fn analyze_context(
                 if members.get(node).is_some_and(|m| m.owner != owner) {
                     if let Some(member) =
                         types::member_ops::select(&mut s, &mut members, field, owner).map_err(
-                            |e| vec![error(node, CallErrorKind::Member(format!("{e:?}")))],
+                            |e| vec![error(node, CallErrorKind::Member(e))],
                         )?
                     {
                         if member.signature.is_some() {

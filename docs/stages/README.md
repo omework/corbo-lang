@@ -289,3 +289,4 @@ defines the validation architecture; state storage alone is not a proof.
 - [121 — Future execution, Babi and OS threads](121-async-execution.md)
 - [122 — Explicit partial parameters and disjoint TCP halves](122-partial-parameters-and-tcp.md)
 - [123 — CMake libraries in Corbo packages](123-cmake-dependencies.md)
+- [124 — Structured diagnostics and corboc lsp](124-diagnostics-and-lsp.md)

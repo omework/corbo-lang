@@ -24,6 +24,7 @@ pub struct OwnershipError {
     pub span: Option<Span>,
     pub error: ValidationError,
     pub detail: Option<String>,
+    pub transfer: Option<(crate::symbol::SymbolId, NodeId, ActionKind)>,
 }
 impl fmt::Display for OwnershipError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -70,7 +71,8 @@ fn ownership_error(
                                 },
                                 Component::Index(index) => path.push_str(&format!("[{index}]")),
                                 Component::Interval(bounds, _) => path.push_str(&format!("[{}..{}]", bounds.start, bounds.end)),
-                                other => path.push_str(&format!(".{other:?}")),
+                                Component::Target => path.push_str(" (target)"),
+                                Component::Selected(_) | Component::Element(_) => path.push_str("[…]"),
                             }
                         }
                         path
@@ -114,6 +116,7 @@ fn ownership_error(
         span: node.and_then(|n| program.node(n)).map(|n| n.span()),
         error,
         detail,
+        transfer: None,
     }
 }
 

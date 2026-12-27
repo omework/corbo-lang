@@ -14,8 +14,8 @@ pub enum CallErrorKind {
     Arity { expected: usize, actual: usize },
     CannotInfer(Vec<SymbolId>),
     Constraint(String),
-    Member(String),
-    Callable(String),
+    Member(crate::member_resolver::MemberErrorKind),
+    Callable(crate::callable_resolver::CallableErrorKind),
     Operator(String),
     Value(String),
 }

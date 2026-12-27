@@ -105,6 +105,16 @@ impl<'g> CompiledParser<'g> {
     }
 
     pub(crate) fn parse(&self, source: &mut Source) -> Result<cst::Node, ParseError> {
+        self.parse_with_expectations(source, None)
+    }
+
+    /// Keep terminal candidates from the failed chart for editor diagnostics.
+    /// No extra state is recorded on the successful path.
+    pub(crate) fn parse_with_expectations(
+        &self,
+        source: &mut Source,
+        hints: Option<&mut Vec<(usize, char)>>,
+    ) -> Result<cst::Node, ParseError> {
         let start = source.position();
         // Source's standalone API keeps its existing comment-skipping behavior.
         // Parser needs original characters to preserve trivia and quoted //.
@@ -128,6 +138,28 @@ impl<'g> CompiledParser<'g> {
         stages.seed();
         stages.run();
         let result = stages.result(start, end);
+        if matches!(result, Err(ParseError::UnexpectedInput { .. }))
+            && let Some(hints) = hints
+        {
+            // Character rules are seeded directly. A request at the frontier
+            // captures punctuation even when its character never arrived.
+            for &(rule, at) in stages.calls.keys() {
+                if at == 0 || at != stages.furthest {
+                    continue;
+                }
+                let token = match self.graph.rules[rule].name {
+                    "SEMICOLON" => ';',
+                    "RIGHT_PARENT" => ')',
+                    "RIGHT_BRACKET" => ']',
+                    "RIGHT_BRACE" => '}',
+                    "COMMA" => ',',
+                    _ => continue,
+                };
+                hints.push((input.chars[at - 1].end, token));
+            }
+            hints.sort_unstable_by_key(|&(at, c)| (std::cmp::Reverse(at), c != ';', c));
+            hints.dedup();
+        }
         match result {
             Ok(node) => {
                 source.commit(end).map_err(ParseError::Source)?;

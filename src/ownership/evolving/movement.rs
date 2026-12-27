@@ -437,6 +437,21 @@ impl Engine<'_> {
         });
         match outcome {
             Ok(value) => {
+                if !matches!(movement, Movement::Relocate(_) | Movement::Carry(_))
+                    && let Some(LabelOrigin::Binding(symbol)) = self.ids.label_origin(source.label)
+                    && let Some(action) = value.actions.first()
+                    && matches!(action.kind, ActionKind::Acquire | ActionKind::Retain | ActionKind::Move)
+                {
+                    self.transfer_sites.insert(
+                        source.label,
+                        crate::ownership::engine::TransferSite {
+                            symbol,
+                            path: source.path.clone(),
+                            cursor: state.cursor().clone(),
+                            kind: action.kind,
+                        },
+                    );
+                }
                 self.ids.commit(checkpoint);
                 Ok(value)
             }

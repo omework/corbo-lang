@@ -289,7 +289,17 @@ impl fmt::Display for ValidationError {
 }
 impl std::error::Error for ValidationError {}
 
+pub(super) struct TransferSite {
+    pub symbol: SymbolId,
+    pub path: Vec<Component>,
+    pub cursor: InstructionCursor,
+    pub kind: ActionKind,
+}
+
 pub struct Engine<'a> {
+    /// Last transfer site per named binding. Diagnostic evidence only, never
+    /// consulted for validation, convergence, or memory planning.
+    pub(super) transfer_sites: std::collections::HashMap<LabelId, TransferSite>,
     pub(super) ids: &'a mut OwnershipIdentities,
     pub(super) symbols: &'a SymbolTable,
     pub(super) types: &'a TypeTable,
@@ -310,6 +320,7 @@ impl<'a> Engine<'a> {
             ids,
             symbols,
             types,
+            transfer_sites: Default::default(),
             permissions: true,
             #[cfg(test)]
             cleanup: None,

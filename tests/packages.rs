@@ -1304,7 +1304,7 @@ fn repeated_escape_stops_at_planning_without_publishing_a_binary() {
     assert!(!result.status.success());
     let diagnostic = String::from_utf8_lossy(&result.stderr);
     assert!(
-        diagnostic.contains("memory planning") && diagnostic.contains("RepeatedEscape"),
+        diagnostic.contains("memory planning") && diagnostic.contains("E0602"),
         "{diagnostic}"
     );
     assert!(!t.0.join("escape").exists());
@@ -1629,7 +1629,7 @@ fn guarded_empty_binary_input_runs_but_unconditional_access_stops_before_plannin
     assert!(!result.status.success());
     let diagnostic = String::from_utf8_lossy(&result.stderr);
     assert!(
-        diagnostic.contains("ownership") && diagnostic.contains("Bounds(OutOfBounds)"),
+        diagnostic.contains("ownership") && diagnostic.contains("E0410"),
         "{diagnostic}"
     );
     assert!(!t.0.join("invalid").exists());
@@ -1701,7 +1701,7 @@ fn main()i64 {
     );
     let masked = t.run(&["check", "masked.crb"]);
     assert!(!masked.status.success());
-    assert!(String::from_utf8_lossy(&masked.stderr).contains("Inactive"));
+    assert!(String::from_utf8_lossy(&masked.stderr).contains("E0402"));
 
     // Keep the larger reproducer with declared return sources. Its numeric verification
     // branches previously exceeded practical ownership analysis time (OWN-013).
@@ -1750,7 +1750,7 @@ fn a_call_cannot_widen_a_byte_range_or_grow_a_read_input() {
         let diagnostic = String::from_utf8_lossy(&result.stderr);
         assert!(!result.status.success(), "{body}");
         assert!(
-            diagnostic.contains("Bounds(OutOfBounds)"),
+            diagnostic.contains("E0410"),
             "{body} {diagnostic}"
         );
     }
@@ -1841,7 +1841,7 @@ mod scoped_handles {
         "#;
         execute(&format!("{declarations}{main}"), &[]);
         let conflict = main.replace("held.use_counter();", "c.increment();");
-        reject(&format!("{declarations}{conflict}"), "Inactive");
+        reject(&format!("{declarations}{conflict}"), "E0402");
         let escape = r#"
             fn leak() Result<Option<Holder>,i64> {
                 let c = Counter::new();
@@ -1849,7 +1849,7 @@ mod scoped_handles {
             }
             fn main() { let x = leak(); }
         "#;
-        reject(&format!("{declarations}{escape}"), "ScopedEscape");
+        reject(&format!("{declarations}{escape}"), "E0403");
     }
 
     #[test]
@@ -1945,11 +1945,11 @@ mod scoped_handles {
     fn exclusive_positions_are_restored_only_when_the_active_holder_ends() {
         let prelude = "use std::Handle; struct F{new(){}pub fn b(self){}} fn take(x:retain F){}";
         for (body, reason) in [
-            ("let h=Handle::new(F::new());", "NoRestitutionOrigin"),
-            ("let h=Handle::new(f);let k=Handle::new(f);", "Inactive"),
-            ("let h=Handle::new(f);let y:=*h;h.b();", "Unavailable"),
-            ("let h=Handle::new(f);take(*h);", "ExistingObligation"),
-            ("let h=Handle::new(f);f.b();", "Inactive"),
+            ("let h=Handle::new(F::new());", "E0405"),
+            ("let h=Handle::new(f);let k=Handle::new(f);", "E0402"),
+            ("let h=Handle::new(f);let y:=*h;h.b();", "E0402"),
+            ("let h=Handle::new(f);take(*h);", "E0404"),
+            ("let h=Handle::new(f);f.b();", "E0402"),
         ] {
             reject(
                 &format!("{prelude}fn main(){{let f=F::new();{body}}}"),
@@ -1962,7 +1962,7 @@ mod scoped_handles {
         );
         reject(
             "use std::Handle;struct F{n:i64;new(){self.n=0;}pub fn b(self){self.n+=1;}}fn change(h:read Handle<F>){h.b();}fn main(){let f=F::new();let h=Handle::new(f);change(h);}",
-            "ReadOnly",
+            "E0501",
         );
     }
 
@@ -2025,22 +2025,22 @@ mod scoped_handles {
                 direct,
                 "let h=Handle<[u8]>::new(self.bytes); return Parts::new(h);",
             ),
-            "ScopedEscape",
+            "E0403",
         );
         reject(
             &source.replace(
                 direct,
                 "let local=Data::new(); return Parts::new(Handle<[u8]>::new(local.bytes));",
             ),
-            "EscapingLocalTarget",
+            "E0408",
         );
         let other = source.replace(direct, "return Parts::new(wrap(self.bytes));")
             + "fn wrap(v:read [u8]) scope Handle<[u8]> #(return:v){return Handle<[u8]>::new(v);}";
-        reject(&other, "ScopedEscape");
-        reject(&source.replace(") scope Parts", ") Parts"), "ScopedEscape");
+        reject(&other, "E0403");
+        reject(&source.replace(") scope Parts", ") Parts"), "E0403");
         reject(
             &source.replace("if first[0]", "first[0]=1; if first[0]"),
-            "ReadOnly",
+            "E0501",
         );
     }
 
@@ -2084,20 +2084,20 @@ mod scoped_handles {
             "fn fail()scope X{return make();}fn main(){let x=fail();}",
             "fn main(){let x=X::new();{x=make();}}",
         ] {
-            reject(&format!("{header}{body}"), "ScopedEscape");
+            reject(&format!("{header}{body}"), "E0403");
         }
         reject("struct X:scoped{new(){}}fn main(){}", "syntax");
         reject(
             "struct X{new(){}}fn make()scope X{return X::new();}fn fail()X{return make();}fn main(){let x=fail();}",
-            "ScopedEscape",
+            "E0403",
         );
         reject(
             "struct X:scope{new(){}}async fn make()scope X{yield;return X::new();}async fn fail()X{return make().await;}fn main(){let future=fail();}",
-            "ScopedEscape",
+            "E0403",
         );
         reject(
             "use std::Handle;fn wrap()scope Handle<i64>{let n=1;return Handle::new(n);}fn main(){let h=wrap();}",
-            "InvalidAddressOrigin",
+            "E0411",
         );
     }
 
@@ -2105,8 +2105,8 @@ mod scoped_handles {
     fn allocation_owns_its_slot_until_cleanup_and_cannot_escape_or_alias() {
         let prelude = "use std::collections::Pool;use std::collections;#(datastack:region_size=1K)";
         for (body, reason) in [
-            ("let a=p.get(0);let b=p.get(0);", "OverlappingRegions"),
-            ("let a=p.get(0);p.clear();", "Unavailable"),
+            ("let a=p.get(0);let b=p.get(0);", "E0406"),
+            ("let a=p.get(0);p.clear();", "E0402"),
             ("let a=collections::A<i64>::new(3);", "private"),
         ] {
             reject(
@@ -2118,7 +2118,7 @@ mod scoped_handles {
             &format!(
                 "{prelude}fn leak(p:Pool<i64>)collections::A<i64> #(return:partial p){{return p.get(0);}}fn main(){{let p=Pool<i64>::new();p.insert(1);let a=leak(p);}}"
             ),
-            "ScopedEscape",
+            "E0403",
         );
     }
 
@@ -2154,7 +2154,7 @@ mod scoped_handles {
             "fn main(){let x=X::new();{x=X::new();}}",
             "fn mutate(r:R){r.x=X::new();}fn main(){let r=R::new(X::new());mutate(r);}",
         ] {
-            reject(&format!("{prelude}{invalid}"), "ScopedEscape");
+            reject(&format!("{prelude}{invalid}"), "E0403");
         }
         let (_, result) = compile(
             &format!(
@@ -2174,7 +2174,7 @@ mod scoped_handles {
         ] {
             reject(
                 &format!("fn main() {{ let value=42; unchecked {{ {body} }} }}"),
-                "Inactive",
+                "E0402",
             );
         }
 
@@ -2272,7 +2272,7 @@ mod scoped_handles {
             fn bad(n:i64) Cell #(return:n) {return Cell::new(n);}
             fn main(){let x=42;let p=bad(x);}
         "#,
-            "ScopedEscape",
+            "E0403",
         );
         reject(
             "fn main(){let x=42;const p=addrof(x);}",
@@ -2280,15 +2280,15 @@ mod scoped_handles {
         );
         reject(
             "fn bad(value:i64) Address<i64> #(return:value) {unchecked{return addrof(value);}}fn main(){let x=1;unchecked{let p=bad(x);}}",
-            "ScopedEscape",
+            "E0403",
         );
         reject(
             "fn bad(x:read i64){unchecked{let p=addrof(x);let m:=valueof<i64>(p);m+=1;}}fn main(){let x=42;bad(x);}",
-            "ReadOnly",
+            "E0501",
         );
         reject(
             "fn main(){let x=42;unchecked{let p=addrof(x);let m:=valueof<i64>(p);let z:=valueof<i64>(p);}}",
-            "Unavailable",
+            "E0402",
         );
         reject(
             r#"
@@ -2376,11 +2376,11 @@ mod scoped_handles {
             ),
             (
                 "fn main(){let x=1;unchecked{let p=addrof(x);p=addrof(x);}}",
-                "ImmutableAddress",
+                "E0502",
             ),
             (
                 "struct H:scope{a:Address<i64>;new(n:i64,m:i64) #(return:n){unchecked{self.a=addrof(m);}}}fn main(){let a=1;let b=2;let h=H::new(a,b);}",
-                "InvalidAddressOrigin",
+                "E0411",
             ),
             (
                 "struct F{new(){}fn deref(self)i64{return 1;}}fn main(){let f=F::new();let x=*f;}",
@@ -2388,7 +2388,7 @@ mod scoped_handles {
             ),
             (
                 "struct H:scope{a:Address<i64>;new(x:i64) #(return:x){unchecked{self.a=addrof(x);}}fn deref(self)i64 #(return:self){return 1;}}fn main(){let n=1;let h=H::new(n);let x=*h;}",
-                "InvalidAddressOrigin",
+                "E0411",
             ),
         ] {
             reject(source, reason);
@@ -2430,7 +2430,7 @@ fn storage_provider_preserves_the_element_constructors_module_visibility() {
             .unwrap();
         assert!(!out.status.success());
         assert!(
-            String::from_utf8_lossy(&out.stderr).contains("PrivateMember"),
+            String::from_utf8_lossy(&out.stderr).contains("E0304"),
             "{out:?}"
         );
     }
@@ -2506,8 +2506,8 @@ mod primitive_extensions {
         let t = Temp::new();
         t.write("library/primitives/numbers.crb", BLOCK);
         reject(&t, "extend i8 { pub fn f(self) {} }", "only std");
-        reject(&t, "fn main(){let x:u16=0; x.hidden();}", "PrivateMember");
-        reject(&t, "fn main(){let x:u16=0; x.eq(x);}", "UnknownMember");
+        reject(&t, "fn main(){let x:u16=0; x.hidden();}", "E0304");
+        reject(&t, "fn main(){let x:u16=0; x.eq(x);}", "E0303");
         reject(
             &t,
             "fn main(){let x:u16=0; let y:u32=0; x.ignore<u16>(y);}",
@@ -2524,18 +2524,18 @@ mod primitive_extensions {
     fn only_methods_can_extend_builtins_and_all_target_bodies_are_checked() {
         let t = Temp::new();
         for (block, message) in [
-            ("extend Thing {fn check(self){}}", "syntax:"),
-            ("extend i64 {value:i64;}", "syntax:"),
-            ("extend i64 {new(){}}", "syntax:"),
+            ("extend Thing {fn check(self){}}", "(syntax)"),
+            ("extend i64 {value:i64;}", "(syntax)"),
+            ("extend i64 {new(){}}", "(syntax)"),
             ("extend i64 {fn clean(self){}}", "invalid primitive method"),
             (
                 "extend i64 {system fn offset(self)usize{return 0;}}",
                 "invalid primitive method",
             ),
-            ("extend i64 {fn SIZE()usize{return 1;}}", "syntax:"),
+            ("extend i64 {fn SIZE()usize{return 1;}}", "(syntax)"),
             (
                 "extend i64 | bool {fn sum(self) Self {return self+1;}}",
-                "operator",
+                "E0301",
             ),
         ] {
             t.write("library/primitives/block.crb", block);

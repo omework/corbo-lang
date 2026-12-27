@@ -1,89 +1,18 @@
 //! Explicit filesystem/CLI orchestration; semantic stages never load predecessors.
 mod cli;
 pub(crate) mod dump;
+mod lsp;
 mod native;
 pub mod profile;
 pub mod watch;
+pub use crate::diagnostics::Diagnostic;
+use crate::diagnostics::ordered;
 use crate::{
-    ast::{NodeId, Span},
-    package::{self, Graph, LoadOptions, LoadedProgram, PackageError, SourceMap},
+    package::{self, Graph, LoadOptions, LoadedProgram, PackageError},
     program::{Architecture, OperatingSystem, Target},
 };
 pub use cli::run;
-use std::{
-    fmt,
-    path::{Path, PathBuf},
-};
-#[derive(Clone, Debug)]
-pub struct Diagnostic {
-    pub path: PathBuf,
-    pub span: Span,
-    pub stage: String,
-    pub message: String,
-    pub source: Option<std::sync::Arc<str>>,
-}
-impl Diagnostic {
-    fn at(
-        sources: &SourceMap,
-        node: NodeId,
-        span: Span,
-        stage: &str,
-        message: String,
-        fallback: &Path,
-    ) -> Self {
-        let source = sources.source(node);
-        Self {
-            path: source
-                .map(|s| s.path.clone())
-                .unwrap_or_else(|| fallback.to_owned()),
-            span,
-            stage: stage.into(),
-            message,
-            source: source.map(|s| s.text.clone()),
-        }
-    }
-}
-impl From<PackageError> for Diagnostic {
-    fn from(e: PackageError) -> Self {
-        Self {
-            path: e.path,
-            span: Span {
-                line: e.line,
-                column: e.column,
-                ..Default::default()
-            },
-            stage: "package/source".into(),
-            message: e.message,
-            source: None,
-        }
-    }
-}
-impl fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(
-            f,
-            "{}:{}:{}: {}: {}",
-            self.path.display(),
-            self.span.line.max(1),
-            self.span.column.max(1),
-            self.stage,
-            self.message
-        )?;
-        if let Some(line) = self
-            .source
-            .as_ref()
-            .and_then(|s| s.lines().nth(self.span.line.saturating_sub(1)))
-        {
-            writeln!(f, " {:>5} | {line}", self.span.line)?;
-            writeln!(
-                f,
-                "       | {}^",
-                " ".repeat(self.span.column.saturating_sub(1).min(line.chars().count()))
-            )?;
-        }
-        Ok(())
-    }
-}
+use std::path::{Path, PathBuf};
 pub fn native_target() -> Result<Target, PackageError> {
     let os = if cfg!(target_os = "macos") {
         OperatingSystem::Macos
@@ -145,150 +74,172 @@ pub fn check_target_for(
     tracker: &mut watch::Tracker,
     compilation: Target,
 ) -> Result<Checked, Vec<Diagnostic>> {
-    fn prepare(
-        target: &package::Target,
-        options: &LoadOptions,
-        tracker: &mut watch::Tracker,
-        compilation: Target,
-    ) -> Result<(package::Target, Graph, LoadedProgram), PackageError> {
-        let target = target.clone();
-        if let Some(file) = &target.file {
-            tracker.file(file)?;
-        }
-        let graph = crate::timing::measure("package_graph", || {
-            if let Some(root) = &target.root {
-                Graph::load(root, options, &mut |path| tracker.root(path))
-            } else {
-                Graph::standalone(options, &mut |path| tracker.root(path))
-            }
-        })?;
-        for package in graph.packages.values().filter(|p| !p.mutable) {
-            tracker.exclude(&package.root);
-        }
-        let loaded = crate::timing::measure("source_loading", || {
-            package::load_sources(&target, &graph, compilation)
-        })?;
-        Ok((target, graph, loaded))
+    let mut draft =
+        prepare(target, options, Some(tracker), None, compilation).map_err(|e| vec![e.into()])?;
+    for phase in [Phase::Symbols, Phase::Types, Phase::Ownership] {
+        draft.run(phase)?;
     }
-    let (target, graph, mut loaded) =
-        prepare(target, options, tracker, compilation).map_err(|e| vec![e.into()])?;
-    let persist = |result: std::io::Result<()>| {
-        result.map_err(|e| {
-            vec![Diagnostic::from(PackageError::new(
-                &target.input,
-                format!("stage output: {e}"),
-            ))]
-        })
-    };
-    persist(dump::write("program", Some(&target.input), &loaded))?;
-    let sources = &loaded.sources;
-    let program = &mut loaded.program;
-    let fallback = &target.input;
-
-    crate::timing::measure("symbols", || {
-        crate::resolver::Resolver::new().resolve(program)
-    })
-    .map_err(|errors| {
-        errors
-            .into_iter()
-            .map(|e| {
-                Diagnostic::at(
-                    sources,
-                    e.node_id,
-                    e.span,
-                    "resolution",
-                    e.to_string(),
-                    fallback,
-                )
-            })
-            .collect::<Vec<_>>()
-    })?;
-    persist(dump::write("symbols", None, &program.symbols_inspection()))?;
-
-    crate::timing::measure("types", || {
-        crate::type_analysis::TypeAnalyzer::new().resolve(program)
-    })
-    .map_err(|errors| {
-        errors
-            .into_iter()
-            .map(|e| Diagnostic::at(sources, e.node_id, e.span, e.stage, e.message, fallback))
-            .collect::<Vec<_>>()
-    })?;
-    persist(dump::write("types", None, program.types_inspection()))?;
-
-    crate::timing::measure("ownership", || {
-        crate::ownership::OwnershipAnalyzer::new().resolve(program)
-    })
-    .map_err(|errors| {
-        errors
-            .into_iter()
-            .map(|e| {
-                Diagnostic::at(
-                    sources,
-                    e.node.or(e.declaration).unwrap_or(program.root_node()),
-                    e.span.unwrap_or_default(),
-                    "ownership",
-                    e.to_string(),
-                    fallback,
-                )
-            })
-            .collect::<Vec<_>>()
-    })?;
-    persist(dump::write("ownership", None, program.ownership().unwrap()))?;
-
-    crate::timing::measure("memory", || {
-        crate::memory::MemoryPlanner::new().plan(program)
-    })
-    .map_err(|errors| {
-        errors
-            .into_iter()
-            .map(|e| {
-                Diagnostic::at(
-                    sources,
-                    e.node,
-                    e.span,
-                    "memory planning",
-                    e.to_string(),
-                    fallback,
-                )
-            })
-            .collect::<Vec<_>>()
-    })?;
-    persist(dump::write(
-        "memory",
-        None,
-        &program.memory().unwrap().inspection(),
-    ))?;
-
-    crate::timing::measure("constants", || {
-        crate::constant_eval::ConstantEvaluator::new().evaluate(program)
-    })
-    .map_err(|errors| {
-        errors
-            .into_iter()
-            .map(|e| {
-                Diagnostic::at(
-                    sources,
-                    e.node_id,
-                    e.span,
-                    "constants",
-                    e.to_string(),
-                    fallback,
-                )
-            })
-            .collect::<Vec<_>>()
-    })?;
-    persist(dump::write(
-        "constants",
-        None,
-        &program.constants().unwrap().inspection(),
-    ))?;
-
     Ok(Checked {
-        loaded,
-        graph,
-        target,
+        loaded: draft.loaded,
+        graph: draft.graph,
+        target: draft.target,
     })
+}
+
+// Intermediate results remain private until every check succeeds. An editor
+// can pause between stages, but only the full driver can publish a Checked program.
+struct Draft {
+    loaded: LoadedProgram,
+    graph: Graph,
+    target: package::Target,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Symbols,
+    Types,
+    Ownership,
+}
+fn prepare(
+    target: &package::Target,
+    options: &LoadOptions,
+    mut tracker: Option<&mut watch::Tracker>,
+    cache: Option<&mut package::SourceCache>,
+    compilation: Target,
+) -> Result<Draft, PackageError> {
+    let target = target.clone();
+    if let (Some(file), Some(tracker)) = (&target.file, tracker.as_deref_mut()) {
+        tracker.file(file)?;
+    }
+    let graph = crate::timing::measure("package_graph", || {
+        if let Some(root) = &target.root {
+            Graph::load(root, options, &mut |path| {
+                tracker.as_deref_mut().map_or(Ok(()), |t| t.root(path))
+            })
+        } else {
+            Graph::standalone(options, &mut |path| {
+                tracker.as_deref_mut().map_or(Ok(()), |t| t.root(path))
+            })
+        }
+    })?;
+    for package in graph.packages.values().filter(|p| !p.mutable) {
+        if let Some(t) = tracker.as_deref_mut() {
+            t.exclude(&package.root);
+        }
+    }
+    let loaded = crate::timing::measure("source_loading", || {
+        package::load_sources_with(&target, &graph, compilation, cache)
+    })?;
+    crate::driver::dump::write("program", Some(&target.input), &loaded)
+        .map_err(|e| PackageError::new(&target.input, format!("stage output: {e}")))?;
+    Ok(Draft {
+        target,
+        graph,
+        loaded,
+    })
+}
+
+impl Draft {
+    fn run(&mut self, phase: Phase) -> Result<(), Vec<Diagnostic>> {
+        let Self { target, loaded, .. } = self;
+        let persist = |result: std::io::Result<()>| {
+            result.map_err(|e| {
+                vec![Diagnostic::from(PackageError::new(
+                    &target.input,
+                    format!("stage output: {e}"),
+                ))]
+            })
+        };
+
+        let sources = &loaded.sources;
+        let program = &mut loaded.program;
+        let fallback = &target.input;
+
+        match phase {
+            Phase::Symbols => {
+                crate::timing::measure("symbols", || {
+                    crate::resolver::Resolver::new().resolve_reporting(
+                        program,
+                        |errors, p, symbols, scopes| {
+                            ordered(
+                                errors
+                                    .into_iter()
+                                    .map(|e| {
+                                        Diagnostic::resolution(
+                                            sources, p, symbols, scopes, e, fallback,
+                                        )
+                                    })
+                                    .collect(),
+                            )
+                        },
+                    )
+                })?;
+                persist(dump::write("symbols", None, &program.symbols_inspection()))?;
+            }
+            Phase::Types => {
+                crate::timing::measure("types", || {
+                    crate::type_analysis::TypeAnalyzer::new().resolve(program)
+                })
+                .map_err(|errors| {
+                    ordered(
+                        errors
+                            .into_iter()
+                            .map(|e| Diagnostic::typing(sources, program, e, fallback))
+                            .collect(),
+                    )
+                })?;
+                persist(dump::write("types", None, program.types_inspection()))?;
+            }
+            Phase::Ownership => {
+                crate::timing::measure("ownership", || {
+                    crate::ownership::OwnershipAnalyzer::new().resolve(program)
+                })
+                .map_err(|errors| {
+                    ordered(
+                        errors
+                            .into_iter()
+                            .map(|e| Diagnostic::ownership(sources, program, e, fallback))
+                            .collect(),
+                    )
+                })?;
+                persist(dump::write("ownership", None, program.ownership().unwrap()))?;
+
+                crate::timing::measure("memory", || {
+                    crate::memory::MemoryPlanner::new().plan(program)
+                })
+                .map_err(|errors| {
+                    ordered(
+                        errors
+                            .into_iter()
+                            .map(|e| Diagnostic::memory(sources, program, e, fallback))
+                            .collect(),
+                    )
+                })?;
+                persist(dump::write(
+                    "memory",
+                    None,
+                    &program.memory().unwrap().inspection(),
+                ))?;
+
+                crate::timing::measure("constants", || {
+                    crate::constant_eval::ConstantEvaluator::new().evaluate(program)
+                })
+                .map_err(|errors| {
+                    ordered(
+                        errors
+                            .into_iter()
+                            .map(|e| Diagnostic::constant(sources, program, e, fallback))
+                            .collect(),
+                    )
+                })?;
+                persist(dump::write(
+                    "constants",
+                    None,
+                    &program.constants().unwrap().inspection(),
+                ))?;
+            }
+        }
+        Ok(())
+    }
 }
 pub fn emit(checked: &mut Checked) -> Result<String, Vec<Diagnostic>> {
     let loaded = &mut checked.loaded;
@@ -296,19 +247,14 @@ pub fn emit(checked: &mut Checked) -> Result<String, Vec<Diagnostic>> {
         crate::backend::Backend::new().lower(&mut loaded.program)
     })
     .map_err(|errors| {
-        errors
-            .into_iter()
-            .map(|e| {
-                Diagnostic::at(
-                    &loaded.sources,
-                    e.node,
-                    e.span,
-                    "backend limitation",
-                    e.to_string(),
-                    &checked.target.input,
-                )
-            })
-            .collect::<Vec<_>>()
+        ordered(
+            errors
+                .into_iter()
+                .map(|e| {
+                    Diagnostic::backend(&loaded.sources, &loaded.program, e, &checked.target.input)
+                })
+                .collect(),
+        )
     })?;
     dump::write(
         "backend_ir",

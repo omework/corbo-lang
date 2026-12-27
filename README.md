@@ -7,7 +7,7 @@ The compiler is implemented in Rust and targets C++.
 Known defects, fixes, reproductions and validation boundaries are tracked in
 [the issue ledger](docs/ISSUES.md).
 
-[How to install](#how-to-install) · [Package commands](#package-commands) · [CMake libraries](#calling-a-cmake-library) · [Compiler checklist](#compiler-pipeline-checklist)
+[How to install](#how-to-install) · [Diagnostics and editors](#diagnostics-and-editors) · [Package commands](#package-commands) · [CMake libraries](#calling-a-cmake-library) · [Compiler checklist](#compiler-pipeline-checklist)
 
 ## How to install
 
@@ -49,6 +49,32 @@ corboc build
 
 The empty program exits successfully without printing anything. For an
 example with a return value, see [Native binaries](#native-binaries).
+
+## Diagnostics and editors
+
+`corboc check` shows the failing source, related declarations or transfers,
+and suggested changes when available. Run `corboc explain` with a code for
+more context. For example, `E0401` explains why a retained argument cannot
+be used again. `E0402` covers a conflicting temporary acquisition.
+
+```sh
+corboc check src/main.crb
+corboc explain E0401
+corboc check . --error-format json
+corboc lsp --stdio
+```
+
+The JSON format writes an array to stderr and keeps emitted C++ on stdout.
+The last command starts the language server for an editor that speaks LSP.
+It waits for protocol messages on stdin. The
+[Corbo VS Code extension](https://github.com/omework/corbo-lang/tree/main/ide/vscode)
+uses the installed `corboc`. Version 0.3.0 adds diagnostics for unsaved
+documents, hover, navigation, references, rename, completions, semantic
+highlighting and quick fixes in trusted workspaces.
+
+The server checks through constant evaluation. Run `corboc build` to include
+native code generation and linking. See [Stage 124](docs/stages/124-diagnostics-and-lsp.md)
+for the diagnostic format, editor setup and current limits.
 
 ## Technical documentation
 
@@ -128,6 +154,8 @@ tracks the platform and external dependency checks separately.
 - [x] Build and link native executables from a single file or a package.
 - [x] Execute generated binaries in end-to-end tests, including their expected exit statuses.
 - [x] Provide package/dependency management and check-only watch mode.
+- [x] Report [source-backed diagnostics](docs/stages/124-diagnostics-and-lsp.md) through the CLI, JSON and `corboc explain`.
+- [x] Run the shared check pipeline on unsaved files through `corboc lsp` and serve editor requests over stdio.
 - [x] Build local and pinned Git [CMake libraries](docs/stages/123-cmake-dependencies.md) and call them from checked Corbo wrappers with explicit native blocks.
 - [x] Emit closures and function-value bindings, parameters and results.
 - [x] Emit indirect callable invocation and captured descriptors.

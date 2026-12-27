@@ -4273,3 +4273,23 @@ generated access failed with `missing caller result storage`. Routing now
 follows the planned storage lifetime to the caller's result, including
 attached storage. The [native regression](../tests/support/backend_async.rs)
 runs both outcomes through a nested Future independently of networking.
+
+## CLI-001 — Compiler diagnostics exposed internal identities
+
+**Fixed.** Stringifying stage errors lost the identity of a private constructor
+or the parameter expecting a different type. Failed ownership uses could show
+an internal label number without the earlier transfer. The shared driver now
+preserves the typed reason, source and related locations, including a recent
+compatible acquisition site when available. The [diagnostic tests](../tests/diagnostics.rs)
+cover the stage boundaries. Package and std negative tests check codes or
+specific explanations. No validation was relaxed.
+
+## LSP-001 — Editor locations, changes and completion
+
+**Fixed for the supported requests.** Scalar offsets disagreed with editor
+columns after a non-BMP character. Assignment targets also require saved
+place-member bindings. Inside a block a new completion receiver needs the
+scope opened by that block. The [protocol tests](../tests/lsp.rs) exercise
+these cases, two unsaved companion files, stale versions and diagnostic
+clearing. [Stage 124](stages/124-diagnostics-and-lsp.md) describes the
+limits of completion and rename when syntax or resolution is incomplete.

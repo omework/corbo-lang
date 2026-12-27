@@ -109,7 +109,7 @@ impl std::fmt::Debug for Inherited {
 
 impl PartialEq for SymbolTable {
     fn eq(&self, other: &Self) -> bool {
-        self.scopes == other.scopes && self.symbols == other.symbols
+        self.scopes == other.scopes && self.symbols == other.symbols && self.names == other.names
     }
 }
 impl Eq for SymbolTable {}
@@ -120,6 +120,7 @@ impl Eq for SymbolTable {}
 pub struct SymbolTable {
     inherited: Inherited,
     pub(crate) primitives: std::collections::HashMap<crate::ast::BuiltinTypeKind, SymbolId>,
+    pub(crate) names: std::collections::HashMap<SymbolId, NodeId>,
     declared: std::collections::HashMap<(NodeId, SymbolKind), SymbolId>,
     scopes: Vec<Scope>,
     symbols: Vec<Symbol>,
@@ -136,6 +137,7 @@ impl SymbolTable {
         Self {
             inherited: Inherited::default(),
             primitives: Default::default(),
+            names: Default::default(),
             declared: Default::default(),
             scopes: vec![Scope::new(ScopeId::new(0), None)],
             symbols: Vec::new(),
@@ -152,6 +154,10 @@ impl SymbolTable {
     }
     pub fn scopes(&self) -> &[Scope] {
         &self.scopes
+    }
+    /// Exact declaration spelling, when a symbol has a source name.
+    pub fn name_node(&self, id: SymbolId) -> Option<NodeId> {
+        self.names.get(&id).copied()
     }
     pub fn symbols(&self) -> &[Symbol] {
         &self.symbols

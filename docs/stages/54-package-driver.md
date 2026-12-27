@@ -385,3 +385,10 @@ materialization policy remain **provisional, to be challenged**.
 See [backend guarantees and build profiles](55-backend-optimizations.md) for
 systematic restricted/non-null scalar acquisitions, virtual pointer binding, exception
 boundaries, release/debug profiles and explicit target/CPU/tuning selection.
+
+## Diagnostic and editor boundary
+
+The normal driver now exposes private preparation, resolution, typing and
+validation boundaries so the language server can schedule the same stages
+on open buffers. Compiler errors cross this boundary as structured reports.
+See [Stage 124](124-diagnostics-and-lsp.md) for the CLI and LSP contracts.

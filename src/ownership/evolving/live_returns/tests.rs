@@ -8,6 +8,7 @@ fn live_result(source: &str, name: &str) -> Result<(), ValidationError> {
         error,
         span: None,
         detail: None,
+            transfer: None,
     };
     let mut prepared = crate::ownership::analysis::prepare(&program, &report).unwrap();
     prepared.effects.generate_finalizers(&prepared.shapes);

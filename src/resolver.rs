@@ -120,10 +120,24 @@ impl Resolver {
     /// unchanged on failure. Re-running the pass replaces its previous results
     /// without rebuilding the AST or changing node IDs.
     pub fn resolve(&self, program: &mut Program) -> Result<(), Vec<ResolutionError>> {
+        self.resolve_reporting(program, |errors, _, _, _| errors)
+    }
+
+    /// Make the failed local namespace available for suggestions without installing it.
+    pub(crate) fn resolve_reporting<E>(
+        &self,
+        program: &mut Program,
+        on_error: impl FnOnce(
+            Vec<ResolutionError>,
+            &Program,
+            &SymbolTable,
+            &HashMap<NodeId, ScopeId>,
+        ) -> E,
+    ) -> Result<(), E> {
         let mut pass = Pass::new();
         pass.compilation(program);
         if !pass.errors.is_empty() {
-            return Err(pass.errors);
+            return Err(on_error(pass.errors, program, &pass.symbols, &pass.scopes));
         }
         program.install_resolution(pass.symbols, pass.scopes, pass.resolutions, pass.inactive);
         program.install_introduced_scopes(pass.introduced_scopes);
@@ -249,6 +263,7 @@ impl Pass {
                         .unwrap_or(ast::Visibility::Private)
                 };
                 self.symbols.attach_access(symbol, module, visibility);
+                self.symbols.names.insert(symbol, id(location));
                 Some(symbol)
             }
             Err(error) => {

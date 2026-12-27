@@ -36,11 +36,32 @@ fn local_proof(
         Some(&mut prepared.flow),
     )
     .map_err(|error| {
-        vec![report(
+        let origin = match &error.error {
+            ValidationError::Inactive(r) | ValidationError::Unavailable(r) => Some(r.clone()),
+            _ => None,
+        };
+        let mut failure = report(
             Some(key.declaration),
             error.node.or(Some(key.declaration)),
             error.error,
-        )]
+        );
+        failure.transfer = origin.and_then(|region| {
+            let transfer = engine.transfer_sites.get(&region.label)?;
+            // A transfer of a sibling field is never the cause of this use.
+            if !region.path.starts_with(&transfer.path) && !transfer.path.starts_with(&region.path)
+            {
+                return None;
+            }
+            let cursor = &transfer.cursor;
+            let site = code
+                .graph
+                .blocks
+                .get(cursor.block.0)?
+                .instructions
+                .get(cursor.instruction)?;
+            Some((transfer.symbol, site.node, transfer.kind))
+        });
+        vec![failure]
     })?;
     Ok((code, local, proof))
 }
@@ -587,6 +608,7 @@ mod tests {
             span: node.and_then(|id| program.node(id)).map(|node| node.span()),
             error,
             detail: None,
+            transfer: None,
         };
         let prepared = prepare(&program, &report).unwrap();
         let result = check(&program, prepared, &report).unwrap();
@@ -634,6 +656,7 @@ mod tests {
             span: None,
             error,
             detail: None,
+            transfer: None,
         };
         let prepared = prepare(&program, &report).unwrap();
         let errors = check(&program, prepared, &report).err().unwrap();

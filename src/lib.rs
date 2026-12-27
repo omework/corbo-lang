@@ -43,3 +43,5 @@ pub mod backend;
 pub mod driver;
 pub mod package;
 pub(crate) mod timing;
+
+pub mod diagnostics;
