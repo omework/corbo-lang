@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::{Handle,Option};
+use std::iter::iter;
+
+struct Empty {
+    new() {}
+    pub fn next(self) Option<i64> { return Option::None; }
+}
+
+fn main() {
+    let source = Empty::new();
+    let it = iter<i64,Empty>(Handle::new(source));
+    let invalid = it.map<i64>(|item: i64| { item == 2 });
+}

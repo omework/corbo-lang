@@ -27,11 +27,11 @@ describe the changed contracts and platform limits.
 | `std::net::ipv4` | `Addr`, `SocketAddr`, `from_parts` | Network-order octet packing, numeric endpoints and decimal SocketAddr::parse |
 | `std::net` | `SocketError`, `Datagram`, `datagram` | OS error codes, receive byte counts and decoded sender metadata |
 | `std::sys::unix::native` | `stats`, `seek`, `close`, `sync_all`, `unsupported_permissions` | POSIX descriptor metadata, checked offsets/handles, close and sync contracts |
-| `std::iter` | iter, Iter, Filter, Map, Into, Reduce | Scoped input, type-changing maps, scoped captures, empty reduction and collection |
+| `std::iter` | iter, Iter, Filter, Map, ScopedMap, Reduce | Scoped input, type-changing maps, scoped captures, empty reduction and collection |
 | `std::Vector<T>` | new, len, capacity, is_empty, push, index, drop_last, clear | In-place construction, independent nested buffers and explicit destruction |
 | `std::primitives` | eq, hash | Automatically loaded methods on integers, floats, bool, char and str |
 | `std::collections` | HashMap, Pool, PoolError, A | Constrained keys, scalar values and collision chains, stable typed slots, Full before insertion and scoped reacquisition |
-| `std` | String, BoundedString, BoundedStringError | Region-backed UTF-8 bytes, checked slicing, bounded replacement and split |
+| `std` | String | Region-backed UTF-8 bytes, checked slicing and split |
 | `std::text` | split, split_bytes, Split, StringSplit, byte_len, byte_at | Snapshot and scoped iterators, empty and trailing pieces, byte access |
 | `std::runtime` | block_on, block_on_with | Drive an async status callable from synchronous main |
 | `std::thread` | run, run_with | Joined worker with retained send inputs |
@@ -120,6 +120,44 @@ an acquisition leaves length and capacity unchanged. `clear()` destroys
 the stored items and resets length. Pool destruction cleans all remaining
 items. Applications can implement different reuse policies with the same
 [scope and storage contracts](../docs/stages/116-caller-scope.md).
+
+## Mapping iterator items
+
+`map` consumes the previous stage and stores the mapper. Each call to
+`next()` applies it to one item. For an iterator of `i64`, either form
+below produces an iterator of `bool`. Choose one per source.
+
+```corbo
+let flags = it.map(|item: i64| { item == 2 });
+```
+
+```corbo
+let flags = it.map<bool>(|item: i64| { item == 2 });
+```
+
+An explicit output must agree with the mapper. A subsequent map receives
+the previous map's output. See the [native example](tests/iter_map.crb).
+For a [capturing mapper](tests/iter_capture.crb), keep the closure in the
+enclosing scope and use `it.map_scoped(Handle::new(callback))`.
+
+## String storage
+
+The String descriptor lives on the datastack. Its bytes occupy a dedicated
+region on the same stack. The global `#(datastack:region_size=...)` sets
+the default capacity. Override it at construction for a smaller buffer.
+
+```corbo
+#(stack_region:max_size=1K) {
+    let text = String::new();
+    text.push_str("é");
+    // Two bytes initialized, 1024 bytes of capacity.
+}
+```
+
+The override leaves existing strings unchanged. Exceeding capacity stops
+execution. For a recoverable size check, compare the input byte length with
+the remaining capacity before calling `push_str`.
+
 [String ranges](tests/string_range.crb) use byte offsets. `text[0..2]` calls
 `text.range(0, 2)` and returns a read-restricted String on the original bytes.
 For `"éX"` this selects `"é"`. The result's length and capacity are both two.
@@ -185,7 +223,7 @@ cargo build --offline --release
 cargo test --test packages
 python3 stdlib/tests/run.py
 python3 stdlib/tests/run.py buffered_reader buffered_writer buffered_file async_buffered
-python3 stdlib/tests/run.py iter iter_owned cert_key cert_point
+python3 stdlib/tests/run.py iter iter_map iter_capture iter_owned cert_key cert_point
 python3 stdlib/tests/run.py --compiler target/release/corboc-rs gzip_stream stream_limits zstd_stream
 python3 stdlib/tests/run.py --compiler target/release/corboc-rs record_io protected_io flight cert_chain cert_issuer cert_policy tls_path
 python3 stdlib/tests/run.py --compiler target/release/corboc-rs --cpu native sha256 stream hmac hkdf aes ghash gcm gcm256 cbc

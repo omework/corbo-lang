@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use std::{Handle,Option};
-use std::iter::{Iter,iter,Into};
+use std::iter::{Iter,iter};
 
 struct Counter {
     n: i64;
@@ -47,10 +47,10 @@ fn main() i64 {
     {
         let offset: i64 = 10;
         let it = iter<i64,Counter>(Handle::new(source));
-        let fnvalue = |item: i64| { item + offset };
-        let mapped = it.map_scoped(Into<i64>::new(),Handle::new(fnvalue));
+        let fnvalue = |item: i64| { item + offset == 11 };
+        let mapped = it.map_scoped(Handle::new(fnvalue));
         match mapped.next() {
-            Option::Some(n) => { if n != 11 { return 6; } }, _ => { return 7; }
+            Option::Some(true) => {}, _ => { return 7; }
         }
     }
     if source.n != 1 { return 8; }

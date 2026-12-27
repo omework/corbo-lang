@@ -78,6 +78,11 @@ impl CallableResolver {
         nodes.sort();
         for node in nodes {
             let component = program.node(node).unwrap().as_any();
+            if let Some(call) = component.downcast_ref::<ast::CallExpression>()
+                && let Some((owner, usage)) = types::demands::callback_use(&mut session, call)
+            {
+                output.callback_uses.entry(owner).or_default().push(usage);
+            }
             if component.is::<ast::ClosureExpression>() {
                 output.deferred.insert(node, PendingCallable::Closure(node));
                 continue;
@@ -402,7 +407,17 @@ pub(crate) fn interface_on(
         substitution.remove(symbol);
     }
     if !arguments.is_empty() {
-        if arguments.len() != generics.len() {
+        // A method can supply its leading type arguments and let the actual
+        // parameters constrain the remaining binders at each invocation.
+        // A chain with a still-open owner can already have its receiver
+        // removed from the local signature. Consult the saved declaration.
+        if arguments.len() > generics.len()
+            || (arguments.len() < generics.len()
+                && session
+                    .program
+                    .signature_of(signature.declaration)
+                    .is_none_or(|decl| decl.receiver.is_none()))
+        {
             return Err(CallableErrorKind::GenericArity {
                 expected: generics.len(),
                 actual: arguments.len(),
@@ -416,7 +431,7 @@ pub(crate) fn interface_on(
             }
             substitution.insert(formal, actual);
         }
-        generics.clear();
+        generics.drain(..arguments.len());
     }
     let mut partial_parameters = vec![];
     let mut parameters = vec![];

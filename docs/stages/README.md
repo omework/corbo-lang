@@ -285,3 +285,4 @@ defines the validation architecture; state storage alone is not a proof.
 - [117 — Primitive methods in std and constrained HashMap keys](117-primitive-extensions.md)
 - [118 — Checked descriptor narrowing and String ranges](118-narrow.md)
 - [119 — Nested caller-scoped construction and String.split](119-string-split.md)
+- [120 — Iterator mapping and stored callback inference](120-iterator-map.md)

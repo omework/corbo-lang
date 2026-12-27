@@ -2,11 +2,6 @@
 //! Iterator stages keep their predecessor for the lifetime of the chain.
 use std::{Handle,Option};
 
-/// A type witness for a mapper whose result differs from its input.
-/// No user payload or default value of the target type is required.
-#(type:U)
-pub struct Into { pub new() {} }
-
 #(type:V)
 #(type:T with { fn next(self) Option<V>; })
 pub struct Iter {
@@ -28,22 +23,16 @@ pub struct Iter {
         return Filter<V,Iter<V,T>,G>::new(self,action);
     }
 
-    #(type:G)
-    pub fn map(self: retain, action: retain G) Map<V,V,Iter<V,T>,G>
-    #(return: (self,action)) {
-        return Map<V,V,Iter<V,T>,G>::new(self,action);
-    }
-
     #(type:U)
     #(type:G)
-    pub fn map_scoped(self:retain, target:Into<U>, action:retain Handle<G>) ScopedMap<V,U,Iter<V,T>,G>
+    pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Iter<V,T>,G>
     #(return: (self,action)) {
         return ScopedMap<V,U,Iter<V,T>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
-    pub fn map_into(self: retain, target: Into<U>, action: retain G) Map<V,U,Iter<V,T>,G>
+    pub fn map(self: retain, action: retain G) Map<V,U,Iter<V,T>,G>
     #(return: (self,action)) {
         return Map<V,U,Iter<V,T>,G>::new(self,action);
     }
@@ -98,22 +87,16 @@ pub struct Filter {
         return Filter<V,Filter<V,T,F>,G>::new(self,action);
     }
 
-    #(type:G)
-    pub fn map(self: retain, action: retain G) Map<V,V,Filter<V,T,F>,G>
-    #(return: (self,action)) {
-        return Map<V,V,Filter<V,T,F>,G>::new(self,action);
-    }
-
     #(type:U)
     #(type:G)
-    pub fn map_scoped(self:retain, target:Into<U>, action:retain Handle<G>) ScopedMap<V,U,Filter<V,T,F>,G>
+    pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Filter<V,T,F>,G>
     #(return: (self,action)) {
         return ScopedMap<V,U,Filter<V,T,F>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
-    pub fn map_into(self: retain, target: Into<U>, action: retain G) Map<V,U,Filter<V,T,F>,G>
+    pub fn map(self: retain, action: retain G) Map<V,U,Filter<V,T,F>,G>
     #(return: (self,action)) {
         return Map<V,U,Filter<V,T,F>,G>::new(self,action);
     }
@@ -150,8 +133,8 @@ pub struct Map {
     }
 
     pub fn next(self) Option<X> {
-        let item = self.previous.next()?;
-        let mapped = self.mapper(item);
+        let item: V = self.previous.next()?;
+        let mapped: X = self.mapper(item);
         return Option::Some(mapped);
     }
 
@@ -161,22 +144,16 @@ pub struct Map {
         return Filter<X,Map<V,X,T,F>,G>::new(self,action);
     }
 
-    #(type:G)
-    pub fn map(self: retain, action: retain G) Map<X,X,Map<V,X,T,F>,G>
-    #(return: (self,action)) {
-        return Map<X,X,Map<V,X,T,F>,G>::new(self,action);
-    }
-
     #(type:U)
     #(type:G)
-    pub fn map_scoped(self:retain, target:Into<U>, action:retain Handle<G>) ScopedMap<X,U,Map<V,X,T,F>,G>
+    pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<X,U,Map<V,X,T,F>,G>
     #(return: (self,action)) {
         return ScopedMap<X,U,Map<V,X,T,F>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
-    pub fn map_into(self: retain, target: Into<U>, action: retain G) Map<X,U,Map<V,X,T,F>,G>
+    pub fn map(self: retain, action: retain G) Map<X,U,Map<V,X,T,F>,G>
     #(return: (self,action)) {
         return Map<X,U,Map<V,X,T,F>,G>::new(self,action);
     }
@@ -230,22 +207,16 @@ pub struct Reduce {
         return Filter<V,Reduce<V,T,F>,G>::new(self,action);
     }
 
-    #(type:G)
-    pub fn map(self: retain, action: retain G) Map<V,V,Reduce<V,T,F>,G>
-    #(return: (self,action)) {
-        return Map<V,V,Reduce<V,T,F>,G>::new(self,action);
-    }
-
     #(type:U)
     #(type:G)
-    pub fn map_scoped(self:retain, target:Into<U>, action:retain Handle<G>) ScopedMap<V,U,Reduce<V,T,F>,G>
+    pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Reduce<V,T,F>,G>
     #(return: (self,action)) {
         return ScopedMap<V,U,Reduce<V,T,F>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
-    pub fn map_into(self: retain, target: Into<U>, action: retain G) Map<V,U,Reduce<V,T,F>,G>
+    pub fn map(self: retain, action: retain G) Map<V,U,Reduce<V,T,F>,G>
     #(return: (self,action)) {
         return Map<V,U,Reduce<V,T,F>,G>::new(self,action);
     }
@@ -283,9 +254,9 @@ pub struct ScopedMap {
     }
 
     pub fn next(self) Option<U> {
-        let item=self.source.next()?;
-        let apply:=self.action.deref();
-        let value=apply(item);
+        let item: V = self.source.next()?;
+        let apply: F := self.action.deref();
+        let value: U = apply(item);
         return Option::Some(value);
     }
 }

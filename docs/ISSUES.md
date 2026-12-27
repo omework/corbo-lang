@@ -4095,7 +4095,8 @@ The std string now owns a byte buffer. Slices use read-restricted ranges.
 The standalone split functions own snapshots. [STD-075](#std-075--stringsplit-cannot-return-its-newly-constructed-handle)
 replaces the snapshot for `String.split` with a scoped Handle. Tests cover UTF-8 boundaries,
 source reuse, short destinations, write rejection and unchanged content on
-overflow. Into supplies the mapper result type. A scoped capture uses Handle
+overflow. [Stage 120](stages/120-iterator-map.md) replaced the explicit output
+marker with mapper result inference. A scoped capture uses Handle
 so the iterator cannot outlive the mapper. Changed API decisions are in
 [Stage 115](stages/115-stdlib-completion.md).
 

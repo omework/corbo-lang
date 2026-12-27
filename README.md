@@ -74,6 +74,7 @@ tracks the platform and external dependency checks separately.
 - [x] Emit integer-argument range calls and same-type bounded `[u8]` ranges.
 - [x] Compile `narrow` and [String.range](docs/stages/118-narrow.md) through native execution, preserving byte storage, UTF-8 boundaries and restitution.
 - [x] Verify [String.split](docs/stages/119-string-split.md) through native execution with a nested caller-scoped Handle, original byte addresses and restitution on early exit.
+- [x] Infer and check [iterator mapper outputs](docs/stages/120-iterator-map.md) through native execution, including explicit output types and scoped captures.
 - [x] Preserve fixed storage identities, bounded accesses and forbidden tails.
 - [x] Resolve exact field and interval requests from saved state without a coverage pass. See [Stage 104](docs/stages/104-exact-bindings.md).
 - [x] Skip assigned placement candidates, reuse unchanged reservation scopes and intersect live intervals before guarded conflicts. See [Stage 105](docs/stages/105-placement-queries.md) and the [hex profile](docs/measurements/109-placement-queries.md).

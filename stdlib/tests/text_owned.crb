@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use std::{String,Result,Option,BoundedString,BoundedStringError};
+use std::{String,Result,Option};
 use std::text::SliceError;
 #(datastack:region_size=4K)
 fn main() i64 {
@@ -14,8 +14,8 @@ fn main() i64 {
         match it.next() {Option::Some(y)=>{if y[0]!=120 {return 7;}},_=>{return 8;}}
     }
     s.clear();
-    if !s.is_empty() {return 11;}
-    let b=BoundedString::try_from(4,"text")?.return(9);
-    if b.len()!=4 {return 10;}
+    if !s.is_empty() {return 9;}
+    s.push_str("text");
+    if s.len()!=4 {return 10;}
     return 42;
 }

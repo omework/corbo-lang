@@ -40,6 +40,8 @@ pub struct StaticResolution {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallableTable {
+    /// Callback equations indexed by the generic holder's declaration.
+    pub(crate) callback_uses: std::collections::HashMap<SymbolId, Vec<super::demands::CallbackUse>>,
     pub(crate) statics: std::collections::HashMap<NodeId, StaticResolution>,
     pub(crate) features: super::FeatureTable,
     pub(crate) baseline: Option<Box<super::inference::InferencePlan>>,

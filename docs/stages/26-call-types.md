@@ -20,6 +20,10 @@ are not global inference variables. A completed call records the inferred
 SymbolId-to-TypeId substitution. A generic binder with no determining context
 produces a CannotInfer diagnostic instead of silently adopting an arbitrary type.
 
+An instance method may specify a leading prefix of its type arguments.
+The remaining binders receive fresh invocation slots. [Stage 120](120-iterator-map.md)
+describes the equations supplied by a callback stored in the returned type.
+
 Closures create structural callable interfaces whose parameter/result slots are
 shared with their existing body expressions. Typed parameters constrain their
 slots; inferred parameters acquire their types from body use and calls. The body

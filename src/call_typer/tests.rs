@@ -125,6 +125,87 @@ fn generic_inference_is_call_local_and_uses_results_and_nested_types() {
     );
 }
 #[test]
+fn stored_callback_results_bind_fresh_generic_slots_on_each_call() {
+    let program = resolve(&format!(
+        "{LAZY} #(type:T) fn forward(f:T) T {{return f;}}
+        fn main(factory:Factory){{
+            let first=factory.defer(|x:i64|{{x==1}});
+            let second=factory.defer<u8>(|x:i64|{{42}});
+            let third=factory.defer(|x|{{x}});
+            let nested=factory.defer(forward(|x:i64|{{x==2}}));
+        }}"
+    ));
+    for (name, kind) in [
+        ("first", ast::BuiltinTypeKind::Bool),
+        ("second", ast::BuiltinTypeKind::U8),
+        ("third", ast::BuiltinTypeKind::I64),
+        ("nested", ast::BuiltinTypeKind::Bool),
+    ] {
+        let call = program
+            .call_types()
+            .get(id(&local(&program, name).initializer))
+            .unwrap();
+        let Some(Type::Struct { arguments, .. }) = program.types().get(call.return_type) else {
+            panic!("expected a lazy result");
+        };
+        let Some(Type::Callable(callback)) = program.types().get(arguments[0]) else {
+            panic!("expected a specialized callback");
+        };
+        assert_eq!(callback.return_type, arguments[2]);
+        assert_eq!(callback.parameters, [arguments[1]]);
+        assert_eq!(
+            program.types().get(arguments[2]),
+            Some(&Type::Builtin(kind))
+        );
+        assert_eq!(call.substitution.iter().count(), 2);
+    }
+}
+
+// Different declaration names and parameter order from std::iter. The only
+// link between F and Out is the typed call in evaluate.
+const LAZY: &str = "
+    #(type:F) #(type:In) #(type:Out)
+    struct Lazy {
+        action:F;
+        fn evaluate(self, input:In) Out {
+            let value:Out=self.action(input);
+            return value;
+        }
+    }
+    struct Factory {
+        #(type:Output) #(type:Callback)
+        fn defer(self, action:Callback) Lazy<Callback,i64,Output> {}
+    }";
+
+#[test]
+fn stored_callback_conflicts_are_diagnosed_without_invoking_the_adapter() {
+    for call in [
+        "defer<i64>(|x:i64|{x==1})",
+        "defer(|x:bool|{x})",
+        "defer(|x:i64,y:i64|{x+y})",
+        "defer<bool>(false)",
+    ] {
+        let source = format!("{LAZY} fn main(factory:Factory){{let bad=factory.{call};}}");
+        assert!(matches!(
+            errors(&source)[0].kind,
+            CallErrorKind::Constraint(_)
+        ));
+    }
+    let unrelated = LAZY
+        .replace(
+            "let value:Out=self.action(input);",
+            "let value=self.action(input);",
+        )
+        .replace("return value;", "");
+    let source =
+        format!("{unrelated} fn main(factory:Factory){{let bad=factory.defer(|x:i64|{{x}});}}");
+    assert!(matches!(
+        errors(&source)[0].kind,
+        CallErrorKind::CannotInfer(_)
+    ));
+}
+
+#[test]
 fn methods_and_members_after_calls_use_saved_owner_types() {
     let p = resolve(
         "struct Item{value:u8;fn get(self: read)u8{return 1;}}fn make()Item{}fn main()u8{let item=make();let result=item.get();return result;}",

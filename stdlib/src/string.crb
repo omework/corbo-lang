@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! An owned UTF-8 string. Only complete text can enter the public API.
+//! An owned UTF-8 string. Its byte capacity comes from the datastack
+//! region in effect at construction. Only complete text can enter the public API.
 use std::Handle;
 use std::text::{byte_len,byte_at,SplitState,StringSplit,SliceError};
 
@@ -86,41 +87,5 @@ pub struct String {
     #(return: self.buffer.bytes) {
         self.check_range(start, end)?;
         return Result::Ok(self.buffer.bytes[start..end]);
-    }
-
-}
-
-pub enum BoundedStringError { TooLong }
-
-// The bound belongs to this instance and cannot exceed its creation region.
-pub struct BoundedString {
-    text: String;
-    limit: usize;
-
-    pub new(limit: read usize) {
-        self.text = String::new();
-        self.limit = limit;
-        if self.limit > self.text.capacity() { self.limit = self.text.capacity(); }
-    }
-
-    pub fn len(self: read) usize { return self.text.len(); }
-    pub fn capacity(self: read) usize { let n = self.limit; return n; }
-
-    pub fn try_from(limit:read usize, text:read str) Result<BoundedString,BoundedStringError> {
-        let result=BoundedString::new(limit);
-        result.set(text)?;
-        return Result::Ok(result);
-    }
-
-    pub fn set(self, input: read str) Result<(),BoundedStringError> {
-        if byte_len(input) > self.limit { return Result::Err(BoundedStringError::TooLong); }
-        self.text.clear();
-        self.text.push_str(input);
-        return Result::Ok(());
-    }
-
-    pub fn as_bytes(self: read) [u8]
-    #(return: self.text.buffer.bytes) {
-        return self.text.as_bytes();
     }
 }

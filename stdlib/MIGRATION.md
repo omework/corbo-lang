@@ -60,9 +60,16 @@ Native Windows permission verification remains a platform test requirement.
   bytes and traps on invalid UTF-8 boundaries. String.slice retains its
   recoverable byte result. [String.split](../docs/stages/119-string-split.md)
   now returns `scope StringSplit` over the original bytes. The standalone
-  split functions still return `Split` with an owned snapshot. BoundedString
-  uses an instance byte limit. Mappers declare changed output with Into and
-  carry captures through a scoped Handle.
+  split functions still return `Split` with an owned snapshot.
+- Removed `BoundedString` and `BoundedStringError`. The original inline
+  array kept text on the stack before datastack regions existed. Ordinary
+  [String storage](README.md#string-storage) now provides that placement.
+  Callers that need recoverable rejection must check the input byte length
+  before clearing or appending to a String.
+- [Iterator mapping](../docs/stages/120-iterator-map.md) infers the output
+  from the mapper. Replace `map_into(Into<U>::new(), f)` with `map(f)` or
+  `map<U>(f)`. Remove the marker argument from `map_scoped` too. A scoped
+  Handle still carries the capturing mapper.
 - The executor drives an async i64 status. Thread helpers join. A blocking
   task retains its arguments until completion, including on cancellation.
   Occupied counts now include initialized payloads, excluding unused capacity.
@@ -114,7 +121,7 @@ The second column names the current implementation or the evidence for its repla
 | Reference path under src/ | Migration status | Old forms to address |
 | --- | --- | --- |
 | `bytes/content_eq.crb` | Complete — `src/bytes/content_eq.crb`, actual-source native regression | ordinary read contracts and checked scalar indexing |
-| `collections/string_value.crb` | Native — String, byte ranges, BoundedString and splitting in src/string.crb | native C++, refs, fixed arrays |
+| `collections/string_value.crb` | Native — region-backed String, byte ranges and splitting in src/string.crb | native C++, refs, fixed arrays |
 | `collections/vector_value.crb` | Native — Vector storage provider, repeated construction, index, drop_last and clear | native C++, refs |
 | `collections.crb` | Native — Vector and String at root, HashMap, Pool, PoolError and scoped A in std::collections | refs, fixed arrays |
 | `compression/gzip/entropy.crb` | Native — bounded Huffman lengths, canonical codes and dynamic selection | refs, fixed arrays, casts |
@@ -175,7 +182,7 @@ The second column names the current implementation or the evidence for its repla
 | `io/buffered/buffered.crb` | Native — STD-046 | Handle, owned window, typed errors |
 | `io/file.crb` | Native — bounded public File, typed failures, positioned and sequential I/O, metadata and path operations (STD-031) | refs, fixed arrays, casts |
 | `io/options.crb` | Complete — `src/io/options.crb` | ordinary ownership and public methods |
-| `iter/iter.crb` | Native — scoped Iter, Filter, Map, Into, scoped captures, Reduce and Collect | refs, casts |
+| `iter/iter.crb` | Native — scoped Iter, Filter, Map, ScopedMap, Reduce and Collect | refs, casts |
 | `net/asyn/tcp/socket.crb` | Native — loopback connect, accept and exchange | refs |
 | `net/asyn/udp/socket.crb` | Native — loopback send and receive | refs |
 | `net/http/http.crb` | Native — [bounded request and response streams](../docs/stages/112-http-streams.md), raw fields, trailers and restitution tested natively. Public factories preserve Some, clean EOF and typed failures (STD-054, STD-056) | refs, fixed arrays, casts |

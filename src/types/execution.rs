@@ -318,6 +318,7 @@ pub(crate) fn analyze_context(
         s.inputs.get_mut(&node).unwrap().kind = InputKind::Linked(dependencies);
     }
     let mut invocations: HashMap<NodeId, Invocation> = HashMap::new();
+    let mut pending_callbacks = Vec::new();
     let mut defaulted = false;
     loop {
         let mut changed = false;
@@ -502,6 +503,9 @@ pub(crate) fn analyze_context(
                     s.unify(param, actual, id(arg));
                 }
             }
+            if !variables.is_empty() {
+                types::demands::stored_callbacks(&mut s, &c, result, node, &mut pending_callbacks);
+            }
             if c.is_async {
                 let mut future = c.clone();
                 // The generated state captures the receiver as well as arguments.
@@ -582,6 +586,8 @@ pub(crate) fn analyze_context(
             );
             changed = true;
         }
+        changed |= types::demands::constrain_stored(&mut s, &mut pending_callbacks)
+            .map_err(|(node, message)| vec![error(node, CallErrorKind::Constraint(message))])?;
         if !s.errors.is_empty() {
             return Err(s
                 .errors

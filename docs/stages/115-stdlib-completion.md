@@ -64,13 +64,17 @@ types or relocation. The following decisions are recorded for review.
   endpoints and cuts through an encoding return distinct errors from `slice`.
   [Stage 118](118-narrow.md) adds `String.range` for same-type acquisitions
   with fatal bounds and UTF-8 checks.
-  `BoundedString::new(limit)` caps an instance by both the requested byte
-  limit and region capacity. Oversize replacement leaves content intact.
-  This replaces the old constant-generic inline array contract.
+  The original fixed array kept text on the stack before regions existed.
+  The String descriptor and its separate byte region now both live on the
+  datastack. The [native client](../../stdlib/tests/string.crb) checks the
+  default capacity, a block override and the capacity of an existing String
+  inside that block. The separate per-instance limit and replacement API
+  have been removed.
 - `text::split` and `text::split_bytes` own snapshots. [String.split](119-string-split.md)
   keeps a scoped handle to the original bytes until the iterator ends.
   Both implementations copy the separator and preserve empty pieces.
-- `map_into(Into<U>::new(), mapper)` expresses a changed result type.
+- [Stage 120](120-iterator-map.md) infers the output of `map(mapper)`
+  and checks an explicit `map<U>(mapper)` against the callback result.
   `map_scoped` takes an explicit Handle to a capturing mapper, so no closure
   debt becomes a temporary struct field. See the [example](../../stdlib/tests/iter_capture.crb).
 

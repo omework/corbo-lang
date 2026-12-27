@@ -105,6 +105,7 @@ EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust", "tls_trust"}
 
 
 NEGATIVE = {
+    "iter_map": [("iter_map_output", "expected i64, found bool")],
     "string_split": [
         ("split_masked", "Unavailable("),
         ("split_second", "Unavailable("),
