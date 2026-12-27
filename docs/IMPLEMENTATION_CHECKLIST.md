@@ -1,3 +1,8 @@
+## Editor support
+
+- [x] Connect the [VS Code extension](../ide/vscode/README.md) to `corboc lsp` over stdio in trusted workspaces.
+- [x] Check [diagnostic publication and clearing](cycles/VSCODE_0_3.md) using the compiler's live protocol.
+
 ## README examples with corboc-rs 7e197ea
 
 - [x] Check both READMEs against four runnable Corbo sources and [verify native exit codes](cycles/README_7E197EA.md).

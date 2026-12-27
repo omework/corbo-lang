@@ -1,3 +1,9 @@
+## VS Code 0.3.0 and corboc lsp
+
+[Editor verification](cycles/VSCODE_0_3.md) covers the grammar, extension
+configuration, VSIX contents and a live diagnostic exchange over stdio.
+The server requires the companion compiler with `corboc lsp` support.
+
 ## README examples with corboc-rs 7e197ea
 
 [README verification](cycles/README_7E197EA.md) · macOS arm64 · 4/4 programs checked, built and executed · 22/22 root Markdown files matched byte for byte.

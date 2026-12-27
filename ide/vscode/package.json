@@ -1,12 +1,12 @@
 {
   "name": "corbo",
   "displayName": "Corbo",
-  "description": "Corbo syntax, native blocks and the optional Corbo Night color theme",
-  "version": "0.2.0",
+  "description": "Corbo language server, syntax highlighting, native blocks and Corbo Night",
+  "version": "0.3.0",
   "publisher": "omework",
   "license": "MIT OR Apache-2.0",
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.82.0"
   },
   "repository": {
     "type": "git",
@@ -25,7 +25,8 @@
           "corbo"
         ],
         "extensions": [
-          ".crb"
+          ".crb",
+          ".corbo"
         ],
         "configuration": "./language-configuration.json"
       }
@@ -47,7 +48,29 @@
         "uiTheme": "vs-dark",
         "path": "./themes/corbo-night.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Corbo",
+      "properties": {
+        "corbo.server.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start corboc lsp in trusted workspaces. Reload the window after changing this setting."
+        },
+        "corbo.server.path": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Compiler executable. Defaults to Cargo's installed corboc, then PATH."
+        },
+        "corbo.server.stdlib": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Optional absolute path to the Corbo stdlib/src directory."
+        }
+      }
+    }
   },
   "devDependencies": {
     "vscode-oniguruma": "^2.0.1",
@@ -55,5 +78,18 @@
   },
   "scripts": {
     "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "main": "./extension.cjs",
+  "activationEvents": [
+    "onLanguage:corbo"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax and themes remain available. Running corboc requires workspace trust."
+    }
   }
 }
