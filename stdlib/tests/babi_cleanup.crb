@@ -1,0 +1,34 @@
+use std::babi;
+use std::thread;
+
+struct Token {
+    value:i64;
+    new(value:read i64) {self.value=value;}
+    fn clean(self) {
+        let n=self.value;
+        unchecked { @c++(includes={"stdio.h"}) { printf("%lld ",static_cast<long long>(${n})); } }
+    }
+}
+
+async fn job() Token {yield;return Token::new(1);}
+fn work() Token {return Token::new(2);}
+async fn change(n:i64) {yield;n=42;}
+
+fn main() i64 {
+    { let first = babi::spawn(job()); let item = first.join(); }
+    { let worker = thread::spawn(work); let item = worker.join(); }
+    {
+        let handle = babi::spawn_blocking(job());
+        let value = handle.join();
+        if value.value != 1 {return 4;}
+    }
+    {
+        let item=Token::new(7);
+        let task=babi::spawn({yield;return item;});
+        let taken=task.join();
+        if taken.value!=7 {return 8;}
+    }
+    let n=0;
+    change(n).join();
+    return n;
+}

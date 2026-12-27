@@ -1,0 +1,18 @@
+use std::babi;
+
+async fn task() i64 { yield; return 21; }
+
+async fn application() i64 {
+    let worker = babi::spawn(task());
+    let first = worker.await;
+    let blocking = babi::spawn_blocking(task());
+    let second = blocking.await;
+    return first+second;
+}
+
+fn main() i64 {
+    let worker = babi::spawn(task());
+    let a = worker.join();
+    if a != 21 { return 4; }
+    return application().join();
+}

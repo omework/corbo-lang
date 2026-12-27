@@ -235,12 +235,18 @@ impl Builder {
                     span: node.span(),
                 }))
             }
-            "closure_expression" => {
+            "closure_expression" | "deferred_block" => {
                 let mut cursor = Cursor::new(node);
-                let parameters = self.closure_parameters(cursor.expect("closure_parameters")?)?;
+                let deferred = node.production_name() == "deferred_block";
+                let parameters = if deferred {
+                    Vec::new()
+                } else {
+                    self.closure_parameters(cursor.expect("closure_parameters")?)?
+                };
                 let body = self.block(cursor.expect("bloc")?)?;
                 cursor.finish()?;
                 Ok(Expression::Closure(ClosureExpression {
+                    deferred,
                     parameters,
                     body,
                     syntax: node.clone(),

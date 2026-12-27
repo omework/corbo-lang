@@ -181,6 +181,7 @@ pub use flow::{
     EffectPrefix, FlowConvergence, FlowExit, FlowResult, FlowRunner, FlowState, FlowStep,
     LifetimeEvidence, SuspensionProof,
 };
+pub(crate) use flow_schedule::successors as flow_successors;
 pub use flow_schedule::{FlowAgenda, FlowLocation};
 mod engine;
 pub use boundary::{BoundaryEffect, Survivor};

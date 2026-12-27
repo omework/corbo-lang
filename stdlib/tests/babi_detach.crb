@@ -1,0 +1,29 @@
+use std::babi;
+
+struct Token {
+    n: i64;
+    new(n: read i64) {self.n=n;}
+    fn clean(self) {
+        let n=self.n;
+        unchecked { @c++(includes={"stdio.h"}) {
+            printf("%lld ",static_cast<long long>(${n}));
+        } }
+    }
+}
+
+async fn process(input: retain Token) Token {
+    yield;
+    let n=input.n;
+    return Token::new(n+1);
+}
+
+fn main() i64 {
+    {
+        let item=Token::new(41);
+        let task=babi::spawn(process(item));
+    }
+    unchecked { @c++(includes={"thread"}) {
+        while (corbo_runtime_pending(deferred_runtime)) std::this_thread::yield();
+    } }
+    return 42;
+}

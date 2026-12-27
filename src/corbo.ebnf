@@ -778,11 +778,13 @@ call_arguments
     = LEFT_PARENT, [ call_argument, { COMMA, call_argument } ], RIGHT_PARENT;
 
 call_argument
-    = expression - field_argument;
+    = expression - field_argument | deferred_block;
+
+deferred_block
+    = bloc;
 
 closure_parameters
-    = DOUBLE_PIPE_OPERATOR
-    | PIPE, [ CLOSURE_PARAM, { COMMA, CLOSURE_PARAM } ], PIPE;
+    = PIPE, [ CLOSURE_PARAM, { COMMA, CLOSURE_PARAM } ], PIPE;
 
 closure_expression
     = closure_parameters, bloc;

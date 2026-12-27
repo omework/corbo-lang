@@ -133,6 +133,7 @@ fn invalid_memory_and_task_operations_fail_in_isolated_processes() {
         "mark-order",
         "pin",
         "send",
+        "reject-provider",
         "double-drop",
         "live-shutdown",
         "late-scheduler",

@@ -1,0 +1,139 @@
+# 121 — Future execution, Babi and OS threads
+
+[Async execution decisions](../../ASYNC_RUNTIME.md) govern the public contract.
+[Stage 39](39-async-validation.md) covers lazy acquisition and suspension.
+[Stage 52](52-native-runtime.md) describes the native primitives.
+
+## Entry points
+
+| Source | Driver | Completion |
+| --- | --- | --- |
+| `fetch(input).join()` | Calling thread | Consumes the Future and returns its declared result |
+| `fetch(input).await` | Enclosing async activation | Suspends the parent as needed |
+| `babi::spawn(fetch())` | Babi poll pool | Execution handle, consumed by join or await |
+| `babi::spawn_blocking({ return work(); })` | Dedicated blocking worker | Same wait contract |
+| `thread::spawn(work)` | Independent OS thread running a synchronous callable | Consuming join |
+| `schedule(fetch())` in a user package | The provider that accepted this submission | Provider-defined interface |
+
+Babi starts its pool lazily or through `babi::start()`. Repeated starts use
+the same pool. Call `babi::shutdown()` after finishing its jobs. The current
+implementation rejects shutdown with active Babi jobs and treats shutdown as
+terminal for that pool. Explicit OS threads and other provider queues can
+continue. The application chooses a provider at each call site.
+
+## From syntax to a typed activation
+
+1. A bare block in argument position becomes a deferred closure in the ordinary
+   CST and AST. A zero-argument synchronous closure has two pipe delimiters,
+   with one parse for both `|| {}` and `| | {}`. Statement blocks are unchanged.
+2. Type analysis interns a concrete Future for the anonymous body. Its free
+   variable symbols, in stable order, supply the input types. The body admits
+   yield and await. Its declared or inferred output determines the type of the
+   consuming wait. A nominal method named join keeps ordinary method resolution.
+   Generic callers delay the wait equation until the operand is concrete.
+3. Ownership lowering emits capture, open-capture and invocation operations.
+   Join omits the suspension checkpoint. A bare block copies scalar captures
+   at initialization and definitively acquires its other inputs. Its generated
+   interface records forwarded captures. Local named Futures preserve their
+   own contracts, including non-send inputs and outstanding restitution.
+   An executable argument crossing a `retain send` boundary must own the
+   stored acquisitions throughout its capture tree. A temporary hidden inside
+   that tree is rejected even if the caller immediately waits. Both std launch
+   adapters check the result's send status using an ordinary typed parameter.
+   Babi's completion adapter declares `#(return: partial future)`. The checker
+   opens the consumed Future's input slots and applies its saved result contract.
+   A job that returns an owned capture transfers that value to the waiter.
+4. Memory planning matches the concrete signature including the input and result
+   types. This keeps inference prototypes out of physical frame selection.
+   An await operand and its output retain distinct state coordinates. A helper
+   returning a consumed input Future's result forwards its original output
+   reservation along the full invocation path. A local descriptor can end
+   before its result. The surviving retainer supplies the caller binding.
+5. The backend emits one static definition per specialized construction site.
+   Its name includes the caller, definition and site. A named or anonymous body
+   uses the same poll, take, drop and cancellation machinery. The std completion
+   adapter waits for the already submitted job and checks the output type.
+   Opening captures for a wait only exposes logical input slots. The physical
+   frame callbacks perform cleanup. Scheduling a second caller cleanup would
+   attempt to access a nested capture that has no separate caller binding.
+   A unit result has no physical output slot. A non-unit take transfers the
+   selected bounded binding without relocating the payload.
+
+## Choosing storage before construction
+
+The [planner](../../src/memory/planner/executions.rs) uses resolved call inputs,
+consuming waits, flow edges and existing physical roots. A wait must occur on
+every continuation before leaving the scope or starting another occurrence.
+The analysis grows a set of proven blocks from waits backwards. Unknown cycles
+and cancellable paths keep independent storage. This intentionally conservative
+analysis treats a retained send executable as potentially launched even by a
+user-defined provider. It does not infer scheduling from package names.
+
+Proven synchronous waits use the ordinary caller datastack. Otherwise the
+planner marks the frame, result and captured storage and follows linked
+requirements and incoming arguments. The backend emits independent virtual
+datastack segments for those reservation roots. Segment capacity follows the
+configured stack. Only checked accesses materialize pages. Inline fields,
+views and components of one root share its segment. Output and attachment
+bindings keep their own roots, bounds and alignment.
+
+The creating scope and live executions each hold the physical segments they
+need. An execution retains external component bindings and supplied attachments
+before publication. Releasing the scope removes its hold. The last release
+runs after typed cleanup and unpinning, then retires the reservation and closes
+the segment. These holds affect storage reclamation only. They never create
+a source owner, copy payloads or settle a restitution obligation.
+
+## Provider integration in std
+
+The [provider client](../../stdlib/tests/providers.crb) demonstrates the native
+boundary inside unchecked code. Its queue handles yielding work. A production
+provider also has to keep its queue alive through pending notifications and
+synchronize access when workers can enqueue concurrently.
+
+- `execution_of` reads the control binding from a validated Future address.
+  `corbo_future_submit` installs the queue and enqueue operation on that
+  execution. Rejection is fatal. Callbacks run outside the runtime lock.
+- `CorboFutureDescriptor` carries a single pointer to the stable execution
+  record. It is an internal, single-use queue entry. The runtime keeps the
+  record alive through poll and cleanup. `corbo_future_name` reads the site's
+  static name. `corbo_future_poll` dispatches directly through the definition.
+- Take an entry out of the queue before polling it. Pending waits for a wake,
+  Yield requests another turn and Ready finishes execution. A wake during
+  polling is coalesced under the execution lock. Completion waiters register
+  under that same lock. A separate revocable waker identity prevents a late
+  notification from selecting a new occupant at a reused address.
+- Ordinary thread creation bypasses provider queues. A consumed OS worker
+  joins its thread. An abandoned independent worker detaches and finishes
+  cleanup when its body returns. A launch failure stops the program at
+  submission. Application errors remain inside the original result.
+
+## Completion and process exit
+
+An unwaited independent handle gives up the result immediately. Completion
+then runs the typed drop path exactly once. When completion wins the race,
+the handle still owns the right to take or discard the result. Unstarted
+local Futures retain the existing cancellation path. Internal blocking
+offloads that still use a live caller's storage keep their synchronization.
+
+The generated standalone entry exits with main's status when work remains.
+It skips draining workers and C++ static teardown in this case. A native
+embedder using `CORBO_NO_MAIN` retains explicit draining shutdown, because its
+host process can continue running.
+
+## Verification
+
+```sh
+cargo test --lib execution_storage_requires_a_wait_on_every_path
+cargo test --test backend asynchronous::
+cargo test --test runtime
+python3 stdlib/tests/run.py executor babi babi_input babi_block babi_error babi_branch babi_cleanup babi_detach babi_exit providers scheduler thread thread_spawn thread_sync
+python3 stdlib/tests/run.py async_file async_sync async_timer async_buffered async_tcp async_udp
+```
+
+The branch fixture exercises both keeping and abandoning the result. The exit
+fixture runs two 30-second sleepers under a five-second process limit. The
+detached fixture verifies the captured and returned destructors separately.
+The native harness releases the launcher before a queued job's first poll and
+checks the memory counters after cleanup. It also checks two distinct provider
+queues alongside Babi, wake coalescing, late notifications and fatal rejection.

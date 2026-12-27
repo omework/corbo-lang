@@ -8,7 +8,7 @@ fn send_value(queue:Channel<i64>) i64 {
 fn main() i64 {
     let reader=Channel<i64>::open(1)?.return(1);
     let writer:Channel<i64>=reader.endpoint();
-    let result=run_with(send_value,writer)?.return(3);
+    let result=run_with(send_value,writer);
     if result!=0 {return 4;}
     let n=reader.recv()?.return(5);
     return n;

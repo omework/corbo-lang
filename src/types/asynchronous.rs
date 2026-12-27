@@ -9,6 +9,13 @@ pub(crate) fn capture_types(
     types: &mut TypeTable,
     future: &CallableType,
 ) -> Result<Vec<TypeId>, String> {
+    if program.node(future.declaration).is_some_and(|node| {
+        node.as_any()
+            .downcast_ref::<crate::ast::ClosureExpression>()
+            .is_some_and(|c| c.deferred)
+    }) {
+        return Ok(future.parameters.clone());
+    }
     let signature = program
         .signature_of(future.declaration)
         .ok_or_else(|| "missing generated future signature".to_string())?;

@@ -493,7 +493,7 @@ pub(super) fn prepare(
         }
     }
     for (_, t) in program.types().iter() {
-        if let Type::Callable(c) = t {
+        if let Type::Callable(c) | Type::Future(c) = t {
             if c.generic_parameters.is_empty()
                 && c.parameters
                     .iter()

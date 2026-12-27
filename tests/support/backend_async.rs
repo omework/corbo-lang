@@ -634,3 +634,44 @@ fn unstarted_future_enum_capture_finalization_uses_the_future_root_guards() {
         assert_trace(&source, 0, &[1]);
     }
 }
+
+#[test]
+fn consuming_join_preserves_result_storage_and_restitutes_inputs_without_suspending_main() {
+    returns(
+        "struct Data{n:i64;new(){self.n=0;}}
+         async fn update(data:Data){yield;data.n=42;}
+         async fn read(data:Data)Data #(return:data){yield;return data;}
+         #(type:F)#(type:R)fn run(future:retain F) R #(return:partial future){return future.join();}
+         fn main()i64{
+             let data=Data::new();
+             run(update(data));
+             {let active=run(read(data));if active.n!=42{return 1;}}
+             let n=data.n;return n;
+         }",
+        42,
+    );
+}
+
+#[test]
+fn ordinary_join_methods_and_effectful_wait_wrappers_keep_their_own_bodies() {
+    returns(
+        "struct Job{new(){} fn join(self:retain)i64{return 40;}}
+         async fn task()i64{yield;return 2;}
+         #(type:F)fn finish(future:retain F)i64{let n=future.join();return n+1;}
+         fn main()i64{let job=Job::new();return job.join()+finish(task());}",
+        43,
+    );
+}
+
+#[test]
+fn anonymous_futures_share_named_waits_and_capture_storage() {
+    returns(
+        "async fn one()i64{yield;return 1;}
+         #(type:F)fn finish(job:retain send F)i64{return job.join();}
+         fn main()i64{
+             let n=41;
+             return finish({let x=one().await;yield;return n+x;});
+         }",
+        42,
+    );
+}

@@ -24,6 +24,7 @@ pub struct CallTable {
     pub(crate) baseline: Option<Box<super::inference::InferencePlan>>,
     pub(crate) inference: Option<Box<super::inference::InferencePlan>>,
     pub(crate) resolved: std::collections::HashMap<NodeId, CallTyping>,
+    pub(crate) joins: std::collections::HashMap<NodeId, TypeId>,
     pub(crate) byte_ranges: std::collections::HashMap<NodeId, super::ByteRangeMember>,
     pub(crate) sequence_queries: std::collections::HashMap<NodeId, super::SequenceQueryMember>,
     pub(crate) sequence_pushes: std::collections::HashMap<NodeId, super::SequencePushMember>,
@@ -32,6 +33,7 @@ pub struct CallTable {
 impl CallTable {
     pub fn is_primitive(&self, node: NodeId) -> bool {
         self.construction.contains_key(&node)
+            || self.joins.contains_key(&node)
             || self.byte_ranges.contains_key(&node)
             || self.sequence_pushes.contains_key(&node)
             || self.sequence_queries.contains_key(&node)

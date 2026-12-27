@@ -1,0 +1,4 @@
+use std::thread;
+struct Local: !send {new(){}}
+fn task() Local {return Local::new();}
+fn main() {let worker=thread::spawn(task);}

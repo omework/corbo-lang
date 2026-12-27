@@ -24,7 +24,8 @@ pub(crate) fn select(
         if !seen.insert(current) {
             return Err(MemberErrorKind::TypeData("cyclic dereference".into()));
         }
-        if super::storage::select(session, output, field, current)?
+        if super::future_ops::select(session, output, field, current)?
+            || super::storage::select(session, output, field, current)?
             || super::byte_ops::select(session, output, field, current)?
             || super::sequence_ops::select(session, output, field, current)?
         {

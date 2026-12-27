@@ -33,8 +33,8 @@ describe the changed contracts and platform limits.
 | `std::collections` | HashMap, Pool, PoolError, A | Constrained keys, scalar values and collision chains, stable typed slots, Full before insertion and scoped reacquisition |
 | `std` | String | Region-backed UTF-8 bytes, checked slicing and split |
 | `std::text` | split, split_bytes, Split, StringSplit, byte_len, byte_at | Snapshot and scoped iterators, empty and trailing pieces, byte access |
-| `std::runtime` | block_on, block_on_with | Drive an async status callable from synchronous main |
-| `std::thread` | run, run_with | Joined worker with retained send inputs |
+| `std::babi` | start, spawn, spawn_blocking, shutdown | Schedule Futures with Babi |
+| `std::thread` | spawn, run, run_with | Dedicated OS threads independent of async providers |
 | `std::sync`, `std::sync::channel` | Mutex, MutexGuard, Channel | Integer payloads, endpoints, guard cleanup and FIFO close with draining |
 | `std::sync::asyn` | lock, channel | Await acquisition, send and receive |
 | `std::io::asyn`, `std::time::asyn` | file operations, Timer, sleep | Blocking work dispatched to a dedicated worker |
@@ -139,6 +139,47 @@ An explicit output must agree with the mapper. A subsequent map receives
 the previous map's output. See the [native example](tests/iter_map.crb).
 For a [capturing mapper](tests/iter_capture.crb), keep the closure in the
 enclosing scope and use `it.map_scoped(Handle::new(callback))`.
+
+## Babi
+
+Babi is the async provider shipped with Corbo. Its name comes from Abidjan.
+For local execution call `.join()` directly on a fresh Future. It drives
+the computation on the calling thread, including [non-send inputs](tests/executor.crb),
+and returns the declared result.
+
+```corbo
+async fn task() i64 {
+    yield;
+    return 42;
+}
+
+fn main() i64 {
+    return task().join();
+}
+```
+
+Pass arguments directly, as in [`exchange(queue).join()`](tests/async_sync.crb).
+Shared services such as `std::runtime::metrics` keep their existing names.
+Choose the provider at each call site. Babi starts lazily. Use `babi::start()`
+to prepare workers early and `babi::shutdown()` once its jobs have finished.
+
+```corbo
+use std::babi;
+use std::thread;
+
+fn main() i64 {
+    let a = babi::spawn({ yield; return 20; });
+    let b = thread::spawn(|| { return 22; });
+    let first = a.join();
+    return first + b.join();
+}
+```
+
+Use `babi::spawn_blocking` for blocking work. A launch requires retained
+send captures. Failure to launch stops the program. A consuming wait returns
+the application's result directly. If you drop a handle, work can continue
+until the program exits. Wait before returning from main if completion matters.
+See the [example provider](tests/providers.crb) and [technical guide](../docs/stages/121-async-execution.md).
 
 ## String storage
 

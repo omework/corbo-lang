@@ -73,6 +73,7 @@ pub(crate) fn analyze_context(
     let mut callables = program.callable_types().clone();
     // Primitive interfaces own inference slots in this session. Rebuild them
     // from saved member identities rather than reusing another graph's slots.
+    members.joins.retain(|&n, _| !s.includes(n));
     members.byte_ranges.retain(|&n, _| !s.includes(n));
     members.construction.retain(|&n, _| !s.includes(n));
     members.sequence_pushes.retain(|&n, _| !s.includes(n));
@@ -297,19 +298,36 @@ pub(crate) fn analyze_context(
         let mut captured: Vec<_> = captured.iter().collect();
         captured.sort_by_key(|&(s, _)| s);
         let captures: Vec<_> = captured.iter().map(|&(_, ty)| s.graph.known(ty)).collect();
+        // A bare block's free variables are the inputs of its generated
+        // Future. Use the same ordered symbol slots as ordinary captures.
+        if c.deferred {
+            for symbol in crate::send_checker::closure_captures(program, node) {
+                params.push(s.symbol_slot(symbol));
+                contracts.push(ParameterContract {
+                    retain: true,
+                    read: false,
+                    send: true,
+                });
+            }
+        }
+        let interface = CallableType {
+            arguments: captured,
+            partial_parameters: vec![],
+            declaration: node,
+            parameters: vec![unit; params.len()],
+            contracts,
+            return_type: unit,
+            generic_parameters: vec![],
+            is_async: c.deferred,
+            return_contract: None,
+        };
         let prototype = s
             .types
-            .intern(Type::Callable(CallableType {
-                arguments: captured,
-                partial_parameters: vec![],
-                declaration: node,
-                parameters: vec![unit; params.len()],
-                contracts,
-                return_type: unit,
-                generic_parameters: vec![],
-                is_async: false,
-                return_contract: None,
-            }))
+            .intern(if c.deferred {
+                Type::Future(interface)
+            } else {
+                Type::Callable(interface)
+            })
             .unwrap();
         params.push(result);
         params.extend(captures);
@@ -319,6 +337,7 @@ pub(crate) fn analyze_context(
     }
     let mut invocations: HashMap<NodeId, Invocation> = HashMap::new();
     let mut pending_callbacks = Vec::new();
+    let mut waits = Vec::new();
     let mut defaulted = false;
     loop {
         let mut changed = false;
@@ -556,9 +575,14 @@ pub(crate) fn analyze_context(
                 .values()
                 .any(|&slot| s.graph.resolve(slot, &mut s.types).is_none())
             {
-                types::demands::callbacks(&mut s, c.declaration, &variables).map_err(
-                    |(node, message)| vec![error(node, CallErrorKind::Constraint(message))],
-                )?;
+                types::demands::callbacks(
+                    &mut s,
+                    c.declaration,
+                    &variables,
+                    &mut waits,
+                    &mut pending_callbacks,
+                )
+                .map_err(|(node, message)| vec![error(node, CallErrorKind::Constraint(message))])?;
             }
             s.inputs.get_mut(&node).unwrap().kind = InputKind::Linked(
                 std::iter::once(callee)
@@ -586,6 +610,8 @@ pub(crate) fn analyze_context(
             );
             changed = true;
         }
+        changed |= types::demands::constrain_waits(&mut s, &mut waits)
+            .map_err(|(node, message)| vec![error(node, CallErrorKind::Constraint(message))])?;
         changed |= types::demands::constrain_stored(&mut s, &mut pending_callbacks)
             .map_err(|(node, message)| vec![error(node, CallErrorKind::Constraint(message))])?;
         if !s.errors.is_empty() {
@@ -767,6 +793,9 @@ pub(crate) fn analyze_context(
             for (arg, &ty) in call.arguments.iter().zip(parameters.iter()) {
                 s.add_node(id(arg), ty);
             }
+            if let Some(&ty) = members.joins.get(&id(&*call.callee)) {
+                output.joins.insert(node, ty);
+            }
             if let Some(primitive) = members.byte_range(id(&*call.callee)) {
                 output.byte_ranges.insert(node, primitive.clone());
             }
@@ -868,6 +897,7 @@ pub(crate) fn analyze_context(
     if s.context_root.is_some() {
         members.dereferences.retain(|&n, _| s.includes(n));
         members.resolved.retain(|&n, _| s.includes(n));
+        members.joins.retain(|&n, _| s.includes(n));
         members.byte_ranges.retain(|&n, _| s.includes(n));
         members.construction.retain(|&n, _| s.includes(n));
         members.sequence_pushes.retain(|&n, _| s.includes(n));

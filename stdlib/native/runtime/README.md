@@ -27,8 +27,12 @@ async configuration, scheduler replacement, platform evidence and integration
 boundaries. [Stage 53](../../../docs/stages/53-scalar-backend.md) emits synchronous
 scalar programs. [Stage 61](../../../docs/stages/61-backend-completion.md) emits async
 creation, poll/resume, await and typed cleanup callbacks through the same pipeline.
-Native fixtures and the std executor drive generated callbacks. See
-[Stage 115](../../../docs/stages/115-stdlib-completion.md) for source clients.
+Native fixtures, local Future waits and [Babi](../../src/babi/launch.crb)
+drive generated callbacks. [Stage 121](../../../docs/stages/121-async-execution.md)
+describes the single-use scheduling descriptor, revocable wake identities,
+independent datastack holds and typed cleanup. Providers own their queues
+and call `corbo_future_poll` after removing a ready descriptor. Dedicated
+OS threads bypass those queues.
 
 The native C ABI is non-throwing in C++. Allocating/runtime operations retain
 internal exception handlers and convert uncaught native failures to fatal

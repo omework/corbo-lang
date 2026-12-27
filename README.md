@@ -218,7 +218,7 @@ scope and [decisions for review](docs/stages/115-stdlib-completion.md).
 - [x] Support explicit last-item access and `drop_last()` on Vector, String operations and repeated insertion with separate nested reservations.
 - [x] Compile std-only [primitive extensions](docs/stages/117-primitive-extensions.md) through native execution. HashMap accepts keys satisfying the existing `eq` and `hash` method requirements.
 - [x] Compile `scope` on types and results through native execution. [Pool.get(i)](docs/stages/116-caller-scope.md) returns an exclusive `A<T>`. Ending it restores the same initialized item.
-- [x] Expose the std executor/thread APIs over the native runtime.
+- [x] Drive local Futures, schedule named and anonymous Futures with [Babi](stdlib/README.md#babi) and independent providers, and run [OS threads](docs/stages/121-async-execution.md) through std.
 - [x] Port encoding, compression, crypto, I/O, networking and platform modules.
 - [x] Exercise process arguments, initialized payload counters, bounded channels, mutex guards, async I/O and worker cancellation.
 - [x] Verify Windows x86-64 socket cancellation and default file operations with MinGW and Wine. Native Windows ACL checks remain platform-specific.

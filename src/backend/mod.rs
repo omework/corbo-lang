@@ -177,6 +177,7 @@ pub struct Location {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resource {
+    pub independent: bool,
     pub id: usize,
     pub layout: Layout,
     pub tail: u64,
@@ -310,6 +311,7 @@ pub enum Instruction {
         kind: ValueKind,
     },
     CaptureDeferred {
+        definition: String,
         callee: usize,
         target: SlotId,
         site: SiteId,
@@ -325,6 +327,7 @@ pub enum Instruction {
         yielding: bool,
     },
     AwaitDeferred {
+        suspend: bool,
         source: Place,
         output: SlotId,
     },

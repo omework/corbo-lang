@@ -41,7 +41,7 @@ pub struct FlowAgenda {
 fn gap(message: &str) -> ValidationError {
     ValidationError::ImplementationGap(message.into())
 }
-fn successors(terminator: &Terminator) -> Vec<BlockId> {
+pub(crate) fn successors(terminator: &Terminator) -> Vec<BlockId> {
     match terminator {
         Terminator::Jump(edge) => vec![edge.target],
         Terminator::Branch {

@@ -36,6 +36,8 @@ pub struct BodyTyping {
     pub members: types::MemberTable,
     pub callables: types::CallableTable,
     pub calls: types::CallTable,
+    /// A single forwarded consuming wait retains the exact future contract.
+    pub(crate) forwarded_join: Option<TypeId>,
     pub values: types::ValueTable,
     pub numeric: crate::numeric_validator::NumericTable,
 }
@@ -394,6 +396,11 @@ impl BodyTyper {
             output.contexts.insert(
                 key.clone(),
                 BodyTyping {
+                    forwarded_join: types::future_ops::forwarded_join(
+                        program,
+                        key.declaration,
+                        &calls,
+                    ),
                     key,
                     requested_at,
                     return_type,

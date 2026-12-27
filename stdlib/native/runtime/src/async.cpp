@@ -1,21 +1,35 @@
 #include "internal.hpp"
 namespace {
-enum class Mode { Created, Worker, Blocking, Local, Child, Custom };
-struct Task {
+enum class Mode { Created, Worker, Blocking, Local, Child, Custom, Thread };
+static_assert(sizeof(CorboFutureDescriptor) == sizeof(void *));
+struct Task : std::enable_shared_from_this<Task> {
+  CorboRuntime *runtime;
+  const CorboFutureDefinition *definition;
+  CorboEnqueue enqueue = nullptr;
+  void *provider = nullptr;
   uint64_t id;
   CorboStack *frame_stack;
   CorboAddress frame;
-  CorboTaskCallbacks callbacks;
+  // Legacy native embedders supply callbacks by value.
+  CorboFutureDefinition embedded{};
   CorboTaskOptions options;
   CorboStack *workspace = nullptr;
   Mode mode = Mode::Created;
   CorboWaker root{};
+  // Explicit OS threads belong to their consuming handle. They never enter
+  // a scheduler queue, including when a replacement scheduler is installed.
+  std::thread thread;
   bool offloaded = false, offload_next = false;
+  // The planner selected the storage before the frame was constructed.
+  std::vector<CorboStack *> segments;
+  bool independent = false;
+  bool bound = false;
   bool handle = true, running = false, queued = false, notified = false,
        done = false, failed = false, cleaning = false;
   std::vector<CorboWaker> waiters;
 };
 thread_local CorboRuntime *inside_hook = nullptr;
+thread_local CorboRuntime *poll_worker = nullptr;
 } // namespace
 struct CorboRuntime {
   std::mutex lock, hook_lock;
@@ -23,7 +37,8 @@ struct CorboRuntime {
   CorboRuntimeConfig config;
   std::thread::id startup = std::this_thread::get_id();
   std::unordered_map<uint64_t, std::shared_ptr<Task>> tasks;
-  std::deque<std::shared_ptr<Task>> queue;
+  std::deque<CorboFutureDescriptor> queue;
+  bool babi_stopping = false;
   std::vector<std::thread> workers, custom_workers;
   std::vector<std::pair<std::weak_ptr<Task>, std::thread>> blocking;
   CorboScheduler scheduler{};
@@ -64,6 +79,11 @@ uint32_t hook(CorboRuntime *r, const std::function<uint32_t()> &fn) {
   return result;
 }
 void notify_custom(CorboRuntime *r, const std::shared_ptr<Task> &t) {
+  if (t->enqueue) {
+    if (!t->enqueue(t->provider, {t.get()}))
+      fail("provider rejected ready future");
+    return;
+  }
   hook(r, [&] {
     r->scheduler.wake(r->scheduler_state, handle(r, t));
     return 1u;
@@ -73,7 +93,7 @@ void cleanup(CorboRuntime *r, const std::shared_ptr<Task> &t,
              CorboDropReason reason) {
   auto ctx = context(r, t);
   try {
-    t->callbacks.drop(pointer(t->frame_stack, t->frame), &ctx, reason);
+    t->definition->callbacks.drop(pointer(t->frame_stack, t->frame), &ctx, reason);
   } catch (...) {
     fail("task destructor threw an exception");
   }
@@ -82,6 +102,7 @@ void cleanup(CorboRuntime *r, const std::shared_ptr<Task> &t,
   corbo_address_unpin(t->frame_stack, t->frame);
   if (t->options.release_frame)
     corbo_stack_release(t->frame_stack, t->frame);
+  for (auto *s : t->segments) release_segment(s);
   {
     std::lock_guard<std::mutex> guard(r->lock);
     r->tasks.erase(t->id);
@@ -93,7 +114,7 @@ void queue(CorboRuntime *r, const std::shared_ptr<Task> &t) {
   if (t->queued || t->running || t->done)
     return;
   t->queued = true;
-  r->queue.push_back(t);
+  r->queue.push_back({t.get()});
   r->ready.notify_all();
 }
 CorboPoll poll(CorboRuntime *r, const std::shared_ptr<Task> &t) {
@@ -114,7 +135,7 @@ CorboPoll poll(CorboRuntime *r, const std::shared_ptr<Task> &t) {
   auto ctx = context(r, t);
   CorboPoll result;
   try {
-    result = t->callbacks.poll(pointer(t->frame_stack, t->frame), &ctx);
+    result = t->definition->callbacks.poll(pointer(t->frame_stack, t->frame), &ctx);
   } catch (...) {
     fail("task poll threw an exception");
   }
@@ -152,22 +173,56 @@ CorboPoll poll(CorboRuntime *r, const std::shared_ptr<Task> &t) {
     cleanup(r, t, CORBO_DROP_ABANDONED);
   return result;
 }
+// A worker can consume a nested handle from a synchronous helper or
+// cleanup. Leave queued work runnable even with just one poll worker.
+// A foreign scheduler retains exclusive control of its own queue.
+template<class Ready>
+void wait_until(CorboRuntime *r, std::unique_lock<std::mutex>& guard, Ready ready) {
+  while (!ready()) {
+    if (poll_worker != r || r->queue.empty()) {
+      r->ready.wait(guard);
+      continue;
+    }
+    auto next = r->queue.front();
+    r->queue.pop_front();
+    guard.unlock();
+    corbo_future_poll(next);
+    guard.lock();
+  }
+}
+
 void worker(CorboRuntime *r) noexcept try {
+  poll_worker = r;
   for (;;) {
-    std::shared_ptr<Task> t;
+    CorboFutureDescriptor next;
     {
       std::unique_lock<std::mutex> guard(r->lock);
-      r->ready.wait(guard, [&] { return r->stopping || !r->queue.empty(); });
-      if (r->stopping && r->queue.empty())
+      r->ready.wait(guard, [&] { return r->stopping || r->babi_stopping || !r->queue.empty(); });
+      if ((r->stopping || r->babi_stopping) && r->queue.empty())
         return;
-      t = r->queue.front();
+      next = r->queue.front();
       r->queue.pop_front();
     }
-    poll(r, t);
+    corbo_future_poll(next);
   }
 } catch (...) {
   corbo::fail("native worker exception");
 }
+// Called with the runtime lock held. Lazy and explicit startup share
+// one pool. Providers submitting to their own queues never enter it.
+void start_workers(CorboRuntime *r) {
+  if (r->stopping || r->babi_stopping) fail("Babi stopped");
+  if (!r->workers.empty()) return;
+  r->started = true;
+  for (uint32_t n = 0; n < r->config.worker_count; ++n) {
+    try {
+      r->workers.emplace_back(worker, r);
+    } catch (const std::system_error &) {
+      fail("Babi worker creation failed");
+    }
+  }
+}
+
 void dedicated(CorboRuntime *r, std::shared_ptr<Task> t) noexcept try {
   for (;;) {
     auto result = poll(r, t);
@@ -178,7 +233,7 @@ void dedicated(CorboRuntime *r, std::shared_ptr<Task> t) noexcept try {
       continue;
     }
     std::unique_lock<std::mutex> guard(r->lock);
-    r->ready.wait(guard, [&] { return t->notified || t->done; });
+    wait_until(r, guard, [&] { return t->notified || t->done; });
   }
 } catch (...) {
   corbo::fail("native worker exception");
@@ -187,7 +242,7 @@ void start(CorboRuntime *r, const std::shared_ptr<Task> &t,
            Mode mode) { // lock held
   if (r->stopping || t->mode != Mode::Created || !t->handle)
     fail("task launched twice or runtime stopping");
-  r->started = true;
+  if (mode != Mode::Thread) r->started = true;
   t->mode = mode;
   ++r->active;
 }
@@ -264,10 +319,34 @@ extern "C" uint32_t corbo_runtime_start_worker(CorboRuntime *r,
 } catch (...) {
   corbo::fail("native runtime exception");
 }
-extern "C" CorboTask corbo_task_create(CorboRuntime *r, CorboStack *s,
-                                       CorboAddress frame,
-                                       CorboTaskCallbacks callbacks,
-                                       CorboTaskOptions options) noexcept try {
+extern "C" void corbo_babi_start(CorboRuntime *r) noexcept try {
+  std::lock_guard<std::mutex> guard(r->lock);
+  start_workers(r);
+  if (r->workers.empty()) corbo::fail("Babi worker creation failed");
+} catch (...) {
+  corbo::fail("native runtime exception");
+}
+extern "C" void corbo_babi_shutdown(CorboRuntime *r) noexcept try {
+  std::vector<std::thread> workers;
+  {
+    std::lock_guard<std::mutex> guard(r->lock);
+    for (auto &entry : r->tasks) {
+      auto &t = *entry.second;
+      if ((t.mode == Mode::Worker || (t.mode == Mode::Blocking && t.bound)) && !t.done)
+        corbo::fail("Babi shutdown with active work");
+    }
+    r->babi_stopping = true;
+    workers.swap(r->workers);
+    r->ready.notify_all();
+  }
+  for (auto &w : workers) w.join();
+} catch (...) {
+  corbo::fail("native runtime exception");
+}
+
+static CorboTask create(CorboRuntime *r, CorboStack *s, CorboAddress frame,
+                        CorboTaskCallbacks callbacks, CorboTaskOptions options,
+                        const CorboFutureDefinition *definition) noexcept try {
   if (!r || !callbacks.poll || !callbacks.take || !callbacks.drop ||
       options.is_send > 1 || options.release_frame > 1)
     corbo::fail("invalid task descriptor");
@@ -275,14 +354,97 @@ extern "C" CorboTask corbo_task_create(CorboRuntime *r, CorboStack *s,
   auto t = std::make_shared<Task>();
   t->id = corbo::identity();
   t->frame_stack = s;
+  if (definition) t->independent = corbo::retain_segment(s, t->segments);
   t->frame = frame;
-  t->callbacks = callbacks;
+  t->runtime = r;
+  if (!definition) {
+    t->embedded = {"native", callbacks};
+    definition = &t->embedded;
+  }
+  t->definition = definition;
   t->options = options;
   std::lock_guard<std::mutex> guard(r->lock);
   if (r->stopping)
     corbo::fail("task creation during shutdown");
   r->tasks.emplace(t->id, t);
   return {r, t->id};
+} catch (...) {
+  corbo::fail("native runtime exception");
+}
+extern "C" CorboTask corbo_future_create(CorboRuntime *r, CorboStack *s,
+    CorboAddress frame, const CorboFutureDefinition *definition,
+    CorboTaskOptions options) noexcept {
+  if (!definition || !definition->name) corbo::fail("missing future definition");
+  return create(r, s, frame, definition->callbacks, options, definition);
+}
+extern "C" CorboTask corbo_task_create(CorboRuntime *r, CorboStack *s,
+    CorboAddress frame, CorboTaskCallbacks callbacks, CorboTaskOptions options) noexcept {
+  return create(r, s, frame, callbacks, options, nullptr);
+}
+extern "C" void corbo_future_attach(CorboTask h, CorboStack *s) noexcept try {
+  auto t = lookup(h);
+  std::lock_guard<std::mutex> guard(h.runtime->lock);
+  if (t->mode != Mode::Created) corbo::fail("late future attachment");
+  corbo::retain_segment(s, t->segments);
+} catch (...) {
+  corbo::fail("native runtime exception");
+}
+extern "C" void corbo_future_submit(CorboTask h, void *provider,
+                                     CorboEnqueue enqueue) noexcept try {
+  auto t = lookup(h);
+  if (!enqueue || !t->options.is_send) corbo::fail("invalid provider submission");
+  {
+    std::lock_guard<std::mutex> guard(h.runtime->lock);
+    start(h.runtime, t, Mode::Custom);
+    t->provider = provider;
+    t->enqueue = enqueue;
+    t->queued = t->bound = true;
+  }
+  if (!enqueue(provider, {t.get()})) corbo::fail("provider rejected future");
+} catch (...) {
+  corbo::fail("native provider exception");
+}
+extern "C" const char *corbo_future_name(CorboFutureDescriptor d) noexcept {
+  return static_cast<Task *>(d.execution)->definition->name;
+}
+extern "C" CorboPoll corbo_future_poll(CorboFutureDescriptor d) noexcept try {
+  // The runtime holds a strong reference until completion even if the
+  // application discarded its handle. Pin the record through this poll.
+  auto t = static_cast<Task *>(d.execution)->shared_from_this();
+  return poll(t->runtime, t);
+} catch (...) {
+  corbo::fail("native provider exception");
+}
+extern "C" uint32_t corbo_thread_spawn(CorboTask h) noexcept try {
+  auto r = h.runtime;
+  auto t = lookup(h);
+  {
+    std::lock_guard<std::mutex> guard(r->lock);
+    if (!t->options.is_send) corbo::fail("non-send thread action");
+    start(r, t, Mode::Thread);
+    t->bound = true;
+    try {
+      t->thread = std::thread(dedicated, r, t);
+      return 1;
+    } catch (const std::system_error &) {
+      // Publish failure outside the lock, just like scheduler rejection.
+    }
+  }
+  launch_failed(r, t);
+  return 0;
+} catch (...) {
+  corbo::fail("native runtime exception");
+}
+extern "C" uint32_t corbo_task_spawn_bound(CorboTask h, uint32_t blocking) noexcept try {
+  auto t = lookup(h);
+  {
+    std::lock_guard<std::mutex> guard(h.runtime->lock);
+    if (t->mode != Mode::Created || t->bound)
+      corbo::fail("launch requires a fresh task");
+    if (h.runtime->babi_stopping) corbo::fail("Babi stopped");
+    t->bound = true;
+  }
+  return blocking ? corbo_task_spawn_blocking(h) : corbo_task_spawn(h);
 } catch (...) {
   corbo::fail("native runtime exception");
 }
@@ -294,19 +456,12 @@ extern "C" uint32_t corbo_task_spawn(CorboTask h) noexcept try {
     std::lock_guard<std::mutex> guard(r->lock);
     if (!t->options.is_send)
       corbo::fail("non-send task dispatched to workers");
-    custom = r->custom;
+    custom = r->custom && !t->bound;
     start(r, t, custom ? Mode::Custom : Mode::Worker);
     if (custom)
       t->queued = true;
     else {
-      if (r->workers.empty())
-        for (uint32_t n = 0; n < r->config.worker_count; ++n) {
-          try {
-            r->workers.emplace_back(worker, r);
-          } catch (const std::system_error &) {
-            break;
-          }
-        }
+      start_workers(r);
       failed = r->workers.empty();
       if (!failed)
         queue(r, t);
@@ -330,7 +485,7 @@ extern "C" uint32_t corbo_task_spawn_blocking(CorboTask h) noexcept try {
     std::lock_guard<std::mutex> guard(r->lock);
     if (!t->options.is_send)
       corbo::fail("non-send task dispatched to blocking worker");
-    custom = r->custom;
+    custom = r->custom && !t->bound;
     start(r, t, custom ? Mode::Custom : Mode::Blocking);
     if (custom)
       t->queued = true;
@@ -420,9 +575,10 @@ extern "C" CorboPoll corbo_task_poll_child(CorboTask h,
   auto t = lookup(h);
   auto r = h.runtime;
   auto caller = lookup(parent->task);
-  bool launch = false;
+  bool launch = false, launched = false;
   {
     std::lock_guard<std::mutex> guard(r->lock);
+    launched = t->bound;
     if (caller->offload_next) {
       if (t->mode != Mode::Created || !t->options.is_send)
         corbo::fail("offload requires a fresh send child");
@@ -431,6 +587,8 @@ extern "C" CorboPoll corbo_task_poll_child(CorboTask h,
       launch = true;
     }
   }
+  if (launched)
+    return corbo_task_wait(h, parent) ? CORBO_READY : CORBO_PENDING;
   if (launch && !corbo_task_spawn_blocking(h))
     corbo::fail("blocking child launch failed");
   {
@@ -489,10 +647,11 @@ extern "C" uint32_t corbo_task_take(CorboTask h, CorboTaskResult *result) noexce
     t->cleaning = true;
     ++r->disposing;
   }
+  if (t->thread.joinable()) t->thread.join();
   if (!t->failed) {
     auto ctx = context(r, t);
     try {
-      t->callbacks.take(pointer(t->frame_stack, t->frame), &ctx, result);
+      t->definition->callbacks.take(pointer(t->frame_stack, t->frame), &ctx, result);
       if (result->is_constant > 1 || result->definitive > 1 || (result->is_constant && result->stack))
         corbo::fail("invalid constant result metadata");
       if (result->stack) {
@@ -517,6 +676,27 @@ extern "C" uint32_t corbo_task_take(CorboTask h, CorboTaskResult *result) noexce
 } catch (...) {
   corbo::fail("native runtime exception");
 }
+// Keep the generated frame alive until the typed consumer has saved the
+// complete result binding, including any component and growth authority.
+extern "C" uint32_t corbo_task_complete(CorboTask h) noexcept try {
+  auto t = lookup(h);
+  auto r = h.runtime;
+  {
+    std::unique_lock<std::mutex> guard(r->lock);
+    if (t->mode == Mode::Created) {
+      start(r, t, Mode::Local);
+    } else {
+      if (t->mode == Mode::Local || t->mode == Mode::Child)
+        corbo::fail("task already belongs to a polling root");
+      wait_until(r, guard, [&] { return t->done; });
+      return !t->failed;
+    }
+  }
+  dedicated(r, t);
+  return 1;
+} catch (...) {
+  corbo::fail("native runtime exception");
+}
 extern "C" uint32_t corbo_task_join(CorboTask h, CorboTaskResult *result) noexcept try {
   auto t = lookup(h);
   auto r = h.runtime;
@@ -525,7 +705,7 @@ extern "C" uint32_t corbo_task_join(CorboTask h, CorboTaskResult *result) noexce
     if (t->mode == Mode::Created || t->mode == Mode::Local ||
         t->mode == Mode::Child)
       corbo::fail("join requires a launched task");
-    r->ready.wait(guard, [&] { return t->done; });
+    wait_until(r, guard, [&] { return t->done; });
   }
   return corbo_task_take(h, result);
 } catch (...) {
@@ -538,17 +718,7 @@ extern "C" void corbo_task_block_on(CorboTask h, CorboTaskResult *result) noexce
     std::lock_guard<std::mutex> guard(r->lock);
     start(r, t, Mode::Local);
   }
-  for (;;) {
-    auto status = poll(r, t);
-    if (status == CORBO_READY)
-      break;
-    if (status == CORBO_YIELD) {
-      std::this_thread::yield();
-      continue;
-    }
-    std::unique_lock<std::mutex> guard(r->lock);
-    r->ready.wait(guard, [&] { return t->notified; });
-  }
+  dedicated(r,t);
   corbo_task_take(h, result);
 } catch (...) {
   corbo::fail("native runtime exception");
@@ -562,7 +732,7 @@ extern "C" void corbo_task_drop(CorboTask h) noexcept try {
     std::unique_lock<std::mutex> guard(r->lock);
     // Detached tasks own their frames. An offloaded child instead uses
     // storage in its caller, which must survive until the worker stops.
-    if (t->offloaded) r->ready.wait(guard, [&] { return t->done; });
+    if (t->offloaded || (t->bound && !t->independent)) wait_until(r, guard, [&] { return t->done; });
     if (!t->handle || t->cleaning)
       corbo::fail("task handle dropped twice");
     if (t->mode == Mode::Local && !t->done)
@@ -583,10 +753,18 @@ extern "C" void corbo_task_drop(CorboTask h) noexcept try {
     }
     r->ready.notify_all();
   }
+  if (t->thread.joinable()) {
+    if (dispose) t->thread.join();
+    else t->thread.detach();
+  }
   if (dispose)
     cleanup(r, t, reason);
 } catch (...) {
   corbo::fail("native runtime exception");
+}
+extern "C" uint32_t corbo_runtime_pending(CorboRuntime *r) noexcept {
+  std::lock_guard<std::mutex> guard(r->lock);
+  return !r->tasks.empty() || r->active || r->disposing;
 }
 extern "C" void corbo_runtime_close(CorboRuntime *r) noexcept try {
   if (!r)

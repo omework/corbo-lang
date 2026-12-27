@@ -277,8 +277,100 @@ where
                     .iter()
                     .map(|p| engine.operand_evolving(state, &Place::whole(p.slot)))
                     .collect::<Result<Vec<_>, _>>()?;
+                // A consumed executable can return one of its owned captures.
+                // Its public partial source is the Future. Open it exactly as
+                // for an ordinary wait and apply its saved output interface to
+                // the capture slots. Projecting a temporary receipt here
+                // would incorrectly owe restitution to a consumed descriptor.
+                let owned_future = match contract.alternatives.as_slice() {
+                    [group]
+                        if group.len() == 1
+                            && group[0].partial
+                            && group[0].fields.is_empty()
+                            && group[0].unique.is_none() =>
+                    {
+                        let input = &code.parameters[group[0].parameter];
+                        match engine.types.get(input.ty) {
+                            Some(crate::types::Type::Future(future))
+                                if input.contract.retain
+                                    && input.contract.send
+                                    && future.return_type == code.return_type =>
+                            {
+                                let key = BodyKey {
+                                    declaration: future.declaration,
+                                    arguments: future.arguments.clone(),
+                                };
+                                self.effects
+                                    .entries
+                                    .get(&key)
+                                    .map(|child| (input.slot, child.clone()))
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                let mut next = code
+                    .parameters
+                    .iter()
+                    .map(|p| p.slot.0)
+                    .max()
+                    .map_or(0, |v| v + 1);
+                let mut effective = contract;
+                let mut operands = formal;
+                if let Some((input, ref child)) = owned_future {
+                    let child_contract = child
+                        .return_contract
+                        .as_ref()
+                        .ok_or_else(|| gap("missing saved Future output interface"))?;
+                    let outputs = child
+                        .parameters
+                        .iter()
+                        .map(|_| {
+                            let slot = SlotId(next);
+                            next += 1;
+                            slot
+                        })
+                        .collect::<Vec<_>>();
+                    self.drive_instruction(
+                        engine,
+                        state,
+                        &header,
+                        &FlowInstruction::OpenCapture {
+                            source: Place::whole(input),
+                            outputs: outputs.clone(),
+                            origin: LabelOrigin::Temporary(point.node),
+                        },
+                    )?;
+                    operands = outputs
+                        .iter()
+                        .map(|&s| engine.operand_evolving(state, &Place::whole(s)))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    effective = child_contract;
+                    sources.clear();
+                    for group in &effective.alternatives {
+                        let mut mapped = vec![];
+                        for source in group {
+                            let mut place = Place::whole(outputs[source.parameter]);
+                            let mut ty = child.parameters[source.parameter].ty;
+                            for &symbol in &source.fields {
+                                let field = Component::Field(symbol);
+                                place = place.component(field);
+                                ty = self
+                                    .state_shapes
+                                    .and_then(|table| table.get(ty))
+                                    .and_then(|shape| shape.children.get(&field))
+                                    .ok_or_else(|| gap("missing forwarded capture field"))?
+                                    .ty;
+                            }
+                            mapped.push((ty, place));
+                        }
+                        sources.push(mapped);
+                    }
+                }
+                let contract = effective;
                 let mut choices =
-                    engine.declared_return_choices_evolving(state, key, contract, &formal)?;
+                    engine.declared_return_choices_evolving(state, key, contract, &operands)?;
                 let bindings = self.effects.address_inputs.get(key);
                 let projection = self.effects.address_results.get(key);
                 // A freshly constructed scoped value cannot leave its own
@@ -300,13 +392,7 @@ where
                     }
                     choices.independent = state.guards.falsehood();
                 }
-                let slot = SlotId(
-                    code.parameters
-                        .iter()
-                        .map(|p| p.slot.0)
-                        .max()
-                        .map_or(0, |slot| slot + 1),
-                );
+                let slot = SlotId(next);
                 let mut result = Execution {
                     returns: vec![],
                     continuing: state.guards.falsehood(),

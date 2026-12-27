@@ -770,6 +770,7 @@ impl Lowerer<'_> {
                     .fixed()
                     .ok_or_else(|| self.gap("dynamic resource size"))?;
                 Ok(Resource {
+                    independent: self.plan.independent.contains(&r.id),
                     id: self.resource(r.id.0),
                     layout: crate::memory::Layout {
                         size,
@@ -1027,7 +1028,27 @@ impl Lowerer<'_> {
                                 )
                             })
                             .transpose()?;
+                        // One static definition per specialized construction
+                        // site. Overlapping invocations retain distinct frames.
+                        let name = |node| {
+                            self.program
+                                .declared_symbols(node)
+                                .and_then(|symbols| symbols.first())
+                                .and_then(|&id| self.program.symbols().symbol(id))
+                                .map(|symbol| symbol.name.as_str())
+                                .unwrap_or("block")
+                        };
+                        let caller = &self.body.effects.key;
+                        let definition = format!(
+                            "{}::{}@{}-{}-{}",
+                            name(caller.declaration),
+                            name(key.declaration),
+                            self.keys[caller],
+                            callee,
+                            n.index()
+                        );
                         push(Instruction::CaptureDeferred {
+                            definition,
                             callee,
                             target: *output,
                             site,
@@ -1462,6 +1483,11 @@ impl Lowerer<'_> {
                                 })
                                 .ok_or_else(|| self.gap("missing awaited capture source"))?;
                             push(Instruction::AwaitDeferred {
+                                suspend: block.instructions[..ii]
+                                    .iter()
+                                    .rev()
+                                    .take_while(|loc| loc.node == n)
+                                    .any(|loc| matches!(loc.instruction, F::Suspend)),
                                 source: self.place(source, &types)?,
                                 output: *output,
                             });

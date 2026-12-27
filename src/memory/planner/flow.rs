@@ -254,6 +254,12 @@ fn executable_events(
         if !r.calls.is_empty()
             && r.owner.is_none()
             && !plan.reservation_dependencies.contains_key(&r.id)
+            // A linked result can outlive its descriptor. After hoisting,
+            // its call path still identifies the producer, while the
+            // independent scope-entry reservation belongs to this caller.
+            && !matches!(&r.kind, ReservationKind::Linked { source }
+                if source.kind == AllocationKind::DeferredResult
+                    && matches!(r.point, ReservationPoint::ScopeEntry(_)))
             && !matches!(r.kind, ReservationKind::Returned { .. })
         {
             continue;

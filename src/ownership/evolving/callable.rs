@@ -3,6 +3,7 @@
 //! is copied or reconstructed on resumption.
 use super::access::{guard_error, invalid};
 use super::*;
+use crate::types::Type;
 use std::collections::VecDeque;
 
 #[derive(Debug)]
@@ -101,7 +102,15 @@ impl Engine<'_> {
                     shapes,
                     parameter.origin,
                 )?;
-                if parametric {
+                // Crossing a retain-send boundary proves the entire capture
+                // tree definitive, including for a generic executable input.
+                let owned_captures = parameter.contract.retain
+                    && parameter.contract.send
+                    && matches!(
+                        self.types.get(parameter.ty),
+                        Some(Type::Future(_) | Type::Callable(_))
+                    );
+                if parametric && !owned_captures {
                     self.parameterize_input_dispositions_evolving(
                         &mut state,
                         position,

@@ -1,0 +1,3 @@
+use std::babi;
+async fn task() i64 {yield;return 42;}
+fn main() {let worker=babi::spawn(task());worker.join();worker.join();}

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use std::runtime::block_on;
 use std::io::asyn;
 use std::io::{FileMode,FilePerm};
 
@@ -17,4 +16,4 @@ async fn task() i64 {
     asyn::delete("a").await?.return(6);
     return 42;
 }
-fn main() i64 {return block_on(task);}
+fn main() i64 {return task().join();}

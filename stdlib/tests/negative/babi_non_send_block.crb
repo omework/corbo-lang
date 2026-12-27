@@ -1,0 +1,3 @@
+use std::babi;
+struct Token: !send { n:i64; new(){self.n=41;} }
+fn main() i64 {let token=Token::new(); let task=babi::spawn({yield; return token.n+1;}); return task.join();}

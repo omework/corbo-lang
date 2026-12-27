@@ -20,7 +20,14 @@ impl Lowerer<'_> {
             .find_map(|(ty, value)| match value {
                 Type::Future(future)
                     if future.declaration == self.body.effects.key.declaration
-                        && future.arguments == self.body.effects.key.arguments =>
+                        && future.arguments == self.body.effects.key.arguments
+                        && future.return_type == self.body.effects.return_type
+                        && future.parameters.iter().copied().eq(self
+                            .body
+                            .effects
+                            .parameters
+                            .iter()
+                            .map(|p| p.ty)) =>
                 {
                     self.program
                         .memory()

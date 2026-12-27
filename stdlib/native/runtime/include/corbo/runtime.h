@@ -43,6 +43,10 @@ uint32_t corbo_runtime_abi_version(void) CORBO_NOEXCEPT;
 /* Zero selects available memory per online CPU; no payload is committed here.
  */
 CorboStack *corbo_stack_open(uint64_t capacity) CORBO_NOEXCEPT;
+/* A planned independent reservation has a dedicated virtual segment.
+ * Only generated release and execution cleanup can retire this segment. */
+CorboStack *corbo_static_reserve(CorboStack *, uint64_t size, uint64_t alignment,
+                                 uint64_t tail, CorboAddress *root) CORBO_NOEXCEPT;
 void corbo_stack_close(CorboStack *) CORBO_NOEXCEPT;
 CorboAddress corbo_stack_reserve(CorboStack *, uint64_t size,
                                  uint64_t alignment,
@@ -190,12 +194,27 @@ typedef struct {
   CorboTakeFn take;
   CorboDropFn drop;
 } CorboTaskCallbacks;
+/* Definition is static. A queue owns one outstanding poll per descriptor.
+   Consume it once, never after completion. Wakers use separate revocable IDs. */
+typedef struct {
+  const char *name;
+  CorboTaskCallbacks callbacks;
+} CorboFutureDefinition;
+typedef struct { void *execution; } CorboFutureDescriptor;
+typedef uint32_t (*CorboEnqueue)(void *queue, CorboFutureDescriptor);
+void corbo_future_submit(CorboTask, void *queue, CorboEnqueue) CORBO_NOEXCEPT;
+CorboPoll corbo_future_poll(CorboFutureDescriptor) CORBO_NOEXCEPT;
+const char *corbo_future_name(CorboFutureDescriptor) CORBO_NOEXCEPT;
+void corbo_babi_start(CorboRuntime *) CORBO_NOEXCEPT;
+void corbo_babi_shutdown(CorboRuntime *) CORBO_NOEXCEPT;
+
 typedef struct {
   uint32_t is_send; /* certified captured inputs and stored suspension state */
   uint32_t release_frame; /* consume whole reservation after typed cleanup; 0
                              for inline/std-owned storage */
 } CorboTaskOptions;
 CorboRuntime *corbo_runtime_open(CorboRuntimeConfig) CORBO_NOEXCEPT;
+uint32_t corbo_runtime_pending(CorboRuntime *) CORBO_NOEXCEPT;
 /* Drain abandoned launched work, stop/join workers. All owning handles must
    have been consumed/dropped. External wakers must not outlive this runtime. */
 void corbo_runtime_close(CorboRuntime *) CORBO_NOEXCEPT;
@@ -203,12 +222,24 @@ void corbo_runtime_close(CorboRuntime *) CORBO_NOEXCEPT;
 CorboTask corbo_task_create(CorboRuntime *, CorboStack *, CorboAddress,
                             CorboTaskCallbacks,
                             CorboTaskOptions) CORBO_NOEXCEPT;
+CorboTask corbo_future_create(CorboRuntime *, CorboStack *, CorboAddress,
+                              const CorboFutureDefinition *,
+                              CorboTaskOptions) CORBO_NOEXCEPT;
+/* Retain a caller-supplied attachment through typed completion or drop. */
+void corbo_future_attach(CorboTask, CorboStack *) CORBO_NOEXCEPT;
 /* Launch/take/join return 1 on success, 0 on launch failure. A failed launch
    retains a consumable/droppable handle and leaves the result record empty. */
+/* Dedicated OS thread. Take joins it. Abandoning independent work lets the thread finish. */
+uint32_t corbo_thread_spawn(CorboTask) CORBO_NOEXCEPT;
+/* Bound launch. Independent storage permits nonblocking abandonment. */
+uint32_t corbo_task_spawn_bound(CorboTask, uint32_t blocking) CORBO_NOEXCEPT;
 uint32_t corbo_task_spawn(CorboTask)
     CORBO_NOEXCEPT; /* requires compiler-certified send */
 uint32_t corbo_task_spawn_blocking(CorboTask)
     CORBO_NOEXCEPT; /* dedicated worker; never occupies poll workers */
+/* Drive a fresh local task or wait for a launched task, leaving take to
+   the generated typed consumer. A failed launch still requires cleanup. */
+uint32_t corbo_task_complete(CorboTask) CORBO_NOEXCEPT;
 void corbo_task_block_on(CorboTask, CorboTaskResult *result)
     CORBO_NOEXCEPT; /* local; allows !send */
 uint32_t corbo_task_join(CorboTask, CorboTaskResult *result) CORBO_NOEXCEPT;

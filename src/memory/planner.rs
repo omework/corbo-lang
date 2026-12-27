@@ -3,6 +3,7 @@ mod backing;
 mod bindings;
 mod calls;
 mod deferred;
+mod executions;
 mod fallback;
 mod flow;
 mod lifetime;
@@ -164,6 +165,7 @@ impl MemoryPlanner {
             .map_err(|(key, node, why)| vec![error(Some(key), node, why)])?
         };
         let linking = crate::timing::Span::new("memory.linking");
+        deferred::forward_waits(&mut bodies);
         deferred::reserve_results(program, planning.effects(), &layouts, &mut bodies)
             .map_err(|e| vec![error(None, program.root_node(), e)])?;
         deferred::route_outputs(&mut bodies)
@@ -205,6 +207,7 @@ impl MemoryPlanner {
                 .map_err(|(node, e)| vec![error(Some(plan.key.clone()), node, e)])?;
         }
         flow::link_returns(planning.effects(), &mut bodies);
+        executions::select(program, planning.effects(), &mut bodies);
         drop(linking);
         let _addresses = crate::timing::Span::new("memory.addresses");
         let addresses = AddressResource::build(&layouts, &bodies, program.types())
@@ -875,6 +878,13 @@ impl<'a> Pass<'a> {
             if let crate::types::Type::Future(c) = description {
                 if c.declaration == self.body.effects.key.declaration
                     && c.arguments == self.body.effects.key.arguments
+                    && c.return_type == self.body.effects.return_type
+                    && c.parameters.iter().copied().eq(self
+                        .body
+                        .effects
+                        .parameters
+                        .iter()
+                        .map(|p| p.ty))
                     && !crate::types::inference::dependent(self.program.types(), ty)
                 {
                     let layout = self
@@ -966,6 +976,19 @@ impl<'a> Pass<'a> {
                     }
                     Some(LabelOrigin::Temporary(node)) => {
                         nodes.insert(node);
+                        // Consuming an await operand changes its label to the
+                        // await site. The saved frame field is keyed by the
+                        // operand, while the await site holds the output.
+                        if let Some(wait) = self
+                            .program
+                            .node(node)
+                            .and_then(|n| n.as_any().downcast_ref::<crate::ast::AwaitExpression>())
+                        {
+                            use crate::ast::Identified;
+                            if let Some(input) = wait.operand.node_id() {
+                                nodes.insert(input);
+                            }
+                        }
                     }
                     _ => {}
                 }
@@ -2101,6 +2124,7 @@ impl<'a> Pass<'a> {
             })
             .collect::<Result<_, _>>()?;
         Ok(BodyMemoryPlan {
+            independent: BTreeSet::new(),
             visit_index,
             value_types,
             blocks,

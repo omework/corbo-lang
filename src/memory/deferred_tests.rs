@@ -853,3 +853,31 @@ fn selected_capture_forwarding_requires_and_preserves_a_recorded_alternative() {
         cursor.release(instance).unwrap();
     }
 }
+
+#[test]
+fn execution_storage_requires_a_wait_on_every_path() {
+    for (ending, independent) in [
+        ("job.join();", false),
+        ("if flag {job.join();} else {job.join();}", false),
+        ("if flag {job.join();}", true),
+        ("", true),
+    ] {
+        let p = super::tests::planned(&format!(
+            "async fn task()i64{{yield;return 42;}}
+             fn submit(job:retain send task)task #(return:job){{return job;}}
+             fn run(flag:read bool){{let job=submit(task());{ending}}}"
+        ));
+        let plan = named_plan(&p, "run");
+        let result = plan.deferred_results.iter().find(|r| r.created).unwrap();
+        let StorageBase::Reservation(frame) = result.holder.base else {
+            panic!("missing frame")
+        };
+        for id in [frame, result.reservation.unwrap()] {
+            assert_eq!(
+                plan.independent.contains(&plan.roots[id.0]),
+                independent,
+                "{ending}"
+            );
+        }
+    }
+}

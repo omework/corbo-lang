@@ -115,7 +115,7 @@ impl ExpressionTyper {
 }
 
 impl<'a> Session<'a> {
-    fn symbol_slot(&mut self, symbol: SymbolId) -> Slot {
+    pub(crate) fn symbol_slot(&mut self, symbol: SymbolId) -> Slot {
         if let Some(&slot) = self.symbols.get(&symbol) {
             return slot;
         }

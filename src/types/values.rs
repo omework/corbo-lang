@@ -273,12 +273,14 @@ pub(crate) fn constrain(
         let mut parent = s.program.parent(node);
         let mut asynchronous = false;
         while let Some(p) = parent {
-            if s.program
+            if let Some(c) = s
+                .program
                 .node(p)
                 .unwrap()
                 .as_any()
-                .is::<ast::ClosureExpression>()
+                .downcast_ref::<ast::ClosureExpression>()
             {
+                asynchronous = c.deferred;
                 break;
             }
             if let Some(sig) = s.program.signature_of(p) {
@@ -306,12 +308,14 @@ pub(crate) fn constrain(
             let mut parent = s.program.parent(node);
             let mut asynchronous = false;
             while let Some(p) = parent {
-                if s.program
+                if let Some(c) = s
+                    .program
                     .node(p)
                     .unwrap()
                     .as_any()
-                    .is::<ast::ClosureExpression>()
+                    .downcast_ref::<ast::ClosureExpression>()
                 {
+                    asynchronous = c.deferred;
                     break;
                 }
                 if let Some(signature) = s.program.signature_of(p) {
@@ -529,6 +533,9 @@ fn result_type(s: &mut Session<'_>, mut node: NodeId) -> Option<TypeId> {
         node = p;
         let any = s.program.node(node)?.as_any();
         if any.is::<ast::ClosureExpression>() {
+            if let Some(result) = s.graph.future_result(s.inputs[&node].slot, &s.types) {
+                return s.graph.resolve(result, &mut s.types);
+            }
             return s
                 .graph
                 .callable_parts(s.inputs[&node].slot, &s.types)

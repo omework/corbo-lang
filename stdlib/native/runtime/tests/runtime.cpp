@@ -346,6 +346,110 @@ static CorboTask task(CorboRuntime *r, CorboStack *s, Counts *c, CorboPollFn fn,
   ::new (f) Frame{c, 0, 0, nullptr, child, result, fn, false};
   return corbo_task_create(r, s, addr, {poll_fixture, take, drop}, {uint32_t(send), 1});
 }
+using ReadyQueue = std::deque<CorboFutureDescriptor>;
+static uint32_t enqueue(void *queue, CorboFutureDescriptor d) {
+  static_cast<ReadyQueue *>(queue)->push_back(d);
+  return 1;
+}
+
+// Queue two different definitions, interleave a second provider and Babi,
+// and resume on the original queue after both Pending and Yield.
+static void providers() {
+  static_assert(sizeof(CorboFutureDescriptor) == sizeof(void *));
+  auto r = corbo_runtime_open(config(1));
+  auto s = corbo_stack_open(1u << 20);
+  auto out = corbo_stack_reserve(s, 8, 8, 0);
+  static const CorboFutureDefinition a{"main::first@1", {poll_fixture, take, drop}};
+  static const CorboFutureDefinition b{"main::second@2", {poll_fixture, take, drop}};
+  ReadyQueue first, second;
+  Counts ca, cb, cc, local;
+  auto create = [&](const CorboFutureDefinition *def, Counts &counts, CorboPollFn body) {
+    auto result = corbo_stack_reserve(s, 8, 8, 0);
+    auto slot = corbo_stack_reserve(s, sizeof(Frame), alignof(Frame), 0);
+    auto raw = corbo_address_access(s, slot, 0, sizeof(Frame), alignof(Frame));
+    ::new (raw) Frame{&counts, 0, 0, nullptr, {}, result, body, false};
+    return corbo_future_create(r, s, slot, def, {1, 1});
+  };
+  auto one = create(&a, ca, waking);
+  auto two = create(&b, cb, yielding);
+  auto three = create(&a, cc, waking);
+  corbo_future_submit(one, &first, enqueue);
+  corbo_future_submit(two, &first, enqueue);
+  corbo_future_submit(three, &second, enqueue);
+  CHECK(first.size() == 2 && second.size() == 1);
+  CHECK(first.front().execution != second.front().execution);
+  CHECK(!std::strcmp(corbo_future_name(first.front()), a.name));
+  CHECK(!std::strcmp(corbo_future_name(first.back()), b.name));
+  corbo_babi_start(r);
+  corbo_babi_start(r);
+  auto other = task(r, s, &local, yielding);
+  CHECK(corbo_task_spawn_bound(other, 0));
+  auto drive = [](ReadyQueue &q) {
+    auto item = q.front();
+    q.pop_front();
+    return corbo_future_poll(item);
+  };
+  CHECK(drive(first) == CORBO_PENDING);
+  CHECK(drive(first) == CORBO_YIELD);
+  CHECK(first.size() == 2 && second.size() == 1);
+  CHECK(join_to(other, s, out));
+  corbo_babi_shutdown(r);
+  while (!second.empty()) drive(second);
+  CHECK(!ca.takes && cc.polls == 2);
+  CHECK(take_to(three, s, out));
+  while (!first.empty()) drive(first);
+  CHECK(take_to(one, s, out) && take_to(two, s, out));
+  corbo_wake(one);
+  CHECK(first.empty() && ca.drops == 1 && cb.drops == 1 && cc.drops == 1);
+  CHECK(!corbo_runtime_pending(r));
+  corbo_runtime_close(r);
+  corbo_stack_release(s, out);
+  corbo_stack_close(s);
+}
+
+// Release the launcher's segment before the first poll. A queue entry still
+// owns the execution and all linked backing storage until the typed drop.
+static void independent_segments() {
+  auto before = corbo_memory_stats();
+  auto r = corbo_runtime_open(config(1));
+  auto caller = corbo_stack_open(1u << 20);
+  CorboAddress frame{}, result{};
+  auto host = corbo_static_reserve(caller, 16, 8, 0, &frame);
+  auto payload = corbo_static_reserve(caller, 8, 8, 0, &result);
+  CHECK(!corbo_stack_info(host).committed_bytes && !corbo_stack_info(payload).committed_bytes);
+  corbo_cell_set(host, frame, {0, 8, 8, 8}, {payload, result, 0, 0, 1});
+  static const CorboFutureDefinition def{"detached", {
+    [](void *, CorboContext *ctx) {
+      auto data = corbo_cell_get(ctx->frame_stack,ctx->frame,{0,8,8,8});
+      *static_cast<uint64_t *>(corbo_address_access(data.stack,data.address,0,8,8)) = 42;
+      return CORBO_READY;
+    },
+    [](void *, CorboContext *, CorboTaskResult *) { CHECK(false); },
+    [](void *, CorboContext *ctx, CorboDropReason reason) {
+      CHECK(reason == CORBO_DROP_ABANDONED);
+      auto data = corbo_cell_get(ctx->frame_stack,ctx->frame,{0,8,8,8});
+      CHECK(*static_cast<const uint64_t *>(corbo_address_read(data.stack,data.address,0,8,8)) == 42);
+    }
+  }};
+  auto h = corbo_future_create(r, host, frame, &def, {1, 0});
+  corbo_future_attach(h, payload);
+  ReadyQueue q;
+  corbo_future_submit(h, &q, enqueue);
+  corbo_task_drop(h);
+  corbo_stack_release(host, frame);
+  corbo_stack_release(payload, result);
+  corbo_stack_close(caller);
+  CHECK(corbo_runtime_pending(r));
+  auto d = q.front();
+  q.pop_front();
+  CHECK(corbo_future_poll(d) == CORBO_READY);
+  CHECK(!corbo_runtime_pending(r));
+  corbo_runtime_close(r);
+  auto after = corbo_memory_stats();
+  CHECK(after.occupied == before.occupied && after.committed == before.committed &&
+        after.reserved == before.reserved);
+}
+
 static void execution() {
   auto r = corbo_runtime_open(config());
   auto s = corbo_stack_open(1u << 20);
@@ -441,6 +545,38 @@ static CorboPoll child_parent(void *raw, CorboContext *ctx) {
   f->child = {};
   return CORBO_READY;
 }
+static CorboPoll drop_on_worker(void *raw, CorboContext *ctx) {
+  auto f = frame(raw, ctx);
+  CHECK(corbo_task_spawn_bound(f->child, 0));
+  corbo_task_drop(f->child);
+  f->child = {};
+  return CORBO_READY;
+}
+static void bound_execution() {
+  auto r = corbo_runtime_open(config(1));
+  auto s = corbo_stack_open(1u << 20);
+  auto out = corbo_stack_reserve(s, 8, 8, 0);
+  for (auto blocking : {0u, 1u}) {
+    Counts c, p;
+    auto child = task(r, s, &c, waking);
+    CHECK(corbo_task_spawn_bound(child, blocking));
+    auto parent = task(r, s, &p, child_parent, false, child);
+    CHECK(corbo_task_complete(parent));
+    CHECK(take_to(parent, s, out));
+    CHECK(c.polls == 2 && c.drops == 1 && c.takes == 1);
+    CHECK(*static_cast<uint64_t *>(corbo_address_access(s, out, 0, 8, 8)) == 73);
+  }
+  Counts abandoned, parent;
+  auto child = task(r, s, &abandoned, yielding);
+  auto outer = task(r, s, &parent, drop_on_worker, true, child);
+  CHECK(corbo_task_spawn_bound(outer, 0));
+  CHECK(join_to(outer, s, out));
+  CHECK(abandoned.polls == 4 && abandoned.drops == 1 && !abandoned.takes);
+  corbo_runtime_close(r);
+  corbo_stack_release(s, out);
+  corbo_stack_close(s);
+}
+
 static void nested() {
   auto r = corbo_runtime_open(config());
   auto s = corbo_stack_open(1u << 20);
@@ -585,7 +721,18 @@ static void replacement() {
     auto out = corbo_stack_reserve(s, 8, 8, 0);
     Custom scheduler;
     scheduler.reject = reject;
+    Counts before, after, abandoned;
+    auto first = task(r, s, &before, yielding);
+    CHECK(corbo_thread_spawn(first) && join_to(first, s, out));
+    // A standalone thread does not close the async configuration window.
     corbo_runtime_set_scheduler(r, custom(), &scheduler);
+    auto second = task(r, s, &after, yielding);
+    CHECK(corbo_thread_spawn(second) && join_to(second, s, out));
+    auto third = task(r, s, &abandoned, yielding);
+    CHECK(corbo_thread_spawn(third));
+    corbo_task_drop(third);
+    CHECK(after.takes == 1 && after.drops == 1 && scheduler.ready.empty());
+    CHECK(abandoned.polls == 4 && abandoned.drops == 1 && !abandoned.takes);
     Counts c;
     auto a = task(r, s, &c, waking);
     CHECK(bool(corbo_task_spawn(a)) == !reject);
@@ -729,6 +876,13 @@ static void trace() {
   corbo_stack_close(s);
 }
 static void fatal(const char *which) {
+  if (!std::strcmp(which, "reject-provider")) {
+    auto r = corbo_runtime_open(config());
+    auto stack = corbo_stack_open(1u << 20);
+    Counts counts;
+    auto h = task(r, stack, &counts, yielding);
+    corbo_future_submit(h, nullptr, [](void *, CorboFutureDescriptor) { return 0u; });
+  }
   auto s = corbo_stack_open(1u << 20);
   auto page = corbo_stack_info(s).page_size;
   auto a = corbo_stack_reserve(s, page, page, page);
@@ -915,11 +1069,14 @@ int main(int argc, char **argv) {
   run("positions",positions);
   run("nested-regions",nested_regions);
   run("synchronization",synchronization);
+  run("providers", providers);
+  run("independent-segments", independent_segments);
   run("execution", execution);
   run("stable-result",stable_result_binding);
   run("blocking", blocking_isolation);
   run("offload-lifetime", offload_lifetime);
   run("nested", nested);
+  run("bound-execution", bound_execution);
   run("completion", completion_wait);
   run("suspended", suspended_destruction);
   run("replacement", replacement);

@@ -10,8 +10,10 @@ runtime behavior from nominal type names. Pool and `A<T>` remain std facilities.
 
 [Stage 53](53-scalar-backend.md) emits synchronous scalar programs using this
 memory ABI. [Stage 61](61-backend-completion.md) adds generated deferred machines,
-yield/resume, await and typed cancellation callbacks. Native fixtures drive those
-source-generated callbacks; public std executor/scheduler bindings remain std work.
+yield/resume, await and typed cancellation callbacks. Native fixtures and the
+[Babi executor](115-stdlib-completion.md#execution-and-synchronization) drive
+those callbacks. [Stage 121](121-async-execution.md) defines provider selection
+per submission, local waits and standalone program exit.
 
 | Layer | Responsibility |
 | --- | --- |
@@ -133,8 +135,8 @@ annotations or automatic typed frame pools.
 
 Adopted contracts: lazy capture/state creation, stable frames, a scheduler that
 polls outside its queue lock, remembered wakeups during polling, local child awaits,
-separate blocking execution, explicit completion/result cleanup and startup
-scheduler replacement. The current C++ reference defaults poll workers to online
+separate blocking execution, explicit completion/result cleanup and independent
+provider queues. The current C++ reference defaults poll workers to online
 CPU count and datastack capacity to available memory per CPU; those defaults are
 used here rather than the older C reference's fixed worker array.
 
@@ -204,6 +206,15 @@ runtime lives. External wakers must not outlive the runtime itself.
 
 ## Completion, abandonment and replacement scheduler
 
+Corbo providers submit each job directly. `corbo_future_submit` binds a
+provider queue to an execution. The queue holds a one-word descriptor until
+it hands the entry to `corbo_future_poll`. Babi and OS threads have dedicated
+launch operations. Submission failure stops the program. Returning from a
+standalone main ends the process even if work remains.
+
+The following status codes, explicit draining runtime close and startup
+scheduler hooks describe the lower-level native embedding interface.
+
 Ready state retains frame/result storage until its owner consumes or drops the
 handle. `take` consumes it once: result movement precedes typed cleanup and storage
 release. `join` waits for launched completion; `block_on` drives and then consumes.
@@ -225,8 +236,8 @@ hooks. It can start poll workers with `corbo_runtime_start_worker`; runtime reco
 and joins those threads after the replacement's stop hook signals exit. Callback
 state must outlive that shutdown. The default scheduler's queues and blocking policy
 are bypassed, while common identity, wake, completion and cleanup remain enforced.
-The reference's direct-main installation rule would need source-binding validation;
-the native ABI enforces startup thread/order, not Corbo source locations.
+These hooks apply only to the legacy embedding API. Corbo applications select
+providers independently at each launch.
 
 ## Build and verification
 

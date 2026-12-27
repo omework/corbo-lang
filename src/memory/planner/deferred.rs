@@ -200,6 +200,66 @@ fn origin_family(plan: &BodyMemoryPlan, root: AddressId) -> BTreeSet<AddressId> 
     family
 }
 
+/// A synchronous helper can consume an incoming future and return its result
+/// without constructing anything. Carry the original producer and invocation
+/// path to the descriptor's creator before assigning any physical outputs.
+pub(super) fn forward_waits(plans: &mut HashMap<BodyKey, BodyMemoryPlan>) {
+    let mut links = HashMap::<BodyKey, Vec<(usize, DeferredInvocation)>>::new();
+    loop {
+        let mut changed = false;
+        for plan in plans.values_mut() {
+            for call in &plan.calls {
+                let (Some(output), Some(waits)) = (call.output, links.get(&call.callee)) else {
+                    continue;
+                };
+                for (i, wait) in waits {
+                    let Some(inputs) = call.inputs.get(*i) else {
+                        continue;
+                    };
+                    for &descriptor in inputs {
+                        if plan.deferred_invocations.iter().any(|entry| {
+                            entry.descriptor == descriptor
+                                && entry.output == output
+                                && entry.node == wait.node
+                                && entry.context == wait.context
+                        }) {
+                            continue;
+                        }
+                        let mut record = wait.clone();
+                        record.descriptor = descriptor;
+                        record.output = output;
+                        record.calls.insert(0, call.node);
+                        plan.deferred_invocations.push(record);
+                    }
+                }
+            }
+            for wait in &plan.deferred_invocations {
+                if !wait.fresh || !plan.returned.contains_key(&wait.output) {
+                    continue;
+                }
+                let Some(StoragePlace {
+                    base: StorageBase::Input(i),
+                    offset: 0,
+                }) = plan.place(wait.descriptor)
+                else {
+                    continue;
+                };
+                let edges = links.entry(plan.key.clone()).or_default();
+                if !edges
+                    .iter()
+                    .any(|(index, record)| index == i && record == wait)
+                {
+                    edges.push((*i, wait.clone()));
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
 pub(super) fn route_outputs(
     bodies: &mut HashMap<BodyKey, BodyMemoryPlan>,
 ) -> Result<(), MemoryErrorKind> {
@@ -560,6 +620,18 @@ pub(super) fn route_outputs(
                 let Some(target) = targets.into_iter().next() else {
                     continue;
                 };
+                // A helper returning an incoming future's result must receive
+                // the same destination selected for that invocation.
+                if let Some(first) = selected.get(a).and_then(|wait| wait.calls.first()) {
+                    for call in &mut plan.calls {
+                        if call.output == Some(*a)
+                            && call.node == *first
+                            && call.destination.as_ref() == Some(&place)
+                        {
+                            call.destination = Some(target.clone());
+                        }
+                    }
+                }
                 plan.addresses.insert(*a, target.clone());
                 if let Some(returned) = plan.returned.get_mut(a) {
                     *returned = target.clone();

@@ -105,6 +105,19 @@ EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust", "tls_trust"}
 
 
 NEGATIVE = {
+    "babi": [
+        ("babi_not_future", "expected a future"),
+        ("babi_double_join", "Inactive("),
+        ("babi_masked", "ExistingObligation"),
+        ("babi_non_send_block", "parameter requires send"),
+        ("babi_non_send", "parameter requires send"),
+        ("babi_non_send_output", "parameter requires send"),
+        ("babi_result_masked", "Inactive("),
+    ],
+    "thread_spawn": [
+        ("thread_non_send", "parameter requires send"),
+        ("thread_async", "CannotInfer("),
+    ],
     "iter_map": [("iter_map_output", "expected i64, found bool")],
     "string_split": [
         ("split_masked", "Unavailable("),
@@ -182,7 +195,7 @@ def run(compiler, key, run_timeout=None, cpu=None):
             "cert_policy", "http_fixed", "http_chunk", "http_outcomes",
             "public_file", "public_file_errors",
         }
-        timeout = 300 if key in large else 90
+        timeout = 5 if key == "babi_exit" else (300 if key in large else 90)
         if key in {"argon2id", "zstd_stream"}:
             # Zstandard round-trips with both complete workspaces. Initializing
             # 131072 bytes and 36864 words dominates the native run.
@@ -191,8 +204,12 @@ def run(compiler, key, run_timeout=None, cpu=None):
             timeout = 14400
         arguments = [binary, "A"] if key == "process" else [binary]
         result = subprocess.run(arguments, cwd=work, timeout=run_timeout or timeout,
-                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool", "map_key"} else None)
+                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool", "map_key", "babi_cleanup", "babi_detach"} else None)
         # Duplicate argument, lookup temporaries, then stored keys in reverse order.
+        if key == "babi_detach" and result.stdout != b"41 42 ":
+            raise RuntimeError(f"wrong abandoned capture/result cleanup {result.stdout!r}")
+        if key == "babi_cleanup" and result.stdout != b"1 2 1 7 ":
+            raise RuntimeError(f"wrong completion cleanup order {result.stdout!r}")
         if key == "map_key" and result.stdout != b"11 3 2 1 2 1 ":
             raise RuntimeError(f"wrong key cleanup order {result.stdout!r}")
         if key == "pool" and result.stdout != b"31 10 42 77 ":

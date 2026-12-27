@@ -1,0 +1,10 @@
+use std::thread;
+fn work() i64 {return 42;}
+fn main() i64 {
+    let worker=thread::spawn(work);
+    let result=worker.join();
+    if result != 42 {return 1;}
+    let n=41;
+    let next=thread::spawn(|| {return n+1;});
+    return next.join();
+}

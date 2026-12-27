@@ -188,7 +188,8 @@ impl<'a> Lowerer<'a> {
             };
         } else if let Some(c) = component.as_any().downcast_ref::<ast::ClosureExpression>() {
             let ty = l.ty(key.declaration)?;
-            let Some(Type::Callable(callable)) = l.types.get(ty).cloned() else {
+            let Some(Type::Callable(callable) | Type::Future(callable)) = l.types.get(ty).cloned()
+            else {
                 return Err(gap("missing closure interface"));
             };
             return_type = callable.return_type;
@@ -205,16 +206,31 @@ impl<'a> Lowerer<'a> {
                 });
             }
             captures = super::shapes::closure_captures(program, key.declaration);
-            let descriptor = l.slot();
-            parameters.push(EffectParameter {
-                slot: descriptor,
-                origin: LabelOrigin::Temporary(key.declaration),
-                ty,
-                contract: TEMP,
-                descriptor: true,
-            });
-            for &s in &captures {
-                l.declare_place(s, Place::whole(descriptor).component(Component::Field(s)));
+            if c.deferred {
+                for (i, &symbol) in captures.iter().enumerate() {
+                    let slot = l.slot();
+                    l.declare_place(symbol, Place::whole(slot));
+                    parameters.push(EffectParameter {
+                        slot,
+                        origin: LabelOrigin::Binding(symbol),
+                        ty: callable.parameters[i],
+                        contract: callable.contracts[i],
+                        descriptor: false,
+                    });
+                }
+                captures.clear();
+            } else {
+                let descriptor = l.slot();
+                parameters.push(EffectParameter {
+                    slot: descriptor,
+                    origin: LabelOrigin::Temporary(key.declaration),
+                    ty,
+                    contract: TEMP,
+                    descriptor: true,
+                });
+                for &s in &captures {
+                    l.declare_place(s, Place::whole(descriptor).component(Component::Field(s)));
+                }
             }
             body = &c.body;
         } else if component.as_any().is::<ast::EnumVariant>() {
@@ -296,10 +312,15 @@ impl<'a> Lowerer<'a> {
         }
         let is_async = program
             .signature_of(key.declaration)
-            .is_some_and(|s| s.is_async);
+            .is_some_and(|s| s.is_async)
+            || component
+                .as_any()
+                .downcast_ref::<ast::ClosureExpression>()
+                .is_some_and(|c| c.deferred);
         let return_contract = program
             .signature_of(key.declaration)
-            .map(|signature| signature.return_contract.clone());
+            .map(|signature| signature.return_contract.clone())
+            .or_else(|| is_async.then(|| asynchronous::block_outputs(&l.graph, &parameters)));
         Ok((
             CallableEffects {
                 key,
@@ -687,6 +708,17 @@ impl<'a> Lowerer<'a> {
                 FlowInstruction::CompleteInitialization(construction.place.clone()),
             );
             Some(construction)
+        } else if let Some(unit) = v
+            .as_ref()
+            .filter(|v| matches!(self.types.get(v.ty), Some(Type::Unit)))
+        {
+            // Evaluation has already happened. A unit return has no output
+            // storage, just as on fallthrough or a bare return.
+            self.read(n, unit);
+            if unit.owned {
+                self.emit(n, FlowInstruction::Finalize(unit.place.clone()));
+            }
+            None
         } else {
             v
         };
@@ -1028,6 +1060,56 @@ impl<'a> Lowerer<'a> {
                 self.lower_interval(n, &range.call, Some(Box::new(descriptor)))
             }
             ast::Expression::RangeAccess(range) => self.call(&range.call),
+            ast::Expression::Closure(block) if block.deferred => {
+                let mut operands = Vec::new();
+                for symbol in super::shapes::closure_captures(self.program, n) {
+                    let place = self
+                        .env
+                        .get(&symbol)
+                        .cloned()
+                        .ok_or_else(|| gap("missing block capture"))?;
+                    let t = self
+                        .context
+                        .and_then(|c| c.type_of_symbol(symbol))
+                        .or_else(|| self.program.type_of_symbol(symbol))
+                        .ok_or_else(|| gap("untyped block capture"))?;
+                    let ty = self.substitute(t)?;
+                    let value = Value {
+                        place,
+                        ty,
+                        owned: false,
+                    };
+                    let capture = if self.scalar(ty) {
+                        self.initialized(n, value)
+                    } else {
+                        self.acquire(
+                            n,
+                            value,
+                            ParameterContract {
+                                retain: true,
+                                send: true,
+                                read: false,
+                            },
+                        )
+                    };
+                    operands.push(capture.place);
+                }
+                let output = self.slot();
+                self.emit(
+                    n,
+                    FlowInstruction::Capture {
+                        ty,
+                        operands,
+                        output,
+                        origin: LabelOrigin::Temporary(n),
+                    },
+                );
+                Ok(Value {
+                    place: Place::whole(output),
+                    ty,
+                    owned: true,
+                })
+            }
             ast::Expression::Closure(_) => {
                 let mut components = BTreeMap::new();
                 for s in super::shapes::closure_captures(self.program, n) {
@@ -1086,6 +1168,16 @@ impl<'a> Lowerer<'a> {
 
     fn call(&mut self, c: &ast::CallExpression) -> Result<Value, ValidationError> {
         let n = id(c);
+        if let Some(&future) = self
+            .context
+            .and_then(|ctx| ctx.calls.joins.get(&n))
+            .or_else(|| self.program.call_types().joins.get(&n))
+        {
+            let ast::Expression::FieldAccess(field) = &*c.callee else {
+                return Err(gap("missing future receiver"));
+            };
+            return self.consume_future(n, &field.receiver, future, false);
+        }
         if let Some(construction) = self
             .context
             .and_then(|ctx| ctx.calls.construction.get(&n))
@@ -1124,6 +1216,23 @@ impl<'a> Lowerer<'a> {
             .or_else(|| self.program.call_types().get(n))
             .cloned()
             .ok_or_else(|| gap("missing saved call typing"))?;
+        if let [ty] = saved.parameters.as_slice()
+            && matches!(self.types.get(*ty), Some(Type::Future(_)))
+            && let ast::Expression::Name(name) = &*c.callee
+            && self.symbol(id(name)).ok()
+                == self
+                    .program
+                    .signature_of(saved.declaration)
+                    .map(|s| s.symbol)
+            && self
+                .program
+                .body_types()
+                .specialized(saved.declaration, &saved.substitution)
+                .and_then(|body| body.forwarded_join)
+                == Some(*ty)
+        {
+            return self.consume_future(n, &c.arguments[0].value, *ty, false);
+        }
         let mut arguments = vec![];
         let mut cleanup = vec![];
         let mut descriptor = None;

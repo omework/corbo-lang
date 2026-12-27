@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use std::{Result,Option};
-use std::runtime::block_on;
 use std::net::asyn::tcp;
 use std::net::ipv4::from_parts;
 use std::net::SocketError;
@@ -28,4 +27,4 @@ async fn application() i64 {
     match exchange().await {Result::Ok(code)=>{return code;},_=>{return 1;}}
 }
 
-fn main() i64 { return block_on(application); }
+fn main() i64 { return application().join(); }

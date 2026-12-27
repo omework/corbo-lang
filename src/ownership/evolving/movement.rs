@@ -251,6 +251,17 @@ impl Engine<'_> {
                     {
                         return Err(ValidationError::PartialRetain(source.clone()));
                     }
+                    // A definitive send of executable state must also own its
+                    // captures, including nested conditional acquisitions.
+                    if matches!(movement, Movement::Acquire(c) if c.retain && c.send)
+                        && matches!(
+                            self.types.get(ty),
+                            Some(Type::Future(_) | Type::Callable(_))
+                        )
+                    {
+                        state
+                            .require_definitive_contents(None, vec![(storage_when, old.clone())])?;
+                    }
                     // A narrowed struct owns its inline descriptor but still
                     // owes the selected bytes to the previous owner.
                     if retain && matches!(self.types.get(ty), Some(Type::Struct { .. })) {

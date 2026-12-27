@@ -70,8 +70,13 @@ Native Windows permission verification remains a platform test requirement.
   from the mapper. Replace `map_into(Into<U>::new(), f)` with `map(f)` or
   `map<U>(f)`. Remove the marker argument from `map_scoped` too. A scoped
   Handle still carries the capturing mapper.
-- The executor drives an async i64 status. Thread helpers join. A blocking
-  task retains its arguments until completion, including on cancellation.
+- For local async execution use `task().join()` or `task(input).join()`.
+  Remove the old block-on or Babi run wrapper and any unused executor import.
+  A local wait returns the declared result and permits non-send state.
+  Call `babi::spawn(job())` or `babi::spawn_blocking({ return work(); })`
+  directly. Use `thread::spawn(work)` for a dedicated OS thread. Both acquire
+  retained send work. Join for the declared result. Launch failure is fatal.
+  Dropping the handle permits independent execution until the program exits.
   Occupied counts now include initialized payloads, excluding unused capacity.
 - The optional OpenSSL provider handles authenticated TLS. Pure Corbo codec
   and record clients have independent coverage. The positive signed trust

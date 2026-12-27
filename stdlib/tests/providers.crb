@@ -1,0 +1,35 @@
+use std::babi;
+
+async fn fetch() i64 {yield;return 21;}
+
+// A minimal user provider for yielding jobs. Its local queue can be driven
+// to completion inline because this job never waits for external events.
+fn schedule(job:retain send fetch) fetch
+#(return:job) {
+    unchecked {
+        let frame=addrof(job);
+        @c++(includes={"deque"}) {
+            using Queue = std::deque<CorboFutureDescriptor>;
+            Queue ready;
+            corbo_future_submit(execution_of(${frame}), &ready,
+                [](void* owner, CorboFutureDescriptor d) -> uint32_t {
+                    static_cast<Queue*>(owner)->push_back(d);
+                    return 1;
+                });
+            while (!ready.empty()) {
+                auto d = ready.front();
+                ready.pop_front();
+                corbo_future_poll(d);
+            }
+        }
+    }
+    return job;
+}
+
+fn main() i64 {
+    let a = babi::spawn(fetch());
+    let b = schedule(fetch());
+    let first = a.join();
+    let second = b.join();
+    return first+second;
+}

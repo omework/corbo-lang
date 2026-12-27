@@ -322,7 +322,18 @@ pub(super) fn instantiate(
                                 "missing attached reservation holder".into(),
                             )
                         })?;
-                        let descriptor_place = match remap_storage(source_holder, &mapped) {
+                        // A local descriptor can hand its output to the result
+                        // before the caller assumes the storage lifetime. Only
+                        // that saved retainer crosses this ABI boundary.
+                        let destination = remap_storage(source_holder, &mapped).or_else(|error| {
+                            match (&error, &requirement.retainer) {
+                                (AddressError::Unbound, Some(retainer)) => {
+                                    remap_storage(retainer, &mapped)
+                                }
+                                _ => Err(error),
+                            }
+                        });
+                        let descriptor_place = match destination {
                             Ok(place) => place,
                             Err(AddressError::Unbound) => continue,
                             Err(_) => return Err(MemoryErrorKind::Overflow),

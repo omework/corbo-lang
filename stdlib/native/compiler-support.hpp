@@ -64,6 +64,13 @@ inline void reserve(CorboStack* s,Ref& target,uint64_t size,uint64_t align,uint6
   auto address=corbo_stack_reserve(s,size,align,tail);
   target=Ref{address,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(s,address,0,size,align))};target.home=s;
 }
+inline void reserve_static(CorboStack* s,Ref& target,uint64_t size,uint64_t align,uint64_t tail) noexcept {
+  if(target.valid) fail("overlapping independent reservation");
+  CorboAddress address{};
+  auto* home=corbo_static_reserve(s,size,align,tail,&address);
+  target=Ref{address,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(home,address,0,size,align))};
+  target.home=home;
+}
 inline Ref reserve_item_region(Ref slot,uint64_t size,uint64_t align,uint64_t tail) noexcept {
   auto addr=corbo_reserve_item_region(slot.home,slot.address,size,align,tail);
   Ref child{addr,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(slot.home,addr,0,size,align))};
@@ -187,6 +194,14 @@ struct DeferredControl {
   CorboPoll status=CORBO_PENDING;
   bool started=false,taken=false;
 };
+// Only std/provider unchecked bindings call this with a validated,
+// initialized Future address. The descriptor stays in its original storage.
+inline CorboTask execution_of(const void* frame) noexcept {
+  DeferredControl* control=nullptr;
+  std::memcpy(&control,frame,sizeof(control));
+  if(!control)fail("missing future control");
+  return control->task;
+}
 inline DeferredControl* deferred_control(CorboStack*s,Ref frame) noexcept {
   auto word=load(s,view(s,frame,0,8,8),K{64,0});
   return reinterpret_cast<DeferredControl*>(uintptr_t(word));

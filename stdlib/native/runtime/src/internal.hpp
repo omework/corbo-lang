@@ -39,6 +39,9 @@ inline uint64_t aligned(uint64_t n, uint64_t a) {
     fail("invalid alignment");
   return add(n, a - 1) & ~(a - 1);
 }
+// Shared physical storage only. These holds confer no Corbo ownership.
+bool retain_segment(CorboStack *, std::vector<CorboStack *> &);
+void release_segment(CorboStack *);
 uint64_t identity();
 uint64_t page_size();
 uint64_t default_capacity();

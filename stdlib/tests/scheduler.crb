@@ -1,0 +1,14 @@
+use std::babi;
+use std::thread;
+
+fn answer() i64 {return 21;}
+
+fn main() i64 {
+    babi::start();
+    let task = babi::spawn({ yield; return 21; });
+    let a = task.join();
+    babi::shutdown();
+    let worker = thread::spawn(answer);
+    let b = worker.join();
+    return a + b;
+}

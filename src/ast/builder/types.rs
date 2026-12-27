@@ -413,10 +413,6 @@ impl Builder {
     /// or identifier origin; contextual type inference occurs in the later type pass.
     pub(super) fn closure_parameters(&self, node: &cst::Node) -> Result<Vec<ClosureParameter>> {
         let mut cursor = Cursor::new(node);
-        if cursor.take("DOUBLE_PIPE_OPERATOR").is_some() {
-            cursor.finish()?;
-            return Ok(vec![]);
-        }
         cursor.expect("PIPE")?;
         let mut parameters = vec![];
         while !cursor.is("PIPE") {

@@ -6,6 +6,9 @@ struct CorboStack {
   const uint64_t id = corbo::identity();
   uint64_t capacity, mapped, page, cursor = 0, committed = 0;
   uint64_t serial = 0, live = 0, mark = 0, floor = 0;
+  // Only planned independent segments carry a root and lifetime count.
+  CorboAddress independent{};
+  std::atomic<uint64_t> holds{0};
   // Only dead intervals waiting for a later release. No interior reuse.
   std::map<uint64_t, uint64_t> deferred;
   // Only explicit task pins and original sequence growth authority survive
@@ -460,11 +463,54 @@ static void release_locked(CorboStack *s, CorboAddress a) {
   retire(s, a.rewind, a.top);
 }
 extern "C" void corbo_stack_release(CorboStack *s, CorboAddress a) noexcept try {
+  if (s->independent.slot && a.slot == s->independent.slot) {
+    auto root = s->independent;
+    if (a.stack != root.stack || a.start != root.start || a.end != root.end ||
+        a.top != root.top || a.rewind != root.rewind || a.alignment != root.alignment)
+      corbo::fail("independent release requires whole reservation");
+    corbo::release_segment(s);
+    return;
+  }
   std::lock_guard<std::mutex> guard(s->lock);
   release_locked(s,a);
 } catch (...) {
   corbo::fail("native runtime exception");
 }
+extern "C" CorboStack *corbo_static_reserve(CorboStack *caller, uint64_t size,
+    uint64_t alignment, uint64_t tail, CorboAddress *root) noexcept {
+  auto *s = corbo_stack_open(caller->capacity);
+  *root = s->independent = corbo_stack_reserve(s, size, alignment, tail);
+  s->holds = 1; // launching scope
+  return s;
+}
+
+bool corbo::retain_segment(CorboStack *s, std::vector<CorboStack *> &held) {
+  if (!s || !s->independent.slot) return false;
+  // Only external component bindings require another hold. Inline fields,
+  // narrowed views and multiple captures share the original segment.
+  if (std::find(held.begin(), held.end(), s) != held.end()) return true;
+  held.push_back(s);
+  ++s->holds;
+  std::vector<CorboStack *> dependencies;
+  {
+    std::lock_guard<std::mutex> guard(s->lock);
+    for (auto &entry : s->bindings)
+      if (auto *other = entry.second.stack; other && other != s)
+        dependencies.push_back(other);
+  }
+  for (auto *other : dependencies) retain_segment(other, held);
+  return true;
+}
+
+void corbo::release_segment(CorboStack *s) {
+  if (--s->holds) return;
+  {
+    std::lock_guard<std::mutex> guard(s->lock);
+    release_locked(s, s->independent);
+  }
+  corbo_stack_close(s);
+}
+
 extern "C" CorboMark corbo_stack_mark(CorboStack *s) noexcept try {
   std::lock_guard<std::mutex> guard(s->lock);
   CorboMark mark{s->id, corbo::identity(), s->mark, s->floor};

@@ -1,0 +1,3 @@
+use std::thread;
+async fn task() i64 {yield;return 42;}
+fn main() {let worker=thread::spawn(task);}

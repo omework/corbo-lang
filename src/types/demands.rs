@@ -148,10 +148,110 @@ pub(crate) fn constrain_stored(
     Ok(before != pending.len())
 }
 
+/// Delayed equation for a wait whose future may be supplied by another
+/// generic call in the same expression. An ordinary nominal join is left
+/// to method selection. Only await requires a future unconditionally.
+pub(crate) struct PendingWait {
+    node: NodeId,
+    input: Slot,
+    output: Slot,
+    required: bool,
+}
+
+pub(crate) fn constrain_waits(
+    s: &mut Session<'_>,
+    waits: &mut Vec<PendingWait>,
+) -> Result<bool, (NodeId, String)> {
+    let before = waits.len();
+    let mut i = 0;
+    while i < waits.len() {
+        let wait = &waits[i];
+        if let Some(result) = s.graph.future_result(wait.input, &s.types) {
+            s.unify(result, wait.output, wait.node);
+            waits.swap_remove(i);
+        } else if let Some(ty) = s.graph.resolve(wait.input, &mut s.types)
+            && !super::inference::dependent(&s.types, ty)
+        {
+            if wait.required {
+                return Err((
+                    wait.node,
+                    format!("expected a future, found {}", s.type_name(ty)),
+                ));
+            }
+            waits.swap_remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    Ok(before != waits.len())
+}
+
+/// A factory can return a named generated future. Import only the typed
+/// wait and callback equations from the future's saved inference graph.
+/// No body execution or recursive generic instantiation takes place here.
+fn deferred_demands(
+    s: &mut Session<'_>,
+    callee: &CallableType,
+    environment: &HashMap<SymbolId, Slot>,
+    waits: &mut Vec<PendingWait>,
+    callbacks: &mut Vec<PendingCallback>,
+) {
+    let program = s.program;
+    let Some(plan) = program.expression_types().inference.as_deref() else {
+        return;
+    };
+    let mut env = HashMap::new();
+    for &(symbol, ty) in &callee.arguments {
+        env.insert(symbol, s.graph.instantiate(ty, environment, &s.types));
+    }
+    let mut memo = HashMap::new();
+    let mut nodes: Vec<_> = plan
+        .inputs
+        .keys()
+        .copied()
+        .filter(|&n| within(program, n, callee.declaration))
+        .collect();
+    nodes.sort();
+    for node in nodes {
+        let syntax = program.node(node).unwrap().as_any();
+        let mut import = |n| {
+            s.graph
+                .import(&plan.graph, plan.inputs[&n].slot, &env, &s.types, &mut memo)
+        };
+        if let Some(wait) = syntax.downcast_ref::<ast::AwaitExpression>() {
+            waits.push(PendingWait {
+                node,
+                input: import(wait.operand.node_id().unwrap()),
+                output: import(node),
+                required: true,
+            });
+        } else if let Some(call) = syntax.downcast_ref::<ast::CallExpression>()
+            && let ast::Expression::Name(name) = &*call.callee
+            && let Some(symbol) = program.symbol_of(name.node_id().unwrap())
+            && program
+                .signature_of(callee.declaration)
+                .is_some_and(|sig| sig.parameters.iter().any(|param| param.symbol == symbol))
+        {
+            callbacks.push(PendingCallback {
+                node,
+                callable: import(call.callee.node_id().unwrap()),
+                inputs: call
+                    .arguments
+                    .iter()
+                    .map(|arg| import(arg.value.node_id().unwrap()))
+                    .collect(),
+                output: import(node),
+            });
+        }
+    }
+}
+
 pub(crate) fn callbacks(
     s: &mut Session<'_>,
     declaration: NodeId,
     variables: &HashMap<SymbolId, Slot>,
+    waits: &mut Vec<PendingWait>,
+    pending: &mut Vec<PendingCallback>,
 ) -> Result<(), (NodeId, String)> {
     let Some(plan) = s.program.expression_types().inference.as_deref() else {
         return Ok(());
@@ -188,14 +288,48 @@ pub(crate) fn callbacks(
         else {
             continue;
         };
+        // Import a generic wait equation once the concrete receiver is a
+        // generated future. Ordinary user methods still use their signatures.
+        if let ast::Expression::FieldAccess(field) = &*call.callee
+            && field.field.text == "join"
+            && call.arguments.is_empty()
+        {
+            let receiver = field.receiver.node_id().unwrap();
+            let input = s.graph.import(
+                &plan.graph,
+                plan.inputs[&receiver].slot,
+                &environment,
+                &s.types,
+                &mut memo,
+            );
+            let expected = s.graph.import(
+                &plan.graph,
+                plan.inputs[&node].slot,
+                &environment,
+                &s.types,
+                &mut memo,
+            );
+            waits.push(PendingWait {
+                node,
+                input,
+                output: expected,
+                required: false,
+            });
+        }
         let callee = call.callee.node_id().unwrap();
-        let slot = s.graph.import(
-            &plan.graph,
-            plan.inputs[&callee].slot,
-            &environment,
-            &s.types,
-            &mut memo,
-        );
+        let slot = if let Some(value) = program.callable_types().get(callee)
+            && matches!(s.types.get(value.ty),Some(Type::Callable(c)) if c.is_async)
+        {
+            s.graph.instantiate(value.ty, &environment, &s.types)
+        } else {
+            s.graph.import(
+                &plan.graph,
+                plan.inputs[&callee].slot,
+                &environment,
+                &s.types,
+                &mut memo,
+            )
+        };
         let Some((c, parameters, result)) = s.graph.callable_parts(slot, &s.types) else {
             continue;
         };
@@ -225,7 +359,20 @@ pub(crate) fn callbacks(
             &s.types,
             &mut memo,
         );
-        s.unify(result, expected, node);
+        if c.is_async {
+            if program
+                .signature_of(c.declaration)
+                .is_some_and(|sig| sig.receiver.is_some())
+            {
+                continue;
+            }
+            deferred_demands(s, &c, &environment, waits, pending);
+            let prototype = s.types.intern(Type::Future(c)).unwrap();
+            let future = s.graph.instantiate(prototype, &environment, &s.types);
+            s.unify(future, expected, node);
+        } else {
+            s.unify(result, expected, node);
+        }
     }
     Ok(())
 }

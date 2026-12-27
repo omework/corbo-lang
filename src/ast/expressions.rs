@@ -663,6 +663,9 @@ pub struct TupleExpression {
 /// and copies scalar captures under the established initialization rules.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClosureExpression {
+    /// A bare deferred argument creates an anonymous future. Explicit
+    /// parameter bars still introduce a synchronous callable.
+    pub deferred: bool,
     /// Written typed or inferred closure inputs; captures are not fabricated parameter syntax here.
     pub parameters: Vec<ClosureParameter>,
     /// The closure implementation, whose return/suspension boundary is separate from the enclosing

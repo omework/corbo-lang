@@ -665,6 +665,19 @@ impl GuardedBodyProof {
         types: &crate::types::TypeTable,
         effects: &EffectTable,
     ) -> CallbackPlan {
+        // Opening a Future projects captures into the callee's logical
+        // input slots. The physical frame is consumed by AwaitDeferred.
+        // Its typed take/drop callbacks own cleanup, including for nested
+        // captures with no independently addressable slot in the caller.
+        if matches!(
+            &step.operation,
+            Some(ProofOperation::Instruction(LocatedInstruction {
+                instruction: FlowInstruction::OpenCapture { .. },
+                ..
+            }))
+        ) {
+            return Ok(vec![]);
+        }
         let r = &self.resources;
         let namespace = r.points[boundary.ordinal()].namespace;
         let actions = self.regional_actions(step);
@@ -743,14 +756,7 @@ impl GuardedBodyProof {
                 .min_by_key(|root| root.position.path.len());
             let action = future.unwrap_or(action);
             let (position, kind) = if let Some(root) = future {
-                if matches!(
-                    &step.operation,
-                    Some(ProofOperation::Instruction(LocatedInstruction {
-                        instruction: FlowInstruction::OpenCapture { .. },
-                        ..
-                    }))
-                ) || !dropped.insert(root.position.clone())
-                {
+                if !dropped.insert(root.position.clone()) {
                     continue;
                 }
                 (root.position, CallbackKind::Finalize(root.ty))

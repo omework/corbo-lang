@@ -80,12 +80,22 @@ types or relocation. The following decisions are recorded for review.
 
 ## Execution and synchronization
 
-Keep application entry synchronous. `runtime::block_on` and `block_on_with`
-construct a typed future for an async callable returning i64. A private
-adapter consumes its task and reads the returned constant or bounded status
-while the caller result reservation is live. A public caller cannot pass
-arbitrary bytes as a future. `thread::run` and `run_with` require retained send
-inputs and join before returning. They are scoped execution helpers.
+Keep application entry synchronous. The [local execution client](../../stdlib/tests/executor.crb)
+uses `task(local).join()` to drive a fresh Future on the calling thread.
+The [synchronization client](../../stdlib/tests/async_sync.crb) supplies
+arguments at Future creation. Both use the typed consuming wait directly.
+
+Member resolution records the concrete Future receiver. Ownership opens
+its captures and invokes the saved body through the same operations as
+await, without suspending the caller. Generated code calls
+`corbo_task_complete`, saves the result binding, then consumes the frame
+with `corbo_task_take`. This preserves the caller's result reservation and
+restitutes inputs that the result does not carry. Local waits require no
+send certification. [Babi](../../stdlib/src/babi/launch.crb) launches named
+and anonymous Futures. Each call chooses its provider directly. Launch failure
+stops the program. Dropping an unwaited handle allows the work to finish on
+its independent datastack while the program runs. See [Stage 121](121-async-execution.md)
+for execution, result ownership, thread creation and custom queues.
 
 Blocking std operations arm the next child poll in their own active context.
 The runtime dispatches only a fresh send child. The parent stays on its

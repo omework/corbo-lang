@@ -379,6 +379,8 @@ pub struct BlockMemoryPlan {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BodyMemoryPlan {
+    /// Canonical roots whose live execution may outlast the launching scope.
+    pub independent: BTreeSet<ReservationId>,
     /// Index into the saved execution visits, including calls and exits.
     visit_index: HashMap<MemoryLocation, usize>,
     /// Same indices as the saved flow graph. No duplicate graph or unrolled loops.

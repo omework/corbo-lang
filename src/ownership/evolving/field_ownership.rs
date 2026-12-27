@@ -36,7 +36,7 @@ impl EvolvingScopeState {
             })?;
             pending.push((under, position.clone()));
         }
-        self.require_definitive_contents(field, pending)
+        self.require_definitive_contents(Some(field), pending)
     }
 
     /// The acquired root owes restitution to the target itself. Only
@@ -49,18 +49,21 @@ impl EvolvingScopeState {
     ) -> Result<(), ValidationError> {
         let mut pending = Vec::new();
         self.enqueue_contents(holder, when, &mut pending)?;
-        self.require_definitive_contents(field, pending)
+        self.require_definitive_contents(Some(field), pending)
     }
 
-    fn require_definitive_contents(
+    pub(super) fn require_definitive_contents(
         &mut self,
-        field: SymbolId,
+        field: Option<SymbolId>,
         mut pending: Vec<(GuardId, OwnershipPosition)>,
     ) -> Result<(), ValidationError> {
         while let Some((under, position)) = pending.pop() {
             let debt = self.temporary_when(&position, under)?;
             if !self.guards.is_false(debt).map_err(guard_error)? {
-                return Err(ValidationError::FieldRestitution(field));
+                return Err(match field {
+                    Some(field) => ValidationError::FieldRestitution(field),
+                    None => ValidationError::ExistingObligation(position),
+                });
             }
             // A typed address owns its binding. Its acquired target is external
             // storage, not a stored field. The stack still settles that receipt.

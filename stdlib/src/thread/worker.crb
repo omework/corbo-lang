@@ -1,56 +1,62 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! A scoped worker. Join before returning so captures cannot outlive this call.
-use std::Result;
-pub enum LaunchError { Unavailable }
-
+//! OS threads use the shared typed frame and an independent native thread.
 #(type:F)
-async fn execute(action: retain send F) i64 {
-    let code: i64 = action();
-    return code;
+#(type:R)
+async fn execute(action: retain send F) R {
+    let value:R = action();
+    return value;
 }
 
-#(type:F)
-pub fn run(action: retain send F) Result<i64,LaunchError> {
-    let pending = execute(action);
-    unchecked {
-        let frame=addrof(pending);
-        return launch(frame);
-    }
+#(type:R)
+fn check_result(value: read send R) {}
+
+#(type:P)
+#(type:R)
+async fn completion(pending: retain P) R {
+    let value:R = pending.await;
+    check_result(value);
+    return value;
 }
 
-#(type:T)
-fn launch(frame:Address<T>) Result<i64,LaunchError> {
-    let status: i64 = 0;
-    let launched = false;
+#(type:P)
+fn start(frame: Address<P>) {
     unchecked {
-        @c++(includes={"stdint.h","string.h"}) {
-            DeferredControl* child = nullptr;
-            memcpy(&child,${frame},sizeof(child));
-            ${launched} = corbo_task_spawn(child->task);
-            CorboTaskResult result{};
-            if (corbo_task_join(child->task,&result)) {
-                if (result.is_constant) memcpy(&${status},&result.constant,8);
-                else memcpy(&${status},corbo_address_read(result.stack,result.address,0,8,8),8);
-            } else { ${launched}=false; }
+        @c++ {
+            if (!corbo_thread_spawn(execution_of(${frame}))) fail("thread launch failed");
         }
     }
-    if !launched {return Result::Err(LaunchError::Unavailable);}
-    return Result::Ok(status);
+}
+
+/// Start the synchronous action now. Joining consumes the worker.
+#(type:F)
+#(type:R)
+pub fn spawn(action: retain send F) completion<execute<F,R>,R>
+#(return: action) {
+    let pending = execute<F,R>(action);
+    unchecked { start(addrof(pending)); }
+    return completion<execute<F,R>,R>(pending);
+}
+
+#(type:F)
+pub fn run(action: retain send F) i64 {
+    let pending = execute<F,i64>(action);
+    unchecked { start(addrof(pending)); }
+    let value:i64 = pending.join();
+    return value;
 }
 
 #(type:T)
 #(type:F)
-async fn execute_with(action:retain send F, value:retain send T) i64 {
-    let code:i64=action(value);
+async fn execute_with(action: retain send F, value: retain send T) i64 {
+    let code:i64 = action(value);
     return code;
 }
 
 #(type:T)
 #(type:F)
-pub fn run_with(action:retain send F, value:retain send T) Result<i64,LaunchError> {
-    let pending=execute_with(action,value);
-    unchecked {
-        let frame=addrof(pending);
-        return launch(frame);
-    }
+pub fn run_with(action: retain send F, value: retain send T) i64 {
+    let pending = execute_with(action,value);
+    unchecked { start(addrof(pending)); }
+    let code:i64 = pending.join();
+    return code;
 }

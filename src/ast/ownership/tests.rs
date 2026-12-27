@@ -371,14 +371,16 @@ fn transparent_statement_and_node_enums_delegate_without_a_context_or_new_trait(
 }
 
 #[test]
-fn empty_closure_parser_ambiguity_remains_an_explicit_source_boundary() {
-    let input = include_str!("../../../docs/reproducers/ast-mutations/empty-closure.crb");
-    let mut grammar = crate::grammar::Parser::new(include_str!("../../corbo.ebnf"));
-    grammar.parse().unwrap();
-    let mut source = crate::cst::consumer::Source::new(input);
-    let result = crate::cst::consumer::Parser::new(grammar.grammar, &mut source).parse();
-    assert!(matches!(
-        result,
-        Err(crate::cst::consumer::ParseError::Ambiguous { .. })
-    ));
+fn empty_closure_is_unambiguous_and_stays_synchronous() {
+    for input in [
+        include_str!("../../../docs/reproducers/ast-mutations/empty-closure.crb"),
+        "fn main(){let callback=| | {};}",
+    ] {
+        let program = typed(input);
+        let Expression::Closure(closure) = &variable(&program, "callback").initializer else {
+            panic!("expected a synchronous closure");
+        };
+        assert!(!closure.deferred);
+        assert!(closure.parameters.is_empty());
+    }
 }
