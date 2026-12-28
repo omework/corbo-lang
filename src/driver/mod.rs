@@ -127,7 +127,10 @@ fn prepare(
         }
     }
     let loaded = crate::timing::measure("source_loading", || {
-        package::load_sources_with(&target, &graph, compilation, cache)
+        let modules = tracker
+            .as_deref_mut()
+            .and_then(|t| t.inputs.source_modules.as_mut());
+        package::load_sources_with(&target, &graph, compilation, cache, modules)
     })?;
     crate::driver::dump::write("program", Some(&target.input), &loaded)
         .map_err(|e| PackageError::new(&target.input, format!("stage output: {e}")))?;

@@ -75,6 +75,25 @@ fn every_successful_constructor_exit_requires_initialized_fields() {
 }
 
 #[test]
+fn incomplete_exit_collects_only_required_fields_from_reachable_paths() {
+    let mut p = typed(
+        "struct Pair{x:i64;y:i64;}
+        struct Item{first:Pair;ready:bool;bytes:[u8];last:i64;
+            new(flag:bool){self.ready=true;if flag{self.last=3;}}}",
+    );
+    let errors = OwnershipAnalyzer::new().resolve(&mut p).unwrap_err();
+    assert!(!p.has_ownership_validation());
+    let ValidationError::UninitializedFields(fields) = &errors[0].error else {
+        panic!("{errors:?}");
+    };
+    let names = fields
+        .iter()
+        .map(|&id| p.symbols().symbol(id).unwrap().name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["first", "last"]);
+}
+
+#[test]
 fn constructors_require_owned_fields_and_enforce_existing_contracts() {
     for source in [
         "struct Holder{value:str;new(value:str) #(return: value) {self.value=value;}}",
@@ -379,7 +398,11 @@ fn storage_provider_preserves_constructor_contracts_and_separate_item_resources(
             "let x=10;v.push(x);let reused=x;",
             "Inactive",
         ),
-        ("struct Item{n:i64;new(){}}", "v.push();", "Unavailable"),
+        (
+            "struct Item{n:i64;new(){}}",
+            "v.push();",
+            "UninitializedFields",
+        ),
         (
             "struct Child { n:i64; } struct Item{data:[Child];new(){}}",
             "let i=0;while i<3 {v.push();i+=1;}",

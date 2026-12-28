@@ -2,7 +2,7 @@
 //! structure as ordinary access. Initialization privilege never escapes its root.
 use super::access::{guard_error, invalid};
 use super::*;
-use crate::types::Type;
+use crate::{symbol::SymbolId, types::Type};
 
 impl Engine<'_> {
     fn evolving_uninitialized_when(
@@ -221,6 +221,7 @@ impl Engine<'_> {
         state: &mut EvolvingScopeState,
         position: &OwnershipPosition,
         label: LabelId,
+        missing: &mut Vec<SymbolId>,
     ) -> Result<(), ValidationError> {
         let when = state.reachable();
         let facts = state
@@ -258,6 +259,7 @@ impl Engine<'_> {
         let opaque = state
             .structural_flag(position, StructuralField::Opaque)
             .map_err(invalid)?;
+        let before = missing.len();
         let mut child_present = state.guards.falsehood();
         for component in state.child_fields(position) {
             let present = state
@@ -274,7 +276,7 @@ impl Engine<'_> {
             let mut child = position.clone();
             child.path.push(component);
             state.set_reachable(child_when).map_err(invalid)?;
-            self.complete_evolving_position(state, &child, label)?;
+            self.complete_evolving_position(state, &child, label, missing)?;
         }
         let no_child = state.guards.not(child_present).map_err(guard_error)?;
         let leaf_invalid = if matches!(
@@ -291,7 +293,16 @@ impl Engine<'_> {
             .map_err(guard_error)?;
         let invalid = state.guards.and(pending, invalid).map_err(guard_error)?;
         if !state.guards.is_false(invalid).map_err(guard_error)? {
-            return Err(unavailable());
+            // Report the containing field once even if multiple leaves of its
+            // stored value are incomplete. Keep visiting siblings on this exit.
+            let Some(Component::Field(field)) = position.path.first() else {
+                return Err(unavailable());
+            };
+            missing.push(*field);
+        }
+        if missing.len() != before {
+            state.set_reachable(when).map_err(access::invalid)?;
+            return Ok(());
         }
         state.set_reachable(pending).map_err(access::invalid)?;
         let mut completed = state.position(position).unwrap().clone();
@@ -318,18 +329,28 @@ impl Engine<'_> {
         self.evolving_transaction(state, |engine, state| {
             let positions = engine.resolve_evolving_storage(state, source, false)?;
             let when = state.reachable();
+            let mut missing = Vec::new();
             for (under, position) in positions
                 .guarded_values(&mut state.guards, when)
                 .map_err(guard_error)?
             {
                 let position = position.as_ref().unwrap();
                 state.set_reachable(under).map_err(invalid)?;
-                engine.complete_evolving_position(state, position, source.label)?;
+                let before = missing.len();
+                engine.complete_evolving_position(state, position, source.label, &mut missing)?;
+                if missing.len() != before {
+                    continue;
+                }
                 let mut facts = state.position(position).unwrap().clone();
                 facts.initializing = state.guards.falsehood();
                 state
                     .update_position(position.clone(), facts)
                     .map_err(invalid)?;
+            }
+            if !missing.is_empty() {
+                missing.sort_unstable();
+                missing.dedup();
+                return Err(ValidationError::UninitializedFields(missing));
             }
             state.set_reachable(when).map_err(invalid)?;
             // Publication must pass ordinary readability: no incomplete field,

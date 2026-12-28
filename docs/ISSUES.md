@@ -4293,3 +4293,31 @@ scope opened by that block. The [protocol tests](../tests/lsp.rs) exercise
 these cases, two unsaved companion files, stale versions and diagnostic
 clearing. [Stage 124](stages/124-diagnostics-and-lsp.md) describes the
 limits of completion and rename when syntax or resolution is incomplete.
+
+## CLI-002 — Constructors reported missing fields as conflicting acquisitions
+
+**Fixed.** For `struct Point { x:i64; y:i64; new(){} }` the ownership
+completion check stopped at the first missing leaf and emitted `E0402`.
+The shared operation now collects the required field identities at that
+exit and rolls back before reporting `E0414`. A premature `self.x` read
+gets `E0415`. The [CLI](../tests/diagnostics.rs), [LSP](../tests/lsp.rs)
+and [ownership](../src/ownership/constructor_tests.rs) tests cover missing
+fields, branches, early returns, overloads, nested values, declaration
+locations and recovery. Each report describes the failing exit. Validation
+can still stop at an earlier invalid operation.
+
+The same diagnostic boundary now retains named bindings where available.
+For `fn change(x:read i64){x=1;}` the write names `x` and labels its
+declaration. For `let a=1;let b=2;a:=b;` the report explains that `a` is
+already initialized. These details use existing semantic facts.
+
+## CLI-003 — Watching a file checked unrelated siblings
+
+**Fixed.** With a valid `src/entry.crb` and a malformed `src/other.crb`,
+`corboc check src/entry.crb --watch` parsed both files and any package
+source edit could start another batch. File watch now selects only the
+entry file in its directory. It tracks imported modules and configuration
+changes through normal package discovery. [Watch regressions](../tests/packages.rs)
+cover sibling edits, changed imports, broken dependencies, recovery and
+directory checks. Use package watch when relying on unqualified sibling
+declarations. See [Stage 54](stages/54-package-driver.md).

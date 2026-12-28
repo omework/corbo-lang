@@ -127,7 +127,7 @@ file, line, column, excerpt and caret. Parser diagnostics convert character
 offsets to line/column without treating them as UTF-8 byte offsets.
 
 A directory target initially includes all modules of the selected root package.
-A package-backed file initially includes its own module/companions. Both follow
+A one-shot package-backed file check or build includes its module companions. Both follow
 imports and qualified paths into required modules/dependencies/STD. A file below
 `src/` uses its nearest enclosing manifest; files outside that context are
 standalone and do not load unrelated neighboring sources. Libraries need no main
@@ -216,6 +216,22 @@ claim about concurrent builders, malicious filesystem races, or native execution
 on untested platforms. Builds never automatically execute user programs.
 
 ## Watch representation and transitions
+
+`check FILE --watch` selects only FILE from its own directory, so an
+unfinished sibling cannot stop parsing or publish unrelated diagnostics.
+The file keeps its package namespace, manifest and target. Normal import and
+qualified-name discovery still load the required modules, including their
+companion files. A real failure in one of those modules remains visible.
+Use `check . --watch` when the entry file depends on unqualified declarations
+in a sibling. Directory watch keeps checking all root package modules.
+
+File watch records the directories of imported modules as they are selected,
+before parsing them. Each directory covers its direct sources only. The driver
+filters the original snapshot to that selection even on failure. Subsequent
+polls compare the selected file, module sources and configuration inputs.
+A missing imported module can be created while the watch is running.
+A sibling edit does not produce a new diagnostic batch. Changing imports on
+the selected file refreshes the set on the next attempt.
 
 Watch retains the resolved physical target and package/file context across
 failures. Removing a manifest cannot silently reinterpret a package-backed file

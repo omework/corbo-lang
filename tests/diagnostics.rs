@@ -255,8 +255,8 @@ fn constructor_overload_diagnostics() {
         ),
         (
             "struct Item{x:i64;new(){self.x=0;}new(b:bool){}}fn main(){let a=Item::new();}",
-            "E0402",
-            "unavailable",
+            "E0414",
+            "initialize field `x`",
         ),
         (
             "struct Item{new(x:i64){}new(y:u8){}}struct Items:storage<Item>(items){items:[Item];new(){}alias push=new;system fn offset(self)usize{return 0;}}fn main(){let v=Items::new();v.push(1);}",
@@ -267,4 +267,85 @@ fn constructor_overload_diagnostics() {
         let d = report("check", source, code);
         assert!(d["message"].as_str().unwrap().contains(message), "{d}");
     }
+}
+
+#[test]
+fn missing_fields_are_reported_together_at_the_failing_constructor_exit() {
+    let source = "struct Point {
+    x:i64;
+    z:i64;
+    y:i64;
+    new(flag:bool) {
+        self.x=1;
+        if flag { self.y=2; }
+    }
+}";
+    let d = report("check", source, "E0414");
+    assert_eq!(
+        d["message"],
+        "constructor for `Point` does not initialize fields `z`, `y` on every path"
+    );
+    let primary = &d["primary"]["location"];
+    assert_eq!(primary["line"], 5);
+    assert_eq!(primary["column"], 5);
+    assert_eq!(d["secondary"].as_array().unwrap().len(), 2);
+    for (i, name) in ["z", "y"].iter().enumerate() {
+        let label = &d["secondary"][i];
+        assert_eq!(label["location"]["line"], i + 3);
+        assert!(
+            label["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("self.{name}"))
+        );
+    }
+    let source = "struct Point { x:i64; y:i64;
+        new(flag:bool) {
+            self.x=1;
+            if flag { return; }
+            self.y=2;
+        }
+    }";
+    let d = report("check", source, "E0414");
+    assert_eq!(
+        d["message"],
+        "constructor for `Point` does not initialize field `y` on every path"
+    );
+    assert_eq!(d["primary"]["location"]["line"], 4);
+    assert_eq!(d["primary"]["location"]["column"], 23);
+    report("check", &source.replace("return;", "self.y=3; return;"), "");
+}
+
+#[test]
+fn premature_access_is_distinct_from_an_incomplete_exit_or_a_masked_value() {
+    let d = report(
+        "check",
+        "struct Point { x:i64;
+    new() { let a=self.x; self.x=1; }
+}",
+        "E0415",
+    );
+    assert_eq!(
+        d["message"],
+        "cannot read `self.x` before it is initialized"
+    );
+    assert_eq!(d["primary"]["location"]["column"], 19);
+    assert_eq!(d["secondary"][0]["location"]["line"], 1);
+    let d = report(
+        "check",
+        "struct A { n:i64; new(){inspect(self); self.n=1;} } fn inspect(a:A){}",
+        "E0412",
+    );
+    assert!(d["message"].as_str().unwrap().contains("whole value"));
+    let d = report("check", "fn main(){let a=1;let b=2;a:=b;}", "E0412");
+    assert!(d["message"].as_str().unwrap().contains("`a`"), "{d}");
+    assert!(
+        d["primary"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("already initialized")
+    );
+    let d = report("check", "fn change(x:read i64){x=1;}", "E0501");
+    assert!(d["message"].as_str().unwrap().contains("`x`"), "{d}");
+    assert_eq!(d["secondary"][0]["message"], "`x` declared here");
 }

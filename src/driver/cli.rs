@@ -205,10 +205,14 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
             .map(Ok)
             .unwrap_or_else(native_target)
             .map_err(|e| vec![e.into()])?;
+        if options.watch && target.file.is_some() {
+            tracker.inputs.source_modules = Some(Default::default());
+        }
         // Start the shared compilation pipeline: packages, CST/AST/Program,
         // symbols, types, ownership, memory planning and constant evaluation.
         check_target_for(&target, &options.load, &mut tracker, compilation)
     })();
+    tracker.finish_selection();
     let result = (|| -> Result<(), Vec<Diagnostic>> {
         let mut checked = checked?;
         let scan_errors = tracker

@@ -235,3 +235,34 @@ fn overloaded_new_navigates_to_the_selected_definition() {
     assert_eq!(reply(&result, 1)["range"]["start"]["line"], 2, "{result:?}");
     assert_eq!(reply(&result, 2)["range"]["start"]["line"], 1, "{result:?}");
 }
+
+#[test]
+fn incomplete_constructor_publishes_field_locations_and_clears_after_repair() {
+    let u = uri(&std::env::temp_dir().join("corbo-incomplete-constructor.crb"));
+    let result = session(vec![
+        open(&u, "struct Data{\nleft:i64;\nright:i64;\nnew(){}\n}"),
+        request(1, "codeAction", &u, 3, 0),
+        change(
+            &u,
+            2,
+            "struct Data{left:i64;right:i64;new(){self.left=1;self.right=2;}}",
+        ),
+        request(2, "codeAction", &u, 0, 0),
+    ]);
+    let d = result
+        .iter()
+        .map(|m| &m["params"]["diagnostics"][0])
+        .find(|d| d["code"] == "E0414")
+        .expect("constructor diagnostic");
+    assert_eq!(d["range"]["start"]["line"], 3);
+    let related = d["relatedInformation"].as_array().unwrap();
+    assert_eq!(related.len(), 2);
+    for (i, label) in related.iter().enumerate() {
+        assert_eq!(label["location"]["range"]["start"]["line"], i + 1);
+    }
+    assert!(
+        result
+            .iter()
+            .any(|m| m["params"]["version"] == 2 && m["params"]["diagnostics"] == json!([]))
+    );
+}

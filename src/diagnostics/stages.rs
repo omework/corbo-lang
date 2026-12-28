@@ -81,7 +81,7 @@ impl Diagnostic {
                     scope=s.parent
                 }
             }
-            _=>{}
+            _ => {}
         }
         if d.suggestions.is_empty() {
             d.help(d.code.explanation());
@@ -203,6 +203,8 @@ impl Diagnostic {
                 E0401,
                 "this value is no longer available to its original owner",
             ),
+            UninitializedFields(_) => (E0414, "constructor leaves fields uninitialized"),
+            UninitializedRead(_) => (E0415, "field read before initialization"),
             Unavailable(_) => (E0402, "this value or a component is unavailable"),
             ScopedEscape => (E0403, "a scoped value would escape its permitted scope"),
             ExistingObligation(_) | UnsettledInput(_) | NoRestitution(_) => {
@@ -236,7 +238,9 @@ impl Diagnostic {
                 "this destination cannot accept the requested initialization",
             ),
             NotAssignmentPlace(_) => (E0412, "the destination must be an assignable location"),
-            InitializationInProgress(_) => (E0412, "construction is incomplete here"),
+            InitializationInProgress(_) => {
+                (E0412, "cannot use the whole value during construction")
+            }
             SelfAssignment => (E0412, "a value cannot be transferred to itself"),
             PartialRetain(_) | RootRequired => {
                 (E0404, "cannot permanently transfer part of an owned value")
@@ -256,6 +260,32 @@ impl Diagnostic {
             .span
             .or_else(|| p.node(node).map(|v| v.span()))
             .unwrap_or_default();
+        // A fallthrough is attributed to the constructor. Highlight its
+        // specific overload, while keeping an explicit return at its own site.
+        let span = match &e.error {
+            UninitializedRead(_) => ancestors(p, node)
+                .find_map(|n| {
+                    let ast = p.node(n)?.as_any();
+                    if let Some(var) = ast.downcast_ref::<ast::VariableDeclaration>() {
+                        return Some(var.initializer.span());
+                    }
+                    let assign = ast.downcast_ref::<ast::Assignment>()?;
+                    (assign.operator.kind == ast::AssignmentOperatorKind::Assign
+                        && assign
+                            .target
+                            .projections
+                            .iter()
+                            .all(|proj| matches!(proj, ast::PlaceProjection::Field(_))))
+                    .then(|| assign.value.span())
+                })
+                .filter(|rhs| span.start < rhs.start)
+                .unwrap_or(span),
+            UninitializedFields(_) => p
+                .node(node)
+                .and_then(|n| n.as_any().downcast_ref::<ast::ConstructorDefinition>())
+                .map_or(span, |ctor| ctor.name.span()),
+            _ => span,
+        };
         let mut d = Self::at(
             map,
             node,
@@ -264,7 +294,73 @@ impl Diagnostic {
             e.detail.as_deref().unwrap_or(text),
             file,
         );
+        let mut binding = e.binding;
         match e.error {
+            UninitializedFields(fields) => {
+                d.primary.message = "construction can finish here with missing fields".into();
+                for field in fields {
+                    if let Some(n) = p.symbols().name_node(field)
+                        && let Some(s) = p.symbols().symbol(field)
+                    {
+                        d.associate(map, p, n, &format!("`self.{}` must be initialized", s.name));
+                    }
+                }
+                d.help(code.explanation());
+                return d;
+            }
+            UninitializedRead(region) => {
+                if let Some(crate::ownership::Component::Field(id)) = region.path.last()
+                    && let Some(n) = p.symbols().name_node(*id)
+                {
+                    d.associate(map, p, n, "field declared here");
+                }
+                d.help(code.explanation());
+                return d;
+            }
+            InitializationInProgress(_) => {
+                d.help("Use initialized fields individually inside `new`. The complete value becomes available when the constructor finishes.");
+            }
+            DestinationState { state, .. } => {
+                use crate::ownership::PositionState::*;
+                d.primary.message = match state {
+                    Uninitialized => "this destination is still uninitialized",
+                    PartiallyInitialized => "only part of this destination is initialized",
+                    Initialized => "this destination is already initialized",
+                    Suspended => "a temporary acquisition masks this destination",
+                    Ended => "this destination's lifetime has ended",
+                    Inaccessible => "this destination is inaccessible",
+                }
+                .into();
+                if let Some(assign) = p
+                    .node(node)
+                    .and_then(|n| n.as_any().downcast_ref::<ast::Assignment>())
+                {
+                    // A stored value may have an anonymous construction label.
+                    // The written destination still identifies the caller's binding.
+                    if binding.is_none()
+                        && assign.target.projections.is_empty()
+                        && let ast::OwnershipTarget::Name(name) = &assign.target.base
+                    {
+                        binding = name.node_id().and_then(|id| p.symbol_of(id));
+                        d.message = format!("cannot initialize `{}` here", name.text);
+                    }
+                    if state == Initialized
+                        && assign.operator.kind == ast::AssignmentOperatorKind::Temporary
+                    {
+                        d.help("Use `=` to replace an owned value. Temporary initialization with `:=` requires an empty destination.");
+                    }
+                }
+            }
+            TypeMismatch { expected, actual } => {
+                d.message = format!(
+                    "expected {}, found {}",
+                    typing::type_name(p, expected),
+                    typing::type_name(p, actual)
+                );
+            }
+            Bounds(crate::ownership::BoundsError::Reversed) => {
+                d.help("Use a start index less than or equal to the exclusive end.");
+            }
             ReturnRelationship { declaration, .. } => {
                 if let Some(sig) = p.signature_of(declaration) {
                     d.associate(
@@ -286,6 +382,7 @@ impl Diagnostic {
             .transfer
             .as_ref()
             .map(|t| t.0)
+            .or(binding)
             .or_else(|| ancestors(p, node).find_map(|n| p.symbol_of(n)));
         if let Some(s) = symbol.and_then(|id| p.symbols().symbol(id))
             && matches!(s.kind, SymbolKind::Variable | SymbolKind::Parameter)
@@ -358,11 +455,11 @@ impl Diagnostic {
                 }
             }
         }
-        match d.code{
-            E0401=>d.help("Use the value before transferring it. If two independent values are needed, clone it before the transfer when supported."),
-            E0402=>d.help("Finish the conflicting acquisition first, for example by limiting its owner to a smaller block."),
-            E0410=>d.help("Check the selected index against the initialized length, even when the region has more capacity."),
-            _=>{}
+        match d.code {
+            E0401 => d.help("Use the value before transferring it. If two independent values are needed, clone it before the transfer when supported."),
+            E0402 => d.help("Finish the conflicting acquisition first, for example by limiting its owner to a smaller block."),
+            E0410 if d.suggestions.is_empty() => d.help("Check the selected index against the initialized length, even when the region has more capacity."),
+            _ => {}
         }
         if d.suggestions.is_empty() {
             d.help(d.code.explanation());

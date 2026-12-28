@@ -246,6 +246,25 @@ impl Engine<'_> {
             }
             .map_err(invalid)?;
             if !state.guards.implies(when, available).map_err(guard_error)? {
+                // A missing initialization and a live acquisition both prevent
+                // access. Only diagnose the former on an actual construction path.
+                if matches!(access, Access::Value | Access::SelectionParent)
+                    && matches!(source.path.first(), Some(Component::Field(_)))
+                {
+                    let phase = state.position(base).unwrap().initializing;
+                    let constructing = state.guards.and(when, phase).map_err(guard_error)?;
+                    let unset = state
+                        .position(&position)
+                        .unwrap()
+                        .initialization
+                        .clone()
+                        .predicate(&mut state.guards, |i| *i == Initialization::Uninitialized)
+                        .map_err(guard_error)?;
+                    let premature = state.guards.and(constructing, unset).map_err(guard_error)?;
+                    if !state.guards.is_false(premature).map_err(guard_error)? {
+                        return Err(ValidationError::UninitializedRead(source.clone()));
+                    }
+                }
                 return Err(ValidationError::Unavailable(source.clone()));
             }
             if write && self.permissions {

@@ -249,6 +249,10 @@ pub enum ValidationError {
     UnknownLabel(LabelId),
     Inactive(Region),
     Unavailable(Region),
+    /// Required fields still incomplete on a reachable publication path.
+    UninitializedFields(Vec<SymbolId>),
+    /// A read before initialization, distinct from a live acquisition.
+    UninitializedRead(Region),
     ReadOnly(Region),
     NotScalar(TypeId),
     InvalidType(TypeId),

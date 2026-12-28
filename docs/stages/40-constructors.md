@@ -98,6 +98,23 @@ Existing initialization state and complete semantic shapes remain authoritative.
 There is no second constructor ownership table or constructor-specific
 implementation of exclusivity, retain or restitution.
 
+## Missing initialization
+
+At a reachable exit the shared completion operation collects the enclosing
+field symbols of incomplete required leaves. A field belongs in this set if
+it can still be uninitialized on any path reaching that exit. For example,
+when opposite branches initialize only `left` or only `right`, both fields
+are reported at the join. A field initialized before an early `return` is
+absent from that return's list. The operation deduplicates nested failures,
+keeps declaration order and rolls back the failed completion. It preserves
+the existing rules for empty values and initialized sequence descriptors.
+
+`E0414` labels the explicit `return` or the overload's `new` keyword for
+fallthrough. Each missing field has its own declaration label. `E0415`
+identifies a read before initialization while `self` is under construction.
+A live acquisition of an initialized field still uses the availability
+diagnostic. See [Stage 124](124-diagnostics-and-lsp.md).
+
 ## Lowering and lifecycle
 
 [Ownership lowering](../../src/ownership/lowering.rs) reads the saved construction

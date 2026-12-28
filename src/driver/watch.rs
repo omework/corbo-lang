@@ -22,13 +22,25 @@ pub struct Inputs {
     pub roots: BTreeSet<PathBuf>,
     pub files: BTreeSet<PathBuf>,
     pub excluded: BTreeSet<PathBuf>,
+    /// None watches whole roots. File watch adds only imported directories,
+    /// each of which is a single module (subdirectories are separate modules).
+    pub(super) source_modules: Option<BTreeSet<PathBuf>>,
 }
 
 impl Inputs {
+    fn includes(&self, path: &Path) -> bool {
+        !crate::package::is_source(path)
+            || self.files.contains(path)
+            || self
+                .source_modules
+                .as_ref()
+                .is_none_or(|modules| path.parent().is_some_and(|parent| modules.contains(parent)))
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         let mut result = Snapshot::default();
         for path in &self.roots {
-            scan(path, 0, &mut result, &self.excluded);
+            scan(path, 0, &mut result, &self.excluded, Some(self));
         }
         for path in &self.files {
             if !self.excluded.iter().any(|e| path.starts_with(e)) {
@@ -63,7 +75,13 @@ fn read(path: &Path, out: &mut Snapshot) {
     out.entries.insert(path.to_owned(), value);
 }
 
-fn scan(path: &Path, depth: usize, out: &mut Snapshot, excluded: &BTreeSet<PathBuf>) {
+fn scan(
+    path: &Path,
+    depth: usize,
+    out: &mut Snapshot,
+    excluded: &BTreeSet<PathBuf>,
+    selection: Option<&Inputs>,
+) {
     if excluded.iter().any(|e| path.starts_with(e)) {
         return;
     }
@@ -107,9 +125,10 @@ fn scan(path: &Path, depth: usize, out: &mut Snapshot, excluded: &BTreeSet<PathB
         }
         let path = entry.path();
         match entry.file_type() {
-            Ok(ty) if ty.is_dir() => scan(&path, depth + 1, out, excluded),
+            Ok(ty) if ty.is_dir() => scan(&path, depth + 1, out, excluded, selection),
             Ok(ty)
                 if ty.is_file()
+                    && selection.is_none_or(|inputs| inputs.includes(&path))
                     && (crate::package::is_source(&path)
                         || matches!(
                             name.as_ref(),
@@ -151,13 +170,23 @@ impl Tracker {
         let path = watch_identity(path)?;
         if self.inputs.roots.insert(path.clone()) {
             let mut observed = Snapshot::default();
-            scan(&path, 0, &mut observed, &self.inputs.excluded);
+            scan(&path, 0, &mut observed, &self.inputs.excluded, None);
             for (path, entry) in observed.entries {
                 self.before.entries.entry(path).or_insert(entry);
             }
         }
         Ok(())
     }
+    /// Keep the original pre-read bytes, including for a failing dependency.
+    /// Re-reading here would lose edits made while checking.
+    pub(super) fn finish_selection(&mut self) {
+        if self.inputs.source_modules.is_some() {
+            self.before
+                .entries
+                .retain(|path, _| self.inputs.includes(path));
+        }
+    }
+
     pub fn exclude(&mut self, path: &Path) {
         self.inputs.excluded.insert(path.to_owned());
         self.before.entries.retain(|p, _| !p.starts_with(path));
@@ -218,6 +247,7 @@ mod tests {
             roots: BTreeSet::from([root.clone()]),
             files: BTreeSet::new(),
             excluded: BTreeSet::new(),
+            source_modules: None,
         };
         let initial = inputs.snapshot();
         let mut d = Debounce::new(initial.clone());

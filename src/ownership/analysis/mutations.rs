@@ -45,6 +45,29 @@ fn local_proof(
             error.node.or(Some(key.declaration)),
             error.error,
         );
+        let region = match &failure.error {
+            ValidationError::ReadOnly(region)
+            | ValidationError::DestinationState { target: region, .. }
+            | ValidationError::Inactive(region)
+            | ValidationError::Unavailable(region) => Some(region),
+            _ => None,
+        };
+        if let Some(region) = region
+            && let Some(LabelOrigin::Binding(id)) = engine.ids.label_origin(region.label)
+            && let Some(symbol) = program.symbols().symbol(id)
+        {
+            failure.binding = Some(id);
+            let name = component_name(program, symbol.name.clone(), &region.path);
+            failure.detail = Some(match failure.error {
+                ValidationError::ReadOnly(_) => {
+                    format!("cannot modify or retain read-only `{name}`")
+                }
+                ValidationError::DestinationState { .. } => {
+                    format!("cannot initialize `{name}` here")
+                }
+                _ => format!("`{name}` is unavailable here"),
+            });
+        }
         failure.transfer = origin.and_then(|region| {
             let transfer = engine.transfer_sites.get(&region.label)?;
             // A transfer of a sibling field is never the cause of this use.
@@ -630,6 +653,7 @@ mod tests {
             span: node.and_then(|id| program.node(id)).map(|node| node.span()),
             error,
             detail: None,
+            binding: None,
             transfer: None,
         };
         let prepared = prepare(&program, &report).unwrap();
@@ -678,6 +702,7 @@ mod tests {
             span: None,
             error,
             detail: None,
+            binding: None,
             transfer: None,
         };
         let prepared = prepare(&program, &report).unwrap();

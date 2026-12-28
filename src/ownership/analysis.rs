@@ -24,6 +24,9 @@ pub struct OwnershipError {
     pub span: Option<Span>,
     pub error: ValidationError,
     pub detail: Option<String>,
+    /// Original source binding when a private body label would otherwise
+    /// be lost on validation failure.
+    pub binding: Option<crate::symbol::SymbolId>,
     pub transfer: Option<(crate::symbol::SymbolId, NodeId, ActionKind)>,
 }
 impl fmt::Display for OwnershipError {
@@ -39,6 +42,30 @@ impl fmt::Display for OwnershipError {
     }
 }
 impl std::error::Error for OwnershipError {}
+
+fn component_name(program: &Program, mut path: String, components: &[Component]) -> String {
+    for component in components {
+        match component {
+            Component::Field(field) => {
+                path.push('.');
+                path.push_str(&program.symbols().symbol(*field).unwrap().name);
+            }
+            Component::Alternative(variant, payload) => {
+                path.push_str(&format!(
+                    "::{}.{payload}",
+                    program.symbols().symbol(*variant).unwrap().name
+                ));
+            }
+            Component::Index(index) => path.push_str(&format!("[{index}]")),
+            Component::Interval(bounds, _) => {
+                path.push_str(&format!("[{}..{}]", bounds.start, bounds.end))
+            }
+            Component::Target => path.push_str(" (target)"),
+            Component::Selected(_) | Component::Element(_) => path.push_str("[…]"),
+        }
+    }
+    path
+}
 
 /// Format errors from saved semantic identities. All ownership entry points
 /// use this diagnostic; formatting never runs a compiler pass.
@@ -59,23 +86,7 @@ fn ownership_error(
                         .map(|parameter| program.symbols().symbol(parameter.symbol).unwrap().name.as_str()).collect();
                     let input_name = |position: usize| names.get(position).copied().unwrap_or("<capture>").to_string();
                     let origins = possible_inputs.iter().map(|origin| {
-                        let mut path = input_name(origin.parameter);
-                        for component in &origin.path {
-                            match component {
-                                Component::Field(field) => {
-                                    path.push('.');
-                                    path.push_str(&program.symbols().symbol(*field).unwrap().name);
-                                },
-                                Component::Alternative(variant, payload) => {
-                                    path.push_str(&format!("::{}.{payload}", program.symbols().symbol(*variant).unwrap().name));
-                                },
-                                Component::Index(index) => path.push_str(&format!("[{index}]")),
-                                Component::Interval(bounds, _) => path.push_str(&format!("[{}..{}]", bounds.start, bounds.end)),
-                                Component::Target => path.push_str(" (target)"),
-                                Component::Selected(_) | Component::Element(_) => path.push_str("[…]"),
-                            }
-                        }
-                        path
+                        component_name(program, input_name(origin.parameter), &origin.path)
                     }).collect::<Vec<_>>().join(", ");
                     let name = &program.symbols().symbol(signature.symbol).unwrap().name;
                     if expected.is_empty() {
@@ -102,6 +113,29 @@ fn ownership_error(
             "a value inside retained argument {} still owes restitution at exit and is not carried by the result",
             input.parameter + 1
         ))
+    } else if let ValidationError::UninitializedFields(fields) = &error {
+        let names = fields
+            .iter()
+            .filter_map(|&id| program.symbols().symbol(id))
+            .map(|symbol| format!("`{}`", symbol.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let ty = declaration
+            .and_then(|id| program.constructor_of(id))
+            .map(|ctor| {
+                format!(
+                    " for `{}`",
+                    crate::diagnostics::typing::type_name(program, ctor.constructed_type)
+                )
+            })
+            .unwrap_or_default();
+        let noun = if fields.len() == 1 { "field" } else { "fields" };
+        Some(format!(
+            "constructor{ty} does not initialize {noun} {names} on every path"
+        ))
+    } else if let ValidationError::UninitializedRead(region) = &error {
+        let path = component_name(program, "self".into(), &region.path);
+        Some(format!("cannot read `{path}` before it is initialized"))
     } else if let ValidationError::FieldRestitution(field) = &error {
         program.symbols().symbol(*field).map(|symbol| format!(
             "struct field '{}' must be definitively owned and cannot carry a restitution obligation (CORE-07)",
@@ -116,6 +150,7 @@ fn ownership_error(
         span: node.and_then(|n| program.node(n)).map(|n| n.span()),
         error,
         detail,
+        binding: None,
         transfer: None,
     }
 }

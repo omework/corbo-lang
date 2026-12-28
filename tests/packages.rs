@@ -628,6 +628,44 @@ fn standalone_watch_recovers_from_errors_atomic_saves_and_deletion() {
     assert!(!t.0.join("build").exists());
 }
 #[test]
+fn file_watch_ignores_broken_siblings_but_rechecks_selected_and_imported_sources() {
+    let t = Temp::new();
+    t.write("package.toml", "[package]\nname='app'");
+    let selected = "use app::math::value;fn test()i64{return value();}";
+    t.write("src/entry.crb", selected);
+    t.write("src/broken.crb", "invalid sibling");
+    t.write("src/math/value.crb", "pub fn value()i64{return 1;}");
+    let mut w = Watch::start(&t, &["check", "--watch", "src/entry.crb"]);
+    let pass = w.pass();
+    assert!(pass.contains("Finished check"), "{pass}");
+    t.write("src/broken.crb", "still broken");
+    t.write("src/another.corbo", "another invalid sibling");
+    t.write("src/unrelated/module.crb", "invalid module");
+    w.quiet();
+    t.write("src/entry.crb", "struct Point{x:i64;new(){}}");
+    let pass = w.pass();
+    assert!(
+        pass.contains("E0414") && pass.contains("entry.crb") && !pass.contains("broken.crb"),
+        "{pass}"
+    );
+    t.write("src/entry.crb", selected);
+    assert!(w.pass().contains("Finished check"));
+    t.write("src/math/other.crb", "invalid imported companion");
+    assert!(w.pass().contains("math/other.crb"));
+    t.write("src/math/other.crb", "fn other(){}");
+    assert!(w.pass().contains("Finished check"));
+    t.write("src/entry.crb", &selected.replace("math", "missing"));
+    assert!(!w.pass().contains("Finished check"));
+    t.write("src/missing/a.crb", "pub fn value()i64{return 2;}");
+    assert!(w.pass().contains("Finished check"));
+    t.write("src/math/other.crb", "no longer imported");
+    w.quiet();
+    drop(w);
+    let mut package = Watch::start(&t, &["check", "--watch", "."]);
+    assert!(package.pass().contains("another.corbo"));
+}
+
+#[test]
 fn package_file_watch_refreshes_dependencies_and_preserves_manifest_context() {
     let t = Temp::new();
     t.write(

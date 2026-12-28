@@ -56,6 +56,8 @@ example with a return value, see [Native binaries](#native-binaries).
 and suggested changes when available. Run `corboc explain` with a code for
 more context. For example, `E0401` explains why a retained argument cannot
 be used again. `E0402` covers a conflicting temporary acquisition.
+`E0414` lists every required field still missing at the reported constructor
+exit and points to its declaration. `E0415` identifies a field read too early.
 
 ```sh
 corboc check src/main.crb
@@ -322,8 +324,10 @@ corboc build
 ```
 
 `check`, `build` and `emit-cpp` also accept a single `.crb`/`.corbo` file or a
-package directory. `check FILE --watch` keeps checking that file's module/import
-context, including transitive local dependencies, and recovers after errors.
+package directory. `check FILE --watch` checks the selected file and the modules
+it imports or names explicitly, including transitive dependencies. It ignores
+unrelated siblings. Use `check . --watch` for the entire package, including
+declarations shared across files in one directory. Both recover after errors.
 Watching is limited to checks. `build -o OUTPUT` overrides the default artifact.
 
 Packages use `package.toml` with `[package].name`, optional `[bin].name` and

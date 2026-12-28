@@ -54,6 +54,22 @@ The CLI sorts by file, location, code and message and removes duplicate reports.
   edits a user's file on its own. A syntactically valid edit may still leave
   semantic errors.
 
+## Ownership details
+
+The validator saves the source binding on failure before discarding its
+private label table. This lets permission and assignment errors name the
+affected value or component and point back to its declaration. `E0412`
+describes the actual destination state. When `:=` targets an initialized
+variable the diagnostic explains how `=` replaces owned contents. Reversed
+ranges get guidance about endpoint order.
+
+For example, `struct Point { x:i64; y:i64; z:i64; new(){self.x=0;} }`
+reports `E0414` at `new` with labels at `y` and `z`. Reading `self.y`
+before assigning it instead reports `E0415` at the read. The CLI, JSON
+and LSP related locations use the same [constructor completion
+evidence](40-constructors.md#missing-initialization). These reports supply
+guidance without inventing default field values or automatic edits.
+
 ## Command line
 
 `corboc check`, `build` and `emit-cpp` show source excerpts, primary carets,

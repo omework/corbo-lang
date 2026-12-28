@@ -31,6 +31,7 @@ pub struct LoadedProgram {
 }
 #[derive(Clone)]
 struct ModuleFiles {
+    directory: PathBuf,
     owner: String,
     files: Vec<PathBuf>,
 }
@@ -89,6 +90,7 @@ fn index(
         .insert(
             key.into(),
             ModuleFiles {
+                directory: dir.to_owned(),
                 owner: owner.into(),
                 files,
             },
@@ -285,7 +287,7 @@ pub fn load_sources(
     graph: &Graph,
     compilation: CompilationTarget,
 ) -> Result<LoadedProgram, PackageError> {
-    load_sources_with(target, graph, compilation, None)
+    load_sources_with(target, graph, compilation, None, None)
 }
 
 /// Only pre-registration trees can be reused. Node and scope identities
@@ -305,6 +307,9 @@ pub(crate) fn load_sources_with(
     graph: &Graph,
     compilation: CompilationTarget,
     mut cache: Option<&mut SourceCache>,
+    // File watch selects one entry file and records the other modules reached
+    // by normal import discovery, including those that fail during parsing.
+    mut watched_modules: Option<&mut BTreeSet<PathBuf>>,
 ) -> Result<LoadedProgram, PackageError> {
     let mut modules = BTreeMap::new();
     for (name, package) in &graph.packages {
@@ -338,6 +343,7 @@ pub(crate) fn load_sources_with(
         modules.insert(
             "".into(),
             ModuleFiles {
+                directory: target.input.parent().unwrap().to_owned(),
                 owner: String::new(),
                 files: vec![target.file.clone().unwrap()],
             },
@@ -409,7 +415,13 @@ pub(crate) fn load_sources_with(
                 PackageError::new(&target.input, format!("unknown source module {key}"))
             })?;
             let mut files = module.files.clone();
-            if let Some(file) = &target.file {
+            if let Some(watched) = watched_modules.as_deref_mut() {
+                if key == selected {
+                    files.retain(|p| Some(p) == target.file.as_ref());
+                } else {
+                    watched.insert(module.directory.clone());
+                }
+            } else if let Some(file) = &target.file {
                 files.sort_by_key(|p| p != file);
             }
             let mut ast = empty();
@@ -480,6 +492,18 @@ pub(crate) fn load_sources_with(
                     if modules.contains_key(&key) {
                         selected = Some(key);
                         break;
+                    }
+                    // An import can precede creation of its source directory.
+                    // Keep the unresolved prefix observable so adding the
+                    // missing module repairs a watch without editing FILE.
+                    if let Some(watched) = watched_modules.as_deref_mut()
+                        && let Some(package) = graph.packages.get(&full[0])
+                    {
+                        watched.insert(
+                            package
+                                .source
+                                .join(full[1..len].iter().collect::<PathBuf>()),
+                        );
                     }
                 }
                 if let Some(key) = selected {
