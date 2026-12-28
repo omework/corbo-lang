@@ -314,36 +314,41 @@ impl Pass<'_> {
             .flat_map(|(_, parents)| parents.iter().map(|(parent, _)| *parent))
             .filter(|parent| !uses(parent))
             .collect();
+        // A live allocation can reach different components on mutually
+        // exclusive exits. Prove the actual edge on each exit. Only the
+        // caller's result at offset zero must be common to all of them.
+        let storage = &self.body.state.storage;
+        let mut holder = None;
+        let retained_by_result = storage.exits.iter().all(|exit| {
+            if !self.any_live_at(exit.point, &values) {
+                return true;
+            }
+            let Some(root) = exit.value else { return false };
+            if !addresses
+                .get(&root)
+                .is_some_and(|p| p.base == StorageBase::Result && p.offset == 0)
+            {
+                return false;
+            }
+            let retained = exit.nodes.iter().filter(|child| uses(child)).any(|child| {
+                candidates.iter().any(|parent| {
+                    exit.nodes.contains(parent)
+                        && addresses
+                            .get(parent)
+                            .is_some_and(|p| p.base == StorageBase::Result)
+                        && storage.has_parent(*child, *parent, exit.point)
+                })
+            });
+            holder = Some(root);
+            retained
+        });
+        if retained_by_result && holder.is_some() {
+            return holder;
+        }
         for parent in candidates {
             let Some(place) = addresses.get(&parent) else {
                 continue;
             };
-            if place.base == StorageBase::Result {
-                // The retaining value may itself be inline inside the returned
-                // aggregate. Retain the old allocation through the outgoing
-                // root, not through an arbitrary interior byte offset.
-                let mut holder = None;
-                let all = self.body.state.storage.exits.iter().all(|exit| {
-                    if !self.any_live_at(exit.point, &values) {
-                        return true;
-                    }
-                    let Some(root) = exit.value else { return false };
-                    if !exit.nodes.contains(&parent) || !exit.nodes.iter().any(uses) {
-                        return false;
-                    }
-                    if !addresses
-                        .get(&root)
-                        .is_some_and(|p| p.base == StorageBase::Result && p.offset == 0)
-                    {
-                        return false;
-                    }
-                    holder = Some(root);
-                    true
-                });
-                if all && holder.is_some() {
-                    return holder;
-                }
-            }
             // Supplied inputs and persistent frames already have external
             // storage. Retain the same finite dependency when the saved holder
             // remains present throughout every live use of the dependent.

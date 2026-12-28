@@ -14,7 +14,7 @@ pub struct Datagram {
     size:u64;
     peer:u64;
 
-    new(size:read u64,peer:read u64) {
+    pub new(size:read u64,peer:read u64) {
         self.size=size;
         self.peer=peer;
     }

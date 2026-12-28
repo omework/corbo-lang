@@ -69,7 +69,7 @@ E0403 Ownership "A scoped value cannot outlive its permitted scope. Keep its use
 E0404 Ownership "A definitive acquisition cannot discard an outstanding restitution obligation. Return the temporary value to its owner before transferring it permanently.";
 E0405 Ownership "A temporary acquisition requires a valid restitution destination. An independent fresh result has no previous owner to restore.";
 E0406 Ownership "The selected regions may overlap. Use provably disjoint regions or finish the first acquisition before starting the next.";
-E0407 Ownership "The declared return relationship must cover the input storage carried by a result. For example, forwarding x requires `#(return: x)` immediately before the body.";
+E0407 Ownership "The declared return relationship must cover the input storage carried by a result. Forwarding x requires `#(return: x)`. With `inherits x`, each successful return must carry the constraints of x on a distinct result.";
 E0408 Ownership "The target of restitution must still exist when the acquisition ends. A local target cannot survive its declaring scope.";
 E0409 Ownership "Struct fields must be definitively owned by the containing structure (CORE-07). An external restitution obligation cannot be stored there.";
 E0410 Ownership "An index must select an initialized element. A range must stay within the current bounds. Its end is exclusive and capacity alone does not establish length.";

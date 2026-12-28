@@ -125,6 +125,7 @@ impl Builder {
             | "break_instruction"
             | "continue_instruction"
             | "return_instruction"
+            | "method_return_body"
             | "range_instruction"
             | "question_instruction"
             | "with_instruction"

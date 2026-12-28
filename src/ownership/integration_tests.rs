@@ -3,6 +3,8 @@ use super::*;
 mod asynchronous;
 #[path = "constructor_tests.rs"]
 mod constructors;
+#[path = "inheritance_tests.rs"]
+mod inheritance;
 #[path = "guarded_source_tests.rs"]
 mod guarded_flow;
 #[path = "history_tests.rs"]

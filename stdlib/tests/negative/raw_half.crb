@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::net::asyn::tcp::ReadHalf;
+
+fn main() i64 {
+    let forged = ReadHalf::new(0);
+    return 42;
+}

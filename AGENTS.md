@@ -516,6 +516,28 @@ remain explicit gaps. See docs/stages/75-sequence-execution.md and Stage 91.
 
 ## Backend guarantees
 
+**Mandatory boundary.** The C++ backend, generated code and runtime helpers
+must never reimplement frontend rules. Ownership validation decides which
+acquisitions, transfers, masks and restitutions are legal. Memory planning
+and executable IR specify where and when to reserve, construct, bind,
+restore, clean, destroy and release. Emit those operations on the selected
+control-flow paths in the prescribed order. Never reconstruct owner stacks,
+recheck scope legality or introduce reference counts or retain/release calls
+to decide when a Corbo value dies. If a decision is missing, fix the
+responsible compiler stage before emission.
+
+Preserve required runtime bounds, capacity and failure checks. Keep actual
+synchronization and native resource management explicit in std. A runtime
+counter must have an independent operational purpose. It cannot substitute
+for Corbo ownership analysis or planned cleanup.
+
+**Backend audit** — see [Stage 128](docs/stages/128-backend-boundary.md). Inspect emitted C++ and the helpers
+it calls for duplicate frontend bookkeeping, including owner counters and
+retain/release operations. Trace each use to its purpose. Remove redundant
+tracking and verify the generated code with source-to-native tests covering
+branching, restitution, exactly-once cleanup and storage release. Check
+whether scoped mutex metadata can use planned destruction without a counter.
+
 Read BACKEND_OPTIMIZATIONS.md before changing backend access promises or native
 build profiles. Consume saved ownership facts; preserve pointer derivation,
 bounded lifetimes, sparse page commitment and required semantic operations.

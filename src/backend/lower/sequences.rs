@@ -223,7 +223,6 @@ impl Lowerer<'_> {
         if prepared {
             return Ok(Instruction::PublishStorage {
                 sequence: self.place(sequence, types)?,
-                item: self.place(item, types)?,
                 stride: cell.size,
                 prepared: self.sequence_slots.borrow()[&node].1,
             });

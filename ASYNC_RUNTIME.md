@@ -1,5 +1,11 @@
 # Async execution and OS threads
 
+**Design and implementation status.** The launch and wait contracts below
+include the approved `JoinHandle` and `drops required` revision. The
+[current implementation](docs/stages/121-async-execution.md) uses completion
+Futures for all three entry points and can still detach unwaited work.
+The revised contracts are pending implementation.
+
 ## Approved decision — execution and provider boundary
 
 Multiple providers can run concurrently in one program. Babi ships with
@@ -45,6 +51,52 @@ fn main() {
 ```
 
 Explicit OS threads continue to use `std::thread::spawn`.
+
+## Approved decision — choosing execution and waiting
+
+Choose the launch operation by the work to run. Choose how to wait by
+the calling context. Submission accepts work for execution immediately.
+The worker may first run later. Waiting collects the result of that same
+execution and never submits it a second time.
+
+| Operation | Work | Returned value | Typical wait |
+| --- | --- | --- | --- |
+| `babi::spawn(fetch())` | Babi schedules a Future | `JoinHandle<R>` | `.join()` in sync code or `.await` in async code |
+| `babi::spawn_blocking({ return read_file(); })` | A dedicated worker runs blocking work | Completion Future yielding `R` | `.await` in async code |
+| `thread::spawn(work)` | An independent OS thread runs a synchronous callable | `JoinHandle<R>` | `.join()` |
+
+These are usage patterns. In particular, `babi::spawn` is available inside
+an async body. Submit independent operations before waiting for either.
+
+```corbo
+async fn process() {
+    let users = babi::spawn(fetch_users());
+    let orders = babi::spawn(fetch_orders());
+
+    let user_data = users.await;
+    let order_data = orders.await;
+}
+```
+
+Both operations can make progress while the parent awaits the first.
+Creating two ordinary lazy Futures alone would leave both undriven.
+In contrast, `spawn_blocking` keeps blocking work off the worker polling
+the parent. The parent can suspend until that work completes.
+
+```corbo
+async fn load() Data {
+    let pending = babi::spawn_blocking({
+        return read_file();
+    });
+    return pending.await;
+}
+```
+
+An ordinary Future acquires inputs at creation and starts executing only
+when driven. A completion Future represents work already submitted.
+The [consuming method rules](RETURN_CONTRACTS.md#consuming-methods-and-destruction)
+apply to outstanding spawned work even when its completion is represented
+by a Future. Dropping an ordinary undriven Future never starts its body.
 
 ## Approved decision — worker startup
 
@@ -138,7 +190,7 @@ request. The existing result binding and restitution rules apply.
 ## Approved decision — fatal launch failure
 
 Provider `spawn` and `spawn_blocking` calls and `std::thread::spawn` return
-execution handles directly. If a launch fails, the program stops at the
+their completion values directly. If a launch fails, the program stops at the
 point of failure. This includes scheduler rejection, inability to start
 any required worker and failure to create a dedicated OS thread. Busy
 workers can still accept queued work.
@@ -161,8 +213,9 @@ The execution owns its captured values. A shared abstraction such as
 needs no special resource management for that abstraction.
 
 Memory planning selects storage before construction, preserving fixed
-addresses throughout execution. A wait on only one branch leaves open
-the possibility that the execution outlives the caller's scope.
+addresses throughout execution. Count explicit waits and guaranteed
+implicit waits on every exit. A transfer of the handle carries the pending
+wait and cannot extend the permitted scope of a capture.
 
 | What the planner can prove | Placement |
 | --- | --- |
@@ -172,29 +225,44 @@ the possibility that the execution outlives the caller's scope.
 Placement must also cover the lifetime of retained captures. No live value
 is relocated when the handle leaves scope.
 
-Dropping an unwaited handle relinquishes the right to collect the result.
-Execution can continue independently until the program exits. When the Future itself returns, finalize
-locals and captures according to the ordinary rules and destroy the completed
-state machine. If the handle was abandoned, destroy the unused result exactly
-once. If completion came first, keep the result available until consumption
-or abandonment. Reclaim the dedicated datastack only after all uses of its
-storage and required cleanup have ended.
+A worker's frame placement cannot extend a captured resource's scope.
+Under the approved [mutex sharing rules](STORAGE.md#scope-and-sharing),
+a worker may hold a `SharedMutex<T>` from a nested scope only when its
+release and that of any further shares are guaranteed before the scope
+is reclaimed. This applies to every execution path. A transfer with
+`retain send` preserves the original scope limit.
+
+The provider can finalize the completed state machine once execution
+finishes and no worker can still access it. Preserve the result binding and
+everything it carries until collection or destruction. Finishing the Future
+and consuming its handle can happen at different times. Reclaim storage
+only when its last live use and cleanup have ended and the stack can
+safely release it.
+
+An explicit wait consumes the completion value and transfers the result.
+Destruction of an outstanding completion value waits once and destroys
+the unused result, including an `Err` payload. This supersedes implicit
+detachment. A long-lived worker waiting for channel input must be able to
+finish before joining, for example by closing the sending side first.
 
 ## Approved decision — program termination
 
-`main` is the outermost scope. When it returns, the program terminates.
-Outstanding work cannot keep the process alive. A provider must not
-implicitly wait for every submitted Future to finish at program exit.
+`main` is the outermost scope. Its ordinary destruction obligations run
+before it returns. A live join handle in that scope can therefore delay
+program termination. There is no separate provider-wide drain after
+`main` returns.
 
 ```corbo
 fn main() {
-    babi::spawn(fetch());
+    let download = babi::spawn(fetch());
+    // Implicit join at scope exit. The unused result is finalized.
 }
 ```
 
-Here `fetch()` might never reach its first poll. If its completion matters,
-the caller must wait explicitly before returning from `main`. Dedicated
-storage lets work outlive an inner scope only within the program's lifetime.
+The [scope-bound placement policy](MEMORY_ALLOCATION.md#471-scope-bound-mutex-storage)
+requires shared storage to remain valid through the worker's last access.
+The earlier detached-worker example does not apply to a handle subject
+to required completion.
 
 ## Approved decision — one-word scheduling descriptor
 

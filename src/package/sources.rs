@@ -548,6 +548,17 @@ pub(crate) fn load_sources_with(
         .packages
         .get(&graph.root_name)
         .is_some_and(|p| p.dependencies.contains("core"));
+    // An explicit import can name the right item in the wrong module.
+    // Keep its leaf eligible for the same public index as a missing import.
+    for (context, path) in &imports {
+        if modules[context].owner == graph.root_name
+            && let [package, .., name] = path.as_slice()
+            && (package == "std" || (core && package == "core"))
+            && !modules.contains_key(&path.join("::"))
+        {
+            wanted.insert(name.clone());
+        }
+    }
     if !wanted.is_empty() && (graph.packages.contains_key("std") || core) {
         source_map.std_imports = std_imports::discover(
             &wanted,

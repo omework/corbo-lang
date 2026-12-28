@@ -47,7 +47,7 @@ impl EvolvingScopeState {
 }
 
 impl Engine<'_> {
-    fn binding_positions(
+    pub(super) fn binding_positions(
         &self,
         state: &mut EvolvingScopeState,
         place: &Place,

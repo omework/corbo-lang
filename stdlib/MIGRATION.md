@@ -58,8 +58,9 @@ Native Windows permission verification remains a platform test requirement.
 | StringValue, VectorValue and BoundedString | Use `std::String` and `std::Vector<T>`. Configure the backing region at construction. Use `as_bytes()` for bounded read access or `range()` for a narrowed String. |
 | Vector pop | Acquire the last item, end that acquisition and call `drop_last()`. Clone an object explicitly if it must survive removal. |
 | Pool, PoolError and HashMap at the root | Import from `std::collections`. Pool slots survive the end of a scoped A. |
-| Separate async File, socket, mutex and channel types | Pass the same owner to the operations in the corresponding `asyn` module. See [files](tests/async_file.crb), [TCP](tests/async_tcp.crb), [UDP](tests/async_udp.crb) and [synchronization](tests/async_sync.crb). |
-| Async TCP connection split | Acquire both halves with [connection.split()](tests/tcp_split.crb). Each half drives its own operation on the original socket. |
+| Separate async File, socket, mutex and channel types | Import the matching type from `asyn` and await its methods. [Module pairs](../docs/design/stdlib-async.md) list the new import paths. See [files](tests/async_file.crb), [TCP](tests/async_tcp.crb), [UDP](tests/async_udp.crb) and [synchronization](tests/async_sync.crb). |
+| Async TCP connection split | Acquire both halves with [connection.split()](tests/async_tcp_split.crb). Each half drives its own operation on the original socket. |
+| Mutex sharing | Replace `mutex.endpoint()` with `mutex.clone()`. Clones share one lock and protected value. |
 | MutexGuard ref and mut_ref | Use `get()` and `set(value)` while the guard owns access. The current payloads are integers. |
 | SendError carrying an unsent item | Sending reads the integer. The caller keeps its value on both success and `ChannelError::Closed`. |
 | Individual HTTP Header values | `Headers.name(i)` and `Headers.value(i)` return bounded byte selections. |

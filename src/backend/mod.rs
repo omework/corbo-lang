@@ -122,6 +122,7 @@ pub struct Discriminant {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Disposition {
     Definitive(bool),
+    /// Index into this function’s saved cleanup inputs, selected at entry.
     Input(usize),
     /// Native metadata transporting a path-dependent, already proved fact.
     Value {
@@ -133,11 +134,6 @@ pub enum Disposition {
         receipt: Place,
         candidate: Place,
     },
-}
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnershipInput {
-    pub parameter: usize,
-    pub path: Vec<crate::ownership::Component>,
 }
 impl Place {
     pub fn whole(slot: SlotId) -> Self {
@@ -247,7 +243,6 @@ pub enum StorageInitializer {
 pub enum Instruction {
     PublishStorage {
         sequence: Place,
-        item: Place,
         stride: u64,
         prepared: SlotId,
     },
@@ -321,7 +316,6 @@ pub enum Instruction {
         captures: Vec<(ComponentLayout, Place)>,
         output: Option<Location>,
         attachments: Vec<(usize, Location)>,
-        ownership: Vec<Disposition>,
         allocation_context: AllocationContext,
         is_send: bool,
     },
@@ -405,7 +399,6 @@ pub enum Instruction {
         attachments: Vec<(usize, Location)>,
         guards: Vec<(Place, Discriminant)>,
         disposition: Disposition,
-        ownership: Vec<Disposition>,
         allocation_context: AllocationContext,
     },
     BindStorage {
@@ -446,7 +439,6 @@ pub enum Instruction {
         /// Supplied storage is distinct from the returned value binding.
         result: Option<Location>,
         attachments: Vec<(usize, Location)>,
-        ownership: Vec<Disposition>,
         allocation_context: AllocationContext,
     },
 }
@@ -512,7 +504,9 @@ pub struct Function {
     pub entry: BlockId,
     pub parameters: Vec<SlotId>,
     pub descriptor: Option<SlotId>,
-    pub ownership_inputs: Vec<OwnershipInput>,
+    /// Only entry-dependent cleanup decisions read after arguments may change.
+    /// Each recipe reads the binding already passed for that parameter.
+    pub cleanup_inputs: Vec<Disposition>,
     pub slots: usize,
     pub allocations: Vec<Allocation>,
     pub resources: Vec<Resource>,
@@ -525,15 +519,9 @@ pub struct Function {
     pub return_layout: Layout,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RuntimePath {
-    pub fields: Vec<ComponentLayout>,
-    pub guards: Vec<(Vec<ComponentLayout>, Discriminant)>,
-}
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FinalizerCleanup {
     pub function: usize,
     pub attachments: Vec<CallbackResource>,
-    pub ownership: Vec<RuntimePath>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallbackSize {

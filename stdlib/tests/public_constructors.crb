@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::net::Datagram;
+use std::net::http::Headers;
+use std::time::{Instant,Timer};
+use std::time::asyn;
+use std::sync::Mutex;
+
+#(datastack:region_size=64K)
+fn main() i64 {
+    let packet = Datagram::new(1,0);
+    if packet.count() != 1 { return 1; }
+    let headers = Headers::new();
+    if headers.len() != 0 { return 2; }
+    let deadline = Timer::new(Instant::new(0));
+    deadline.wait()?.return(3);
+    let timer = asyn::Timer::new(Instant::new(0));
+    timer.wait().join()?.return(4);
+    let mutex = Mutex<usize>::new(42);
+    let guard = mutex.lock();
+    if guard.get() != 42 { return 5; }
+    return 42;
+}

@@ -36,6 +36,14 @@ fn errors(text: &str) -> Vec<TypeAnalysisError> {
 }
 
 #[test]
+fn method_return_body_checks_the_same_result_type_as_explicit_return() {
+    let short = errors("struct Item { fn offset(self: read) usize: true; }");
+    let full = errors("struct Item { fn offset(self: read) usize { return true; } }");
+    assert_eq!(short[0].stage, full[0].stage);
+    assert_eq!(short[0].diagnostic, full[0].diagnostic);
+}
+
+#[test]
 fn sequence_push_saves_ordinary_argument_types_and_retain_contracts() {
     let p = analyze("fn append(values:[u8],item:retain u8){values.push(item);}");
     let call = p

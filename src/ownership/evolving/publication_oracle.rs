@@ -598,7 +598,11 @@ impl RecordedResourcePublisher {
                     }
                 }
                 match field {
-                    StructuralField::ScopeLimit(_) | StructuralField::AddressBinding => {}
+                    StructuralField::ScopeLimit(_)
+                    | StructuralField::AddressBinding
+                    | StructuralField::MaskMember(_)
+                    | StructuralField::InheritedMask(_, _)
+                    | StructuralField::InheritedInput(_) => {}
                     StructuralField::Child(component) => self
                         .children
                         .record(

@@ -82,8 +82,25 @@ preferred just because it comes first. If exactly one visible struct defines
 the accessible associated constant, the compiler can suggest qualifying it,
 for example `Settings::FRAME_SIZE`.
 
-For `use std::sync::asyn::Mutex;`, `E0204` explains that the module imports
-`Mutex` privately. The [report builder](../../src/diagnostics/stages/resolution.rs)
+An explicit import can name a public item in the wrong module. For
+`use std::Mutex;`, `E0203` suggests replacing only `std::Mutex` with
+`std::sync::Mutex`. The loader keeps explicit item names from the root
+package eligible for the same public index. The diagnostic only considers
+exact names in the requested package, either std or a direct core dependency.
+With several candidates it offers separate choices in stable path order.
+The resolver still rejects the original program.
+
+The CLI, JSON and LSP share these suggestions. A whole path matching the
+source text gets a reviewable edit. A grouped leaf such as `Mutex` in
+`use std::{Vector, Mutex};` gets guidance to import the item separately.
+That preserves sibling imports and their shared prefix. When a candidate
+exists, unresolved uses of the same name in the same module appear as
+related locations on the failed import. Without a verified public candidate,
+the original diagnostics remain available.
+
+In a fixture where `sync::asyn` only imports `Mutex` privately, `E0204`
+identifies that private import. The shipped `std::sync::asyn` now declares
+its own public `Mutex`. The [report builder](../../src/diagnostics/stages/resolution.rs)
 uses the failed pass's private resolution table to find the original public
 declaration. It checks package visibility, suggests `use std::sync::Mutex;`
 and labels declared type restrictions when available. Subsequent unresolved

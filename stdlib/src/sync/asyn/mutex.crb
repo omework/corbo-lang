@@ -1,13 +1,35 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use std::sync::{Mutex,MutexGuard};
+//! An async mutex shares the gate and guard protocol with sync::Mutex.
+use std::sync;
+use std::sync::MutexGuard;
 
 #(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
-pub async fn lock(mutex: Mutex<T>) MutexGuard<T> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return acquire(mutex).await;
+pub struct Mutex {
+    inner: sync::Mutex<T>;
+
+    pub new(initial: read T) {
+        self.inner = sync::Mutex<T>::new(initial);
+    }
+
+    new(inner: retain sync::Mutex<T>)
+    #(return: inner) { self.inner = inner; }
+
+    pub fn create(initial: read T) Mutex<T> {
+        return Mutex<T>::new(initial);
+    }
+
+    /// The clone keeps the same lock and protected value alive.
+    pub fn clone(self: read) Mutex<T> {
+        return Mutex<T>::new(self.inner.clone());
+    }
+
+    pub async fn lock(self) scope MutexGuard<T> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return acquire(self.inner).await;
+    }
 }
 
 #(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
-async fn acquire(mutex: Mutex<T>) MutexGuard<T> {
+async fn acquire(mutex: sync::Mutex<T>) scope MutexGuard<T> {
     return mutex.lock();
 }

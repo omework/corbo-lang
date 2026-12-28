@@ -91,6 +91,44 @@ impl Diagnostic {
                 reports[index].related(map, e.node_id, e.span, format!("`{name}` needed here"));
                 continue;
             }
+            if let R::UnresolvedImport { path } = &e.kind
+                && let Some((package @ ("std" | "core"), _)) = path.split_once("::")
+                && let Some((_, name)) = path.rsplit_once("::")
+                && let Some(paths) = map.std_imports.get(name)
+            {
+                let mut d = Self::at(
+                    map,
+                    e.node_id,
+                    e.span,
+                    E0203,
+                    format!("cannot resolve import `{path}`"),
+                    file,
+                );
+                // A grouped leaf has a relative span. Replacing it with an
+                // absolute path would duplicate the prefix or change siblings.
+                let whole = d.text().as_deref() == Some(path.as_str());
+                for candidate in paths {
+                    if candidate == path || candidate.split("::").next() != Some(package) {
+                        continue;
+                    }
+                    if whole {
+                        d.edit(
+                            Applicability::RequiresReview,
+                            format!("Use `{candidate}` instead"),
+                            candidate.clone(),
+                        );
+                    } else {
+                        d.help(format!(
+                            "Import `{name}` separately with `use {candidate};`"
+                        ));
+                    }
+                }
+                if !d.suggestions.is_empty() {
+                    rejected.insert((module, name.to_owned()), reports.len());
+                    reports.push(d);
+                    continue;
+                }
+            }
             reports.push(Self::resolution(map, p, symbols, bindings, scopes, e, file));
         }
         ordered(reports)
@@ -188,10 +226,14 @@ impl Diagnostic {
             R::UseBeforeDeclaration { declaration, .. } => {
                 d.associate(map, p, declaration, "declared here")
             }
-            R::UnresolvedImport { path } if path.starts_with("std") => d.help(
-                "Check the module name and the standard library selected by \
-                    --stdlib-dir or CORBO_STDLIB_DIR.",
-            ),
+            R::UnresolvedImport { path } => {
+                if path == "std" || path.starts_with("std::") {
+                    d.help(
+                        "Check the module name and the standard library selected by \
+                         --stdlib-dir or CORBO_STDLIB_DIR.",
+                    );
+                }
+            }
             R::UnknownName { name } => {
                 let scope = ancestors(p, e.node_id).find_map(|n| scopes.get(&n).copied());
                 // A visible type may contain a constant with the exact spelling.

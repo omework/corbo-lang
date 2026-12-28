@@ -19,6 +19,7 @@ pub enum TypeResolutionErrorKind {
     DuplicateConstructor(SymbolId),
     MissingNameBinding,
     InvalidReturnRelationship,
+    InvalidInheritance(&'static str),
     ReturnField(crate::types::selection::PartialFieldErrorKind),
     MissingDeclaration,
     NotTypeSymbol(SymbolId),
@@ -50,6 +51,7 @@ impl fmt::Display for TypeResolutionError {
             TypeResolutionErrorKind::NameResolutionRequired => {
                 write!(out, "declaration types require completed name resolution")
             }
+            TypeResolutionErrorKind::InvalidInheritance(reason) => out.write_str(reason),
             TypeResolutionErrorKind::InvalidReturnRelationship => write!(
                 out,
                 "return relationship must name distinct formal input paths compatible with the result"
@@ -1020,6 +1022,17 @@ impl<'a> Pass<'a> {
         let Some(annotation) = annotation else {
             return Some(crate::types::ReturnContract::default());
         };
+        if annotation.relationship == ast::ReturnRelationship::Inherits
+            && matches!(self.types.get(result), Some(Type::Unit))
+        {
+            self.error(
+                annotation,
+                TypeResolutionErrorKind::InvalidInheritance(
+                    "a unit result cannot carry constraints declared by `inherits`",
+                ),
+            );
+            return None;
+        }
         let parameters: Vec<_> = parameters.collect();
         let mut positions = HashMap::new();
         for (i, &parameter) in parameters.iter().enumerate() {
@@ -1061,6 +1074,22 @@ impl<'a> Pass<'a> {
             sources.push(selected);
         }
         let mut alternatives = match annotation.relationship {
+            ast::ReturnRelationship::Inherits => {
+                let input = sources[0].parameter;
+                if parameters[input].contract.retain {
+                    self.error(
+                        annotation,
+                        TypeResolutionErrorKind::InvalidInheritance(
+                            "`inherits` needs a live source, but `retain` consumes this input",
+                        ),
+                    );
+                    return None;
+                }
+                return Some(crate::types::ReturnContract {
+                    inherits: Some(input),
+                    ..Default::default()
+                });
+            }
             ast::ReturnRelationship::OneOf => {
                 sources.into_iter().map(|position| vec![position]).collect()
             }
@@ -1071,6 +1100,7 @@ impl<'a> Pass<'a> {
         };
         alternatives.sort();
         Some(crate::types::ReturnContract {
+            inherits: None,
             caller_scoped: false,
             alternatives,
         })

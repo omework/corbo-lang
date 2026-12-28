@@ -238,6 +238,7 @@ impl EvolvingFinalization {
                                 ActionKind::FinalizeRecursive,
                                 positions.clone(),
                             )?;
+                            state.release_inherited_masks(&position)?;
                             engine.end_evolving_position(state, &position)?;
                             self.tasks.push(Task {
                                 position: position.clone(),
@@ -354,6 +355,9 @@ impl EvolvingFinalization {
                 }
                 Phase::EndValue => {
                     let action = engine.evolving_action(state, ActionKind::Destroy, positions)?;
+                    // The descriptor still constrains the target during clean
+                    // and child finalization. Only destruction ends membership.
+                    state.release_inherited_masks(&position)?;
                     engine.end_evolving_position(state, &position)?;
                     return Ok(FinalizationEvent::Action(action));
                 }

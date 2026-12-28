@@ -693,6 +693,7 @@ pub(super) fn prepare(
                 if (default_sequences
                     || stores_binding
                     || declaration.is_some_and(|node| node.is::<crate::ast::EnumVariant>()))
+                    && !code.return_contract.as_ref().is_some_and(|c| c.inherits.is_some())
                     && let Some(mapping) = SimpleStateFunction::candidate(&code)
                 {
                     effects.intrinsic_constructions.insert(key.clone(), mapping);

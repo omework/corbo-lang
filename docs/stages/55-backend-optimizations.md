@@ -19,6 +19,9 @@ primitives. Unsupported shared handles, external/indirect calls and async bodies
 backend diagnostics;
 unknown access paths cannot silently bypass a proved contract.
 
+See [Stage 128](128-backend-boundary.md) for the current calling convention,
+including which entry cleanup decisions survive suspension.
+
 ## C++ calling convention
 
 Each source body has one generated implementation. Its supported acquisition roots

@@ -16,6 +16,7 @@ mod exit_index;
 use exit_index::{FrameIndex, LinkIndex, LinkRole};
 mod field_ownership;
 mod finalization;
+mod inheritance;
 mod initialization;
 mod instruction_cursor;
 mod instructions;
@@ -238,6 +239,7 @@ pub struct EvolvingScopeState {
     /// Monotonic fast path. Once enabled the guarded fields themselves
     /// decide whether any limit actually applies, including after rollback.
     has_limits: bool,
+    has_inheritance: bool,
     pub guards: GuardArena,
     pub stacks: ConditionalStacks<OwnershipPosition>,
     reachable: GuardId,
@@ -282,6 +284,7 @@ impl EvolvingScopeState {
             stacks,
             reachable,
             has_limits: false,
+            has_inheritance: false,
             cursor: InstructionCursor {
                 block: BlockId(0),
                 instruction: 0,
@@ -901,6 +904,19 @@ impl EvolvingScopeState {
         let binding = self
             .binding(label)
             .ok_or(EvolvingError::UnknownLabel(label))?;
+        if self.has_inheritance {
+            let positions = binding.clone();
+            let mut active = self.guards.falsehood();
+            let all = self.guards.truth();
+            for (under, value) in positions.guarded_values(&mut self.guards, all)? {
+                if let EncounteredBinding::Position { position, .. } = value {
+                    let available = self.position_active_when(position)?;
+                    let selected = self.guards.and(under, available)?;
+                    active = self.guards.or(active, selected)?;
+                }
+            }
+            return Ok(active);
+        }
         let roots = binding.map(|binding| match binding {
             EncounteredBinding::Position { position, region } => {
                 self.stack(region).map(|stack| (position.clone(), stack))

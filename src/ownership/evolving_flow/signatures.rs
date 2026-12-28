@@ -580,6 +580,14 @@ where
                         }
                         Some(slot)
                     };
+                    if let (Some(input), Some(result)) = (contract.inherits, output) {
+                        engine.inherit_constraints(
+                            state,
+                            &operands[input],
+                            &Place::whole(result),
+                            self.state_entry.as_ref().map(|(_, entry)| entry),
+                        )?;
+                    }
                     let returned =
                         self.finish_call_return(engine, state, &code, &header, point.node, output)?;
                     result.continuing = state

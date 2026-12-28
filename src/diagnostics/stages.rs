@@ -292,6 +292,16 @@ impl Diagnostic {
             }
             ReturnRelationship { declaration, .. } => {
                 if let Some(sig) = p.signature_of(declaration) {
+                    if let Some(index) = sig.return_contract.inherits
+                        && let Some(input) = sig.receiver.iter().chain(&sig.parameters).nth(index)
+                        && let Some(source) = p.symbols().symbol(input.symbol)
+                    {
+                        d.message = format!(
+                            "the result must be distinct and inherit the constraints of `{}`",
+                            source.name
+                        );
+                        d.help("Return a descriptor created by a constructor or helper that declares `inherits` for that input on every successful path.");
+                    }
                     d.associate(
                         map,
                         p,

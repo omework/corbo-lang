@@ -80,6 +80,8 @@ impl ReturnSource {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ReturnContract {
+    /// Input whose existing masks constrain a distinct result. Receiver counts as input zero.
+    pub inherits: Option<usize>,
     /// A fresh result belongs to the immediate caller's current activation.
     /// This property travels with function values and specialized signatures.
     pub caller_scoped: bool,

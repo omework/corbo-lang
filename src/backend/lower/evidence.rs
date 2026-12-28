@@ -1,4 +1,4 @@
-//! Emit resolved ownership-metadata recipes. No ownership tree/checkpoint query
+//! Resolve only the inputs requested by cleanup and binding edits. No ownership tree/checkpoint query
 //! or enumeration of saved ownership cases belongs to executable lowering.
 use super::*;
 use crate::ownership::{MetadataMode, MetadataSelection};
@@ -12,12 +12,17 @@ impl Lowerer<'_> {
     pub(super) fn metadata_mode(&self, mode: &MetadataMode) -> Result<Disposition, Error> {
         match mode {
             MetadataMode::Definitive(value) => Ok(Disposition::Definitive(*value)),
-            MetadataMode::Input(input) => self
-                .ownership_inputs(&self.body.effects.key)
-                .iter()
-                .position(|p| p.parameter == input.parameter && p.path == input.path)
-                .map(Disposition::Input)
-                .ok_or_else(|| self.gap("missing saved input metadata interface")),
+            MetadataMode::Input(input) => {
+                let mut inputs = self.cleanup_inputs.borrow_mut();
+                let index = inputs
+                    .iter()
+                    .position(|saved| saved == input)
+                    .unwrap_or_else(|| {
+                        inputs.push(input.clone());
+                        inputs.len() - 1
+                    });
+                Ok(Disposition::Input(index))
+            }
             MetadataMode::Produced(_) => Err(self.gap("a produced disposition requires its saved runtime witness")),
         }
     }
@@ -42,7 +47,11 @@ impl Lowerer<'_> {
                     .proof
                     .entry
                     .metadata_mode(value, info.identities(), info.effects());
-            values.push((target, guards, self.metadata_mode(&mode)?));
+            // The input binding already transports its own disposition. No
+            // entry write or snapshot is needed just to copy it to itself.
+            if !matches!(mode, MetadataMode::Input(_)) {
+                values.push((target, guards, self.metadata_mode(&mode)?));
+            }
         }
         Ok(if values.is_empty() {
             vec![]

@@ -93,11 +93,13 @@ pub struct ReturnSource {
     /// less than its retained CST production.
     pub span: Span,
 }
-/// How one return annotation groups its sources. Both forms still permit a fully
-/// independent result; the distinction constrains paths that actually carry inputs.
-/// This is a permitted relationship set, not a demanded implementation branch order.
+/// Ordinary return alternatives and groups permit an independent path.
+/// Inheritance instead requires a distinct result with the named input's
+/// constraints on every successful exit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReturnRelationship {
+    /// A distinct result shares the formal's existing masks, leaving the formal usable.
+    Inherits,
     /// Each source is an alternative, as in a | b; caller facts must account for all remaining
     /// possibilities.
     OneOf,

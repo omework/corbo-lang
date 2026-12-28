@@ -73,12 +73,6 @@ impl Lowerer<'_> {
                     disposition,
                     guards,
                     attachments: self.attachments(key, saved.invocation)?,
-                    ownership: self.call_ownership(
-                        key,
-                        std::slice::from_ref(&saved.source),
-                        point,
-                        types,
-                    )?,
                     allocation_context: self.allocation_context(point),
                 },
                 CallbackKind::Finalize(ty) => Instruction::Finalize {

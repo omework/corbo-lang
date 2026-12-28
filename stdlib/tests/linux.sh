@@ -29,7 +29,7 @@ for arch do
             python3 stdlib/tests/run.py --compiler /tmp/probe/debug/corboc \
                 clock random files public_file public_file_errors sockets reactor \
                 tcp tcp_split partial udp socket_errors platform_error buffered_tcp \
-                async_tcp async_udp async_timer async_file sync async_sync thread \
+                async_tcp async_tcp_split async_udp async_timer async_file sync async_sync thread \
                 process executor vector vector_drop_last vector_cleanup pool pool_full pool_nested map string split_public iter_map
         '
 done

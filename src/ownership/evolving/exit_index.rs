@@ -18,15 +18,30 @@ fn unlink<K: std::hash::Hash + Eq, V: Ord>(map: &mut HashMap<K, BTreeSet<V>>, ke
 pub(super) struct FrameIndex {
     pub(super) labels: HashMap<OwnerId, BTreeSet<LabelId>>,
     parents: HashMap<Component, BTreeSet<OwnershipPosition>>,
+    /// The exclusive acquisition remains on its ordinary stack. Peers only
+    /// delay exposure of its predecessor. They never get exclusive access.
+    pub(super) masks: HashMap<OwnershipPosition, HashSet<AddressId>>,
 }
 
 impl FrameIndex {
+    /// Update the two structural indexes on write, rollback and scope merge.
     pub(super) fn track_child(
         &mut self,
         parent: &OwnershipPosition,
         field: &StructuralField,
         value: Option<&ConditionalFact<StructuralValue>>,
     ) {
+        if let StructuralField::MaskMember(id) = field {
+            if value.is_some_and(|v| v.as_known() != Some(&StructuralValue::Flag(false))) {
+                self.masks.entry(parent.clone()).or_default().insert(*id);
+            } else if let Some(set) = self.masks.get_mut(parent) {
+                set.remove(id);
+                if set.is_empty() {
+                    self.masks.remove(parent);
+                }
+            }
+            return;
+        }
         let StructuralField::Child(key @ (Component::Selected(_) | Component::Interval(..))) =
             field
         else {

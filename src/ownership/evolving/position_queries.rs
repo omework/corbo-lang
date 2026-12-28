@@ -91,6 +91,11 @@ macro_rules! position_queries {
                         }
                     }
                 }
+                for id in self.mask_members(position) {
+                    let held = self.structural_flag(position, StructuralField::MaskMember(id))?;
+                    let free = self.guards.not(held)?;
+                    active = self.guards.and(active, free)?;
+                }
                 Ok(active)
             }
 

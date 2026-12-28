@@ -64,44 +64,9 @@ pub(super) fn build(
                     tail: r.forbidden_tail,
                 });
             }
-            let mut ownership = vec![];
-            for input in &function.ownership_inputs {
-                let mut current = ty;
-                let mut fields = vec![];
-                let mut guards = vec![];
-                for component in &input.path {
-                    let layout = memory
-                        .layouts
-                        .get(current)
-                        .ok_or("missing cleanup evidence layout")?;
-                    if let Component::Alternative(tag, _) = component {
-                        let enumeration = layout
-                            .enumeration
-                            .as_ref()
-                            .ok_or("missing cleanup variant")?;
-                        guards.push((
-                            fields.clone(),
-                            Discriminant {
-                                offset: enumeration.tag_offset,
-                                value: enumeration.variants[tag],
-                            },
-                        ));
-                    }
-                    let f = cell(
-                        layout
-                            .fields
-                            .get(component)
-                            .ok_or("missing cleanup evidence field")?,
-                    )?;
-                    current = f.ty;
-                    fields.push(f);
-                }
-                ownership.push(RuntimePath { fields, guards });
-            }
             Some(FinalizerCleanup {
                 function: index,
                 attachments,
-                ownership,
             })
         } else {
             None

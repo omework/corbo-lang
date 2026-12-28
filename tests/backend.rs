@@ -95,6 +95,40 @@ fn returning_a_scalar_constant_creates_an_owned_mutable_native_result() {
     assert_eq!(output.status.code(), Some(42), "{output:?}");
 }
 #[test]
+fn propagated_error_and_rewrapped_success_keep_the_original_result_alive() {
+    assert_trace(
+        r#"
+        #(type:T) #(type:E) enum Result { Ok(T), #(?) Err(E) }
+        struct Token {
+            value: i64;
+            new(n: read i64) { self.value = n; }
+            fn clean(self) { mark(self.value); }
+        }
+        struct Wrapper {
+            inner: Token;
+            new(item: retain Token) #(return: item) { self.inner = item; }
+        }
+        fn make(ok: read bool) Result<Token,i64> {
+            if ok { return Result::Ok(Token::new(40)); }
+            return Result::Err(2);
+        }
+        fn wrap(ok: read bool) Result<Wrapper,i64> {
+            let item = make(ok)?;
+            return Result::Ok(Wrapper::new(item));
+        }
+        fn main() i64 {
+            let item = wrap(true)?.return(1);
+            match wrap(false) {
+                Result::Err(code) => { mark(code); return item.inner.value + code; },
+                _ => { return 1; }
+            }
+        }"#,
+        42,
+        &[2, 40],
+    );
+}
+
+#[test]
 fn construction_state_functions_execute_fresh_results_and_temporary_field_cleanup() {
     let program = traced_program(
         "struct Leaf{value:i64;new(){self.value=0;}}
@@ -882,4 +916,128 @@ fn retained_constructor_input_keeps_its_origin_through_a_result_wrapper() {
         }
     "#);
     assert_eq!(output.status.code(), Some(42));
+}
+
+#[test]
+fn inherits_clones_have_distinct_storage_and_exactly_once_cleanup() {
+    assert_trace(
+        r#"
+        struct Token {
+            n:i64;
+            new(){self.n=65;}
+            new(source:read Token) inherits source {self.n=source.n;}
+            fn duplicate(self:read) Token inherits self {return Token::new(self);}
+            fn clean(self){mark(self.n);}
+        }
+        fn consume(t:retain Token){}
+        fn main()i64{
+            let original=Token::new();
+            {
+                let a:=original;
+                let b=a.duplicate();
+                let c=b.duplicate();
+                b.n=66;
+                c.n=67;
+                consume(b);
+                consume(c);
+            }
+            return original.n+0;
+        }
+    "#,65,b"BCA");
+}
+
+#[test]
+fn inherits_scoped_members_keep_one_target_masked_until_the_last_cleanup() {
+    assert_trace(
+        r#"
+        struct Holder:scope {
+            p:Address<i64>;
+            new(n:i64) #(return:n) {unchecked{self.p=addrof(n);}}
+        }
+        struct Ticket:scope {
+            code:i64;
+            new(h:read Holder) inherits h {self.code=66;}
+            new(t:read Ticket) inherits t {self.code=t.code+1;}
+            fn clean(self){mark(self.code);}
+        }
+        fn retire(h:retain Holder){}
+        fn close(t:retain Ticket){}
+        fn main()i64{
+            let n=1;
+            let a=Holder::new(n);
+            let b=Ticket::new(a);
+            let c=Ticket::new(b);
+            retire(a);
+            close(c);
+            close(b);
+            n=42;
+            return n;
+        }
+    "#,42,b"CB");
+}
+
+#[test]
+fn generated_bindings_carry_cleanup_without_a_second_ownership_abi() {
+    let source = r#"
+        struct Item {
+            code:i64;
+            new(code:i64){self.code=code;}
+            fn clean(self){mark(self.code);}
+        }
+        fn observe(x:read Item)i64{return x.code+0;}
+        async fn consume(x:retain Item){yield;}
+        fn main()i64{
+            let item=Item::new(65);
+            let code=observe(item);
+            let work=consume(item);
+            return code;
+        }
+    "#;
+    let program = traced_program(source);
+    let cpp = program.backend().unwrap().emit_cpp();
+    for redundant in [
+        "supplied_ownership",
+        "input_ownership",
+        "const bool* ownership",
+        "const bool evidence[]",
+        "if(true) {",
+        "if(false) {",
+        "state->ownership",
+        "address requires existing storage",
+        "invalid result storage selection",
+        "constructor changed its destination",
+        "read of missing storage",
+        "write to missing or constant storage",
+        "overlapping dynamic allocation at one static site",
+        "live storage at program exit",
+    ] {
+        assert!(!cpp.contains(redundant), "emitted {redundant}");
+    }
+    assert!(cpp.contains("corbo_address_access"));
+    let output = run_program(program, true);
+    assert_eq!(output.status.code(), Some(65), "{output:?}");
+    assert_eq!(output.stdout, b"A");
+}
+
+#[test]
+fn inherits_generic_async_method_forwards_the_formal_across_yield() {
+    let output = run(r#"
+        #(type:T)
+        struct Badge {
+            id:i64;
+            new(){self.id=41;}
+            new(b:read Badge<T>) inherits b {self.id=b.id;}
+            async fn duplicate(self:read) Badge<T> inherits self {
+                yield;
+                return Badge<T>::new(self);
+            }
+        }
+        fn main()i64{
+            let original=Badge<u8>::new();
+            let next=original.duplicate().join();
+            next.id+=1;
+            return next.id+original.id-41;
+        }
+    "#);
+    assert_eq!(output.status.code(), Some(42), "{output:?}");
 }

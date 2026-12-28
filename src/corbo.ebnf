@@ -734,8 +734,15 @@ return_relationship
     = return_source, { PIPE, return_source }
     | LEFT_PARENT, return_source, COMMA, return_source, { COMMA, return_source }, RIGHT_PARENT;
 
+INHERITS
+    = "inherits";
+
+inherited_input
+    = ( NAME - ( RESERVED_NAME | "self" ) ) | SELF;
+
 return_annotation
-    = SHARP, LEFT_PARENT, RETURN, COLON, return_relationship, RIGHT_PARENT;
+    = SHARP, LEFT_PARENT, RETURN, COLON, return_relationship, RIGHT_PARENT
+    | INHERITS, inherited_input;
 
 function_annotation
     = TYPE_ANNOTATION
@@ -768,7 +775,10 @@ storage_alias
     = ALIAS, (NAME - RESERVED_NAME), EQUAL, NEW, SEMICOLON;
 
 method_definition
-    = [ SYSTEM ], method_header_definition, bloc;
+    = [ SYSTEM ], method_header_definition, ( bloc | method_return_body );
+
+method_return_body
+    = COLON, expression, SEMICOLON;
 
 constructor_definition
     = [ PUB ], NEW, LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, [ return_annotation ], bloc;

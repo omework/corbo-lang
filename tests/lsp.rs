@@ -309,3 +309,25 @@ fn missing_std_type_has_a_reviewable_import_and_variants_navigate_to_std() {
         "{result:?}"
     );
 }
+
+#[test]
+fn wrong_std_import_has_a_reviewable_path_replacement() {
+    let dir = std::env::temp_dir().join(format!("corbo-import-lsp-{}", std::process::id()));
+    fs::create_dir_all(dir.join("library/sync")).unwrap();
+    fs::write(dir.join("library/sync/mutex.crb"), "pub struct Mutex{}").unwrap();
+    let u = uri(&dir.join("caller.crb"));
+    let result = session_with_library(
+        vec![
+            open(&u, "use std::Mutex;\nfn f(m:Mutex){}"),
+            request(1, "codeAction", &u, 0, 9),
+        ],
+        Some(&dir.join("library")),
+    );
+    fs::remove_dir_all(dir).unwrap();
+    let action = &reply(&result, 1)[0];
+    assert_eq!(action["isPreferred"], false, "{result:?}");
+    let edit = &action["edit"]["documentChanges"][0]["edits"][0];
+    assert_eq!(edit["newText"], "std::sync::Mutex");
+    assert_eq!(edit["range"]["start"], json!({"line":0,"character":4}));
+    assert_eq!(edit["range"]["end"], json!({"line":0,"character":14}));
+}

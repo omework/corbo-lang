@@ -5,6 +5,24 @@ the shared compiler pipeline. [The migration ledger](MIGRATION.md) covers
 107 reference files. [Review decisions](../docs/stages/115-stdlib-completion.md)
 describe the changed contracts and platform limits.
 
+## Finding an import
+
+The public path follows the module that declares the item. For example,
+[`Vector`](src/collections.crb) belongs to the std root and
+the blocking [`Mutex`](src/sync/mutex.crb) belongs to `std::sync`.
+
+```corbo
+use std::Vector;
+use std::sync::Mutex;
+
+fn inspect(items: read Vector<i64>, counter: read Mutex<i64>) {}
+```
+
+If you write `use std::collections::Vector;` or `use std::Mutex;`,
+`corboc check` can suggest the public path from the selected std tree.
+For a grouped import, remove the misplaced name from the group and import
+it separately. See [import diagnostics](../docs/stages/124-diagnostics-and-lsp.md#import-guidance).
+
 ## Installed APIs
 
 | Module | API | Behavior |
@@ -36,8 +54,8 @@ describe the changed contracts and platform limits.
 | `std::babi` | start, spawn, spawn_blocking, shutdown | Schedule Futures with Babi |
 | `std::thread` | spawn, run, run_with | Dedicated OS threads independent of async providers |
 | `std::sync`, `std::sync::channel` | Mutex, MutexGuard, Channel | Integer payloads, endpoints, guard cleanup and FIFO close with draining |
-| `std::sync::asyn` | lock, channel | Await acquisition, send and receive |
-| `std::io::asyn`, `std::time::asyn` | file operations, Timer, sleep | Blocking work dispatched to a dedicated worker |
+| `std::sync::asyn`, `std::sync::asyn::channel` | Mutex, Channel | Await acquisition, send and receive |
+| `std::io::asyn`, `std::time::asyn` | File, Timer, sleep | Blocking work dispatched to a dedicated worker |
 | `std::net::asyn` | tcp, udp | Loopback-tested async socket adapters |
 | `std::env`, `std::runtime::metrics` | args, memory_stats | Checked UTF-8 argument reads and managed byte counters |
 | `std::net::tls::openssl` | connect, accept, Connection | TLS 1.3, explicit trust and identity checks, scoped sockets |
@@ -260,9 +278,43 @@ directly if you only need to remove the item. To keep an independent value,
 use [scalar assignment](tests/vector_drop_last.crb) or explicitly call
 [`clone()`](tests/vector_cleanup.crb) on an object that implements it.
 
+## Choosing blocking or asynchronous operations
+
+Select the type with its import. These two examples use separate modules.
+
+```corbo
+use std::sync::Mutex;
+
+fn read_counter(counter: Mutex<i64>) i64 {
+    let guard = counter.lock();
+    return guard.get();
+}
+```
+
+```corbo
+use std::sync::asyn::Mutex;
+
+async fn read_counter(counter: Mutex<i64>) i64 {
+    let guard = counter.lock().await;
+    return guard.get();
+}
+```
+
+Both support `Mutex<i64>::new(42)` and `counter.clone()`. Each clone uses
+the same lock and sees updates to the same value. A clone can outlive
+the original mutex. Guards come from `lock()`. Channels keep their
+`endpoint()` method. Both resources currently support integer payloads.
+See [the module pairs](../docs/design/stdlib-async.md) and
+[public constructor examples](tests/public_constructors.crb).
+
+For files, import `std::io::File` or `std::io::asyn::File`. The async
+type provides `File::open(path, mode).await` and `file.read(bytes).await`.
+A caller can also transfer an existing open file to the async type with
+`File::new(file)`. Raw descriptor constructors remain private.
+
 ## Reading and writing on one TCP connection
 
-With a connected stream and two independent byte buffers, create both
+With a connected `std::net::asyn::tcp::Connection` and two byte buffers, create both
 operations before waiting. The peer must send data for the read to finish.
 
 ```corbo
@@ -277,7 +329,8 @@ operations before waiting. The peer must send data for the read to finish.
 
 Each operation returns `Result<usize,SocketError>`. A count may be shorter
 than the buffer. Ending both halves restores the whole stream. Only the
-connection closes the socket. See the [loopback client](tests/tcp_split.crb)
+connection closes the socket. See the [async client](tests/async_tcp_split.crb),
+the [blocking client](tests/tcp_split.crb) with direct reads and writes,
 and [ownership and storage rules](../docs/stages/122-partial-parameters-and-tcp.md).
 
 ## Buffered streams
@@ -318,7 +371,7 @@ python3 stdlib/tests/run.py private_scalar private_der private_pem key_errors no
 python3 stdlib/tests/run.py cert_der cert_pem path_rules http_limits http_body http_errors finished
 python3 stdlib/tests/run.py http http_input http_fixed http_chunk http_outcomes zstd_frame
 python3 stdlib/tests/run.py public_file public_file_errors
-python3 stdlib/tests/run.py tcp tcp_split udp buffered_tcp socket_errors platform_error tls_tcp session_tcp
+python3 stdlib/tests/run.py tcp tcp_split async_tcp_split udp buffered_tcp socket_errors platform_error tls_tcp session_tcp
 python3 stdlib/tests/socket_cleanup.py
 python3 stdlib/tests/run.py --compiler target/release/corboc --extended
 python3 stdlib/tests/inventory.py target/release/corboc

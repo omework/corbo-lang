@@ -212,9 +212,6 @@ fn generated_byte_ranges_preserve_payload_addresses_and_check_runtime_bounds() {
             .unwrap();
         args += &format!(",argument_payload({})", ["source", "lo", "hi"][position]);
     }
-    if !f.ownership_inputs.is_empty() {
-        args += ",ownership";
-    }
     let cpp = module.emit_cpp();
     let native = format!(
         r#"
@@ -235,7 +232,6 @@ int main(int argc,char** argv) noexcept {{
     store(s,view(s,descriptor,0,8,8),K{{64,0}},corbo_address_export(s,data.address));
     store(s,view(s,descriptor,8,8,8),K{{64,0}},16);
     Ref source=descriptor,lo=constant(2),hi=constant(6);
-    bool ownership[3]={{false,false,false}};(void)ownership;
     if(mode=="negative")lo=constant(UINT64_MAX);
     if(mode=="extent")hi=constant(17);
     if(mode=="reversed")lo=constant(7);

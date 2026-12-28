@@ -23,6 +23,8 @@ impl Engine<'_> {
                 self.check_constant(*value)?;
             }
         }
+        let mut inherited = state.guards.falsehood();
+        let declared = code.return_contract.as_ref().and_then(|c| c.inherits);
         let mut present = BTreeMap::new();
         let mut reached = BTreeMap::new();
         let mut pending = vec![];
@@ -49,6 +51,29 @@ impl Engine<'_> {
             let live = state.guards.and(live, active).map_err(guard_error)?;
             if state.guards.is_false(live).map_err(guard_error)? {
                 continue;
+            }
+            if state.has_inheritance {
+                for field in state.structural_fields(&position) {
+                    let StructuralField::InheritedInput(parameter) = field else {
+                        continue;
+                    };
+                    let guard = state.structural_flag(&position, field).map_err(invalid)?;
+                    let carried = state.guards.and(live, guard).map_err(guard_error)?;
+                    if state.guards.is_false(carried).map_err(guard_error)? {
+                        continue;
+                    }
+                    if declared != Some(parameter) {
+                        return Err(ValidationError::ReturnRelationship {
+                            declaration: code.key.declaration,
+                            expected: vec![],
+                            possible_inputs: vec![InputRegion {
+                                parameter,
+                                path: vec![],
+                            }],
+                        });
+                    }
+                    inherited = state.guards.or(inherited, carried).map_err(guard_error)?;
+                }
             }
             for (at, storage) in state
                 .structural(&position, StructuralField::Storage)
@@ -181,6 +206,15 @@ impl Engine<'_> {
                 }
             }
         }
+        // A constructor establishes membership at initialization. Other
+        // definitions must delegate it on every successful return path.
+        if declared.is_some() && !state.guards.implies(when, inherited).map_err(guard_error)? {
+            return Err(ValidationError::ReturnRelationship {
+                declaration: code.key.declaration,
+                expected: vec![],
+                possible_inputs: vec![],
+            });
+        }
         if let Some(contract) = &code.return_contract {
             super::super::return_contract::check_sources(
                 code,
@@ -254,7 +288,11 @@ impl Engine<'_> {
             let permits = carried_guard(&mut state.guards, source, carried)?;
             let outside = state.guards.not(permits).map_err(guard_error)?;
             let due = state.guards.and(when, temporary).map_err(guard_error)?;
-            let present = entry.input_presence.get(source).copied().unwrap_or(state.guards.truth());
+            let present = entry
+                .input_presence
+                .get(source)
+                .copied()
+                .unwrap_or(state.guards.truth());
             let due = state.guards.and(due, present).map_err(guard_error)?;
             let due = state.guards.and(due, outside).map_err(guard_error)?;
             if state.guards.is_false(due).map_err(guard_error)? {

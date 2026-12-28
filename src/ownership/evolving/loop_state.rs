@@ -161,7 +161,8 @@ impl EvolvingScopeState {
                 // Absent projection metadata cannot affect the next iteration.
                 if !matches!(
                     (&field, &value),
-                    (StructuralField::Child(_), StructuralValue::Flag(false))
+                    (StructuralField::MaskMember(_) | StructuralField::InheritedMask(_, _) |
+                        StructuralField::InheritedInput(_) | StructuralField::Child(_), StructuralValue::Flag(false))
                         | (
                             StructuralField::StoredConstant(_),
                             StructuralValue::Constant(None)

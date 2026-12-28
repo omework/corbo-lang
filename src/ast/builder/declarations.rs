@@ -620,7 +620,21 @@ impl Builder {
         let mut method = Cursor::new(member);
         let is_system = method.take("SYSTEM").is_some();
         let header = self.method_header(method.expect("method_header_definition")?)?;
-        let body = self.block(method.expect("bloc")?)?;
+        // A colon body has the same scope and exit as a single explicit return.
+        // Preserve the actual CST for both nodes without inventing braces or tokens.
+        let body = if let Some(short) = method.take("method_return_body") {
+            Block {
+                annotations: vec![],
+                statements: vec![self.statement(short)?],
+                tail: None,
+                syntax: short.clone(),
+                node_id: None,
+                scope_id: None,
+                span: short.span(),
+            }
+        } else {
+            self.block(method.expect("bloc")?)?
+        };
         method.finish()?;
         Ok(MethodDefinition {
             is_system,

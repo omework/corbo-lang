@@ -4381,3 +4381,29 @@ cover overlap, ordered failures, publication and limit selection.
 [SDK tests](../tests/packages/sdk.rs) verify that a failed batch finishes
 before retrying. The [fmt profile](stages/123-cmake-dependencies.md#parallel-native-builds)
 records the clean, edited and unchanged build times.
+
+## CLI-008 — Wrong std import paths hid the correct public declaration
+
+**Fixed.** `use std::Mutex;` produced an unresolved import followed by an
+unknown name at each use. The loader had excluded explicitly imported names
+from the diagnostic index before the resolver could verify the path.
+
+The [shared diagnostic](stages/124-diagnostics-and-lsp.md#import-guidance)
+now suggests `std::sync::Mutex` and labels affected uses. Tests apply path
+replacements for the shipped Mutex and Vector, check a grouped core import
+with multiple public candidates and verify the editor's replacement range.
+
+## STD-080 — Async adapters could not return a wrapped resource
+
+**Fixed.** In `let item = open()?; return Ok(Wrapper::new(item));` the
+error and success exits retained different descendants of one reservation.
+The planner looked for one parent present on both exits and reported E0603.
+[Stage 115](stages/115-stdlib-completion.md#execution-and-synchronization)
+describes the per-exit storage check. Both exits keep the same physical
+caller result. The POSIX cleanup test traces blocking and async split
+connections separately.
+
+The [async module convention](design/stdlib-async.md) supersedes examples
+that import a blocking endpoint and call free async adapter functions.
+`std::sync::asyn::Mutex` is now a valid public import. The private import
+diagnostic remains covered by an isolated package fixture.

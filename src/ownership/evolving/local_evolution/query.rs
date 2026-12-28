@@ -227,6 +227,19 @@ impl LocalQuery<'_, '_> {
     ) -> Option<&ConditionalFact<StructuralValue>> {
         self.ctx.raw.structural_at(p, field, self.point)
     }
+    fn mask_members(&self, p: &OwnershipPosition) -> HashSet<AddressId> {
+        self.ctx
+            .raw
+            .fields_by_position
+            .get(p)
+            .into_iter()
+            .flatten()
+            .filter_map(|field| match field {
+                StructuralField::MaskMember(id) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
     pub(super) fn child_fields(&self, p: &OwnershipPosition) -> Vec<Component> {
         self.ctx
             .raw

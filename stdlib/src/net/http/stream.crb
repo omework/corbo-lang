@@ -31,7 +31,7 @@ pub struct Headers {
     bytes: [u8];
     count: usize;
 
-    new() {
+    pub new() {
         self.count = 0;
         line_space(self.bytes); line_space(self.bytes);
         line_space(self.bytes); line_space(self.bytes);

@@ -426,3 +426,32 @@ fn import_hints_verify_public_ast_items_and_offer_all_matching_paths() {
     );
     assert_eq!(imports(1), ["use core::types::Primitive;\n"]);
 }
+
+#[test]
+fn wrong_grouped_core_import_suggests_only_public_core_paths_without_editing_siblings() {
+    let t = Temp::new();
+    let mut options = t.options();
+    options.stdlib = Some(t.0.join("library"));
+    t.write("library/a.crb", "pub struct Item{}");
+    t.write(
+        "app/package.toml",
+        "[package]\nname='app'\n[dependencies]\ncore={path='../core'}",
+    );
+    t.write(
+        "app/src/main.crb",
+        "use core::{Other,Item};fn f(a:Item,b:Other){}",
+    );
+    t.write("core/package.toml", "[package]\nname='core'");
+    t.write("core/src/types.crb", "pub struct Other{}");
+    t.write("core/src/a/data.crb", "pub struct Item{}");
+    t.write("core/src/b/data.crb", "pub struct Item{}");
+    t.write("core/src/c/data.crb", "struct Item{}");
+    let errors = driver::check(&t.0.join("app"), &options, &mut Tracker::default()).unwrap_err();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let d = &errors[0];
+    assert_eq!(d.suggestions.len(), 2);
+    for (s, path) in d.suggestions.iter().zip(["core::a::Item", "core::b::Item"]) {
+        assert!(s.edits.is_empty());
+        assert!(s.message.contains(path), "{s:?}");
+    }
+}

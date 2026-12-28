@@ -7,6 +7,13 @@ use super::*;
 pub enum StructuralField {
     /// Active creator of this concrete instance on the selected path.
     ScopeLimit(ActivationId),
+    /// Additional masking members on the predecessor. Each has its own guard.
+    MaskMember(AddressId),
+    /// Descriptor side of the same membership. The address identifies the
+    /// descriptor across ordinary transfers and is never dereferenced here.
+    InheritedMask(Box<OwnershipPosition>, AddressId),
+    /// Parametric origin when checking a delegated return inside a body.
+    InheritedInput(usize),
     /// The binding is owned inline. Its external target lives on a
     /// separate stack and must be restored after the binding ends.
     AddressBinding,
@@ -40,7 +47,10 @@ impl StructuralField {
             Self::Storage => StructuralValue::Storage(None),
             Self::StoredConstant(_) => StructuralValue::Constant(None),
             Self::Region => StructuralValue::Region(None),
-            Self::ScopeLimit(_)
+            Self::MaskMember(_)
+            | Self::InheritedMask(_, _)
+            | Self::InheritedInput(_)
+            | Self::ScopeLimit(_)
             | Self::AddressBinding
             | Self::Child(_)
             | Self::Alternative(_)
@@ -58,7 +68,10 @@ impl StructuralField {
                 | (Self::StoredConstant(_), StructuralValue::Constant(_))
                 | (Self::Region, StructuralValue::Region(_))
                 | (
-                    Self::ScopeLimit(_)
+                    Self::MaskMember(_)
+                        | Self::InheritedMask(_, _)
+                        | Self::InheritedInput(_)
+                        | Self::ScopeLimit(_)
                         | Self::AddressBinding
                         | Self::Child(_)
                         | Self::Alternative(_)
@@ -227,6 +240,48 @@ mod tests {
             .unwrap();
         (symbols, types, ids, state, p)
     }
+    #[test]
+    fn inherits_guards_each_set_member_and_rolls_back_independently() {
+        let (_, _, mut ids, mut state, parent) = context();
+        state
+            .register_owner_origin(parent.owner, state.activation())
+            .unwrap();
+        let label = ids.owner_label(parent.owner).unwrap();
+        let ty = ids.address(parent.address).unwrap().ty;
+        let mut members = vec![];
+        let always = state.guards.truth();
+        let mut free = always;
+        for i in 0..24 {
+            let descriptor = ids.fresh_label(LabelOrigin::Temporary(NodeId::new(i + 1)));
+            let tree = ids.tree(&ValueShape::leaf(ty));
+            let member = ids
+                .owner(state.scope(), descriptor, tree)
+                .unwrap()
+                .position();
+            let guard = state.guards.new_predicate();
+            state.set_reachable(guard).unwrap();
+            state.join_mask(&parent, &member).unwrap();
+            state.join_mask(&parent, &member).unwrap();
+            let absent = state.guards.not(guard).unwrap();
+            free = state.guards.and(free, absent).unwrap();
+            members.push(member);
+        }
+        state.set_reachable(always).unwrap();
+        assert_eq!(state.mask_members(&parent).len(), members.len());
+        assert_eq!(state.active_when(label).unwrap(), free);
+        let aborted: Result<(), ValidationError> = state.transaction(|state| {
+            state.release_inherited_masks(&members[0])?;
+            Err(ValidationError::ScopedEscape)
+        });
+        assert!(aborted.is_err());
+        assert_eq!(state.active_when(label).unwrap(), free);
+        for member in members {
+            state.release_inherited_masks(&member).unwrap();
+        }
+        assert!(state.mask_members(&parent).is_empty());
+        assert_eq!(state.active_when(label).unwrap(), always);
+    }
+
     #[test]
     fn independent_field_masks_use_shared_tops_without_building_complete_object_choices() {
         let (_, types, mut ids, mut state, parent) = context();

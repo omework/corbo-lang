@@ -9,11 +9,32 @@ use super::*;
 /// Build structured annotation payloads; leave target selection, signature registration and policy
 /// support to later passes.
 impl Builder {
-    /// Build the provisional suffix's alternative/joint grouping and exact located
+    /// Preserve a single inheritance input or the provisional suffix's grouped
     /// formal/self field paths. Source relationships contain no conditional clauses.
     /// The builder neither resolves sources to parameters nor infers relationships
     /// from the implementation body; later conformance checks the declared promise.
     pub(super) fn return_annotation(&self, node: &cst::Node) -> Result<ReturnAnnotation> {
+        let mut suffix = Cursor::new(node);
+        if suffix.take("INHERITS").is_some() {
+            let input = suffix.expect("inherited_input")?;
+            suffix.finish()?;
+            return Ok(ReturnAnnotation {
+                relationship: ReturnRelationship::Inherits,
+                sources: vec![ReturnSource {
+                    path: self.return_path(input)?,
+                    partial: false,
+                    unique: None,
+                    syntax: input.clone(),
+                    node_id: None,
+                    scope_id: None,
+                    span: input.span(),
+                }],
+                syntax: node.clone(),
+                node_id: None,
+                scope_id: None,
+                span: node.span(),
+            });
+        }
         let mut cursor = prefix(node, "return", true)?;
         let relation = cursor.expect("return_relationship")?;
         let mut parts = Cursor::new(relation);

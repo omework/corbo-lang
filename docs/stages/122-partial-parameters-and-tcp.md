@@ -43,9 +43,10 @@ of the callable still checks the actual returned source group.
 
 ## Execution and release
 
-Only `Connection.inner` owns the PlatformSocket. Its two private half
-fields contain the same OS descriptor number. Neither duplicates the
-socket or runs a close. Their async methods offload the native operation
+The blocking Connection owns the PlatformSocket. Its halves read and write
+synchronously. The async Connection owns a blocking Connection and exposes
+its own pair of async halves. Each pair uses the original descriptor.
+Only the PlatformSocket closes it. Async methods offload the native operation
 through the existing worker mechanism. The separate input and output
 buffers remain acquired until their respective completions. A local
 Future is lazy. Both acquisitions can be pending before either join.
@@ -63,15 +64,16 @@ required.
 ```sh
 cargo test --locked --offline
 cargo build --release --locked --offline
-python3 stdlib/tests/run.py --compiler target/release/corboc partial tcp_split
+python3 stdlib/tests/run.py --compiler target/release/corboc partial tcp_split async_tcp_split
 python3 stdlib/tests/socket_cleanup.py --compiler target/release/corboc
 python3 stdlib/tests/inventory.py target/release/corboc --reference ../corbo-lang/stdlib/src
 python3 stdlib/tests/targets.py target/release/corboc
 ```
 
-The native [exchange](../../stdlib/tests/tcp_split.crb) checks different
+The [blocking](../../stdlib/tests/tcp_split.crb) and
+[async](../../stdlib/tests/async_tcp_split.crb) exchanges check different
 bytes in the two directions and uses the restored connection after the
-halves end. Its negative clients try to split twice and retain a half.
+halves end. The negative clients try to split twice and retain a half.
 The POSIX trace requires exactly one successful close for each listener,
 client and accepted socket. The backend regression
 `propagated_payload_survives_nested_future_and_call_scope_exit` exercises

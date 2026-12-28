@@ -2724,3 +2724,42 @@ mod incremental;
 #[cfg(unix)]
 #[path = "packages/parallel.rs"]
 mod parallel;
+
+#[test]
+fn wrong_std_import_replaces_the_path_and_groups_uses() {
+    let t = Temp::new();
+    let library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("stdlib/src");
+    let args = ["check", "main.crb", "--error-format", "json"];
+    for (wrong, right, name) in [
+        ("std::Mutex", "std::sync::Mutex", "Mutex"),
+        ("std::collections::Vector", "std::Vector", "Vector"),
+    ] {
+        let source = format!("use {wrong};\nfn f(a:{name}<i64>, b:{name}<i64>){{}}");
+        t.write("main.crb", &source);
+        let check = || {
+            t.command()
+                .env("CORBO_STDLIB_DIR", &library)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        let result = check();
+        assert!(!result.status.success());
+        let errors: serde_json::Value = serde_json::from_slice(&result.stderr).unwrap();
+        assert_eq!(errors.as_array().unwrap().len(), 1, "{errors}");
+        let report = &errors[0];
+        assert_eq!(report["code"], "E0203");
+        assert_eq!(report["secondary"].as_array().unwrap().len(), 2);
+        let suggestion = &report["suggestions"][0];
+        assert_eq!(suggestion["applicability"], "review");
+        let edit = &suggestion["edits"][0];
+        assert_eq!(edit["replacement"], right);
+        let start = edit["location"]["start"].as_u64().unwrap() as usize;
+        let end = edit["location"]["end"].as_u64().unwrap() as usize;
+        assert_eq!(&source[start..end], wrong);
+        let mut corrected = source;
+        corrected.replace_range(start..end, edit["replacement"].as_str().unwrap());
+        t.write("main.crb", &corrected);
+        success(check());
+    }
+}

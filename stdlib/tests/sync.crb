@@ -2,6 +2,18 @@
 use std::sync::Mutex;
 use std::sync::channel::{Channel,ChannelError};
 use std::{Option,Result};
+
+fn updated_clone(initial: read i64, increment: read i64) Mutex<i64> {
+    let mutex = Mutex<i64>::create(initial);
+    let peer = mutex.clone();
+    {
+        let guard = mutex.lock();
+        let value = guard.get() + increment;
+        guard.set(value);
+    }
+    return peer;
+}
+
 fn main() i64 {
     match Channel<i64>::open(0) { Result::Err(ChannelError::InvalidCapacity)=>{}, _=>{return 1;} }
     let sender=Channel<i64>::open(2)?.return(2);
@@ -13,13 +25,7 @@ fn main() i64 {
     let a=receiver.recv()?.return(6);
     let b=receiver.recv()?.return(7);
     match receiver.recv() {Option::None=>{},_=>{return 8;}}
-    let mutex=Mutex<i64>::create(a);
-    let peer=mutex.endpoint();
-    {
-        let guard=mutex.lock();
-        let value=guard.get()+b;
-        guard.set(value);
-    }
+    let peer = updated_clone(a, b);
     let next=peer.lock();
     return next.get();
 }

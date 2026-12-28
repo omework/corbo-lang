@@ -33,7 +33,7 @@ impl Engine<'_> {
         self.evolving_transaction(state, |_, state| {
             let incoming = state.reachable();
             // Validate the interface before changing any resource/predicate.
-            if contract
+            if contract.inherits.is_some_and(|i| i >= inputs.len() || !contract.alternatives.is_empty()) || contract
                 .alternatives
                 .iter()
                 .flatten()

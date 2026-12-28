@@ -205,12 +205,13 @@ impl Builder {
                     span: node.span(),
                 })
             }
-            "return_instruction" => {
-                cursor.expect("RETURN")?;
-                let value = if !cursor.is("SEMICOLON") {
-                    Some(self.expression(cursor.next()?)?)
-                } else {
+            "return_instruction" | "method_return_body" => {
+                let short = node.production_name() == "method_return_body";
+                cursor.expect(if short { "COLON" } else { "RETURN" })?;
+                let value = if !short && cursor.is("SEMICOLON") {
                     None
+                } else {
+                    Some(self.expression(cursor.expect("expression")?)?)
                 };
                 cursor.expect("SEMICOLON")?;
                 cursor.finish()?;

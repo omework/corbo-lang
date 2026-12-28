@@ -533,6 +533,53 @@ fn builds_structs_enums_and_annotations() {
     }
 }
 
+#[test]
+fn method_return_body_preserves_the_expression_and_original_source() {
+    let input = "struct Example { fn offset(self: read) usize: 0; }";
+    let Item::Struct(item) = Builder::new()
+        .item(&cst("struct_definition", input))
+        .unwrap()
+    else {
+        panic!()
+    };
+    let StructMember::Method(method) = &item.members[0] else {
+        panic!()
+    };
+    let [Statement::Return(ret)] = method.body.statements.as_slice() else {
+        panic!()
+    };
+    assert!(method.body.tail.is_none());
+    assert_eq!(method.body.syntax.production_name(), "method_return_body");
+    assert_eq!(ret.syntax, method.body.syntax);
+    assert_eq!(
+        Builder::new().build(&ret.syntax).unwrap(),
+        Node::Statement(Statement::Return(ret.clone()))
+    );
+    let value = ret.value.as_ref().unwrap();
+    assert_eq!(integer(value), "0");
+    assert_eq!(value.span().start as usize, input.find('0').unwrap());
+}
+
+#[test]
+fn method_return_body_requires_one_expression_and_a_terminator() {
+    for source in [
+        "fn offset(self) usize: ;",
+        "fn offset(self) usize: 0",
+        "fn offset(self) usize: return 0;",
+        "fn offset(self) usize: 0; 1;",
+    ] {
+        let mut grammar = crate::grammar::Parser::new(include_str!("../../corbo.ebnf"));
+        grammar.parse().unwrap();
+        let mut input = crate::cst::consumer::Source::new(source);
+        assert!(
+            crate::cst::consumer::Parser::new(grammar.grammar, &mut input)
+                .parse_production("method_definition")
+                .is_err(),
+            "{source}"
+        );
+    }
+}
+
 /// Verify construction can use already owned CST values and locations rather
 /// than an original source/parser session. This is the stage self-containment
 /// contract that later AST users rely on.
@@ -2086,4 +2133,21 @@ fn arrays_keep_the_initializer_once_and_distinguish_the_count_from_items() {
     };
     assert_eq!(list.elements.len(), 3);
     assert!(list.repeat.is_none());
+}
+
+/// Inheritance has one formal with its own source span, separate from a
+/// return alternative. The input spelling remains available for diagnostics.
+#[test]
+fn inherits_suffix_preserves_the_receiver_and_source_location() {
+    let source = "fn duplicate(self:read) Ticket\n    inherits self {return Ticket::new(self);}";
+    let method = cst("method_definition", source);
+    let mut cursor = Cursor::new(&method);
+    let header = Builder::new()
+        .method_header(cursor.expect("method_header_definition").unwrap())
+        .unwrap();
+    let clause = header.return_annotation.as_ref().unwrap();
+    assert_eq!(clause.relationship, ReturnRelationship::Inherits);
+    assert_eq!(clause.sources.len(), 1);
+    assert_eq!(clause.sources[0].path.segments[0].text, "self");
+    assert_eq!(clause.sources[0].span.line, 2);
 }

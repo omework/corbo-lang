@@ -12,14 +12,9 @@ pub struct ReadHalf {
     handle: u64;
     new(handle: read u64) { self.handle = handle; }
 
-    pub async fn read(self, buffer: [u8]) Result<usize,SocketError> {
-        unchecked { @c++ { corbo_offload_next(control->current); } }
-        return read_half(self.handle,buffer).await;
+    pub fn read(self, buffer: [u8]) Result<usize,SocketError> {
+        return receive_stream(self.handle,buffer);
     }
-}
-
-async fn read_half(handle: read u64, buffer: [u8]) Result<usize,SocketError> {
-    return receive_stream(handle,buffer);
 }
 
 /// A write uses the same OS descriptor. Only the socket owner closes it.
@@ -27,15 +22,10 @@ pub struct WriteHalf {
     handle: u64;
     new(handle: read u64) { self.handle = handle; }
 
-    pub async fn write(self, buffer: read [u8]) Result<usize,SocketError> {
+    pub fn write(self, buffer: read [u8]) Result<usize,SocketError> {
         if buffer.len() == 0 { return Result::Ok(0); }
-        unchecked { @c++ { corbo_offload_next(control->current); } }
-        return write_half(self.handle,buffer).await;
+        return send_stream(self.handle,buffer);
     }
-}
-
-async fn write_half(handle: read u64, buffer: read [u8]) Result<usize,SocketError> {
-    return send_stream(handle,buffer);
 }
 
 pub struct Connection {

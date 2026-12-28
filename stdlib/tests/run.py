@@ -105,6 +105,13 @@ EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust", "tls_trust"}
 
 
 NEGATIVE = {
+    "sync": [("sync_guard_escape", "E0403")],
+    "async_sync": [("async_sync_guard_escape", "E0403")],
+    "public_constructors": [("raw_guard", "E0204"), ("raw_half", "E0204")],
+    "async_tcp_split": [
+        ("async_tcp_split_overlap", "E0402"),
+        ("async_tcp_split_retain", "E0404"),
+    ],
     "tcp_split": [
         ("tcp_split_overlap", "E0402"),
         ("tcp_split_retain", "E0404"),

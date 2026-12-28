@@ -223,6 +223,7 @@ impl Backend {
                 resource_indices: Default::default(),
                 requirement_indices: Default::default(),
                 sequence_slots: Default::default(),
+                cleanup_inputs: Default::default(),
             }
             .lower()
             .map_err(|(node, kind)| vec![error(node, Some(key.clone()), kind)])?;
@@ -322,6 +323,7 @@ struct Lowerer<'a> {
     keys: &'a HashMap<BodyKey, usize>,
     resource_indices: std::cell::OnceCell<HashMap<usize, usize>>,
     requirement_indices: std::cell::OnceCell<HashMap<usize, usize>>,
+    cleanup_inputs: std::cell::RefCell<Vec<crate::ownership::InputRegion>>,
     sequence_slots: std::cell::RefCell<BTreeMap<NodeId, (SlotId, SlotId)>>,
 }
 impl Lowerer<'_> {
@@ -841,12 +843,11 @@ impl Lowerer<'_> {
                 };
                 match &located.instruction {
                     F::RuntimeExtent(_) => {}
-                    F::PublishStorage { sequence, item } => {
+                    F::PublishStorage { sequence, .. } => {
                         let (_, _, cell, _) =
                             self.sequence_layout(self.place_type(sequence, &types)?)?;
                         push(Instruction::PublishStorage {
                             sequence: self.place(sequence, &types)?,
-                            item: self.place(item, &types)?,
                             stride: cell.size,
                             prepared: self.sequence_slots.borrow()[&n].1,
                         });
@@ -1074,7 +1075,6 @@ impl Lowerer<'_> {
                             captures,
                             output: output_location,
                             attachments: self.attachments(&key, n)?,
-                            ownership: self.call_ownership(&key, operands, point, &types)?,
                             allocation_context: self.allocation_context(point),
                             is_send: self
                                 .program
@@ -1533,8 +1533,6 @@ impl Lowerer<'_> {
                                 result_site: site(AllocationKind::CallResult)?,
                                 result: self.call_destination((bid, ii), callee)?,
                                 attachments: self.attachments(callee, n)?,
-                                ownership: self
-                                    .call_ownership(callee, &arguments, point, &types)?,
                                 allocation_context: self.allocation_context(point),
                             });
                         }
@@ -1713,7 +1711,11 @@ impl Lowerer<'_> {
                 .iter()
                 .find(|p| p.descriptor)
                 .map(|p| p.slot),
-            ownership_inputs: self.ownership_inputs(&effects.key),
+            cleanup_inputs: self.cleanup_inputs.borrow().iter().map(|input| {
+                let parameter = effects.parameters.get(input.parameter)
+                    .ok_or_else(|| self.gap("missing input for planned cleanup"))?;
+                self.runtime_disposition(&crate::ownership::Place::whole(parameter.slot), &input.path, &types)
+            }).collect::<Result<_, _>>()?,
             slots: types.keys().next_back().map(|s| s.0 + 1).unwrap_or(0),
             allocations,
             prologue,

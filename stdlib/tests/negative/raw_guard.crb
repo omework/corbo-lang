@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::sync::MutexGuard;
+
+fn main() i64 {
+    let forged = MutexGuard<i64>::new(0);
+    return 42;
+}

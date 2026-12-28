@@ -77,6 +77,31 @@ fn syntax_and_names_supply_precise_edits() {
     }
 }
 #[test]
+fn inherits_diagnostics_distinguish_the_source_and_the_result() {
+    let d = report(
+        "check",
+        "struct T { new(x: retain i64) inherits x {} } fn main() {}",
+        "E0407",
+    );
+    assert!(d["message"].as_str().unwrap().contains("`retain`"), "{d}");
+    let d = report(
+        "check",
+        "fn empty(x: i64) inherits x {} fn main() {}",
+        "E0407",
+    );
+    assert!(
+        d["message"].as_str().unwrap().contains("unit result"),
+        "{d}"
+    );
+    let d = report(
+        "check",
+        "struct T { new() {} } fn bad(source: read T) T inherits source {return T::new();} fn main() {}",
+        "E0407",
+    );
+    assert!(d["message"].as_str().unwrap().contains("`source`"), "{d}");
+}
+
+#[test]
 fn typed_labels_and_transfer_sites() {
     let d = report("check", "fn main(){let x:i64=true;}", "E0301");
     assert_eq!(d["message"], "expected i64, found bool");

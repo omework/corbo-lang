@@ -74,6 +74,7 @@ pub(crate) fn select(
             arguments: vec![],
             is_async: false,
             return_contract: Some(super::ReturnContract {
+                inherits: None,
                 caller_scoped: false,
                 alternatives: vec![vec![super::ReturnSource::input(0)]],
             }),

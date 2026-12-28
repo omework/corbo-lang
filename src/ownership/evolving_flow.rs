@@ -783,6 +783,21 @@ where
                     cursor.resume(state, when)?;
                 }
                 InstructionEvent::Done { continuing, scope } => {
+                    // Establish the constructor's constraint on the actual
+                    // completed self. Ordinary returns must carry that fact.
+                    if let FlowInstruction::CompleteInitialization(result) = instruction
+                        && let Some(code) = self.effects.get(&point.body)
+                        && let Some(input) = code.return_contract.as_ref().and_then(|c| c.inherits)
+                    {
+                        let source = Place::whole(code.parameters[input].slot);
+                        let actual = engine.operand_evolving(state, &source)?;
+                        engine.inherit_constraints(
+                            state,
+                            &actual,
+                            result,
+                            self.state_entry.as_ref().map(|(_, entry)| entry),
+                        )?;
+                    }
                     if let Some(scope) = &scope {
                         self.emit(
                             engine,

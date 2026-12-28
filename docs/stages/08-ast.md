@@ -50,6 +50,33 @@ single grammar node. For `8 - 3 - 1`, the intermediate `8 - 3` binary node retai
 the enclosing additive production; its narrower `span` identifies its range.
 The retained `syntax.span()` can therefore be larger than the AST node's span.
 
+## Single-expression method bodies
+
+These method definitions have the same behavior.
+
+```corbo
+fn offset(self: read) usize: 0;
+
+fn offset(self: read) usize {
+    return 0;
+}
+```
+
+In [the grammar](../../src/corbo.ebnf), `method_definition` accepts
+`method_return_body = COLON, expression, SEMICOLON` wherever it accepts
+a method block. The expression is mandatory and can use parameters, calls,
+projections and operators. The colon follows the complete header, including
+any return annotation. Free functions and constructors keep their block
+syntax. The storage callback keeps its own signature requirements, so a
+provider returning zero can write `system fn offset(self) usize: 0;`.
+
+The [method builder](../../src/ast/builder/declarations.rs) creates a
+`Block` containing one `Statement::Return` and no tail expression. Both
+nodes retain the original `method_return_body` CST and span. The returned
+expression keeps its own narrower span. No synthetic tokens are added.
+The normal return pipeline checks types and ownership, plans storage and
+emits the return. The shorthand does not imply compile-time evaluation.
+
 ## Conversion mechanics
 
 - A cursor reads recognized CST children and skips only explicitly marked trivia.

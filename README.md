@@ -126,6 +126,7 @@ tracks the platform and external dependency checks separately.
 ### 2. Syntax analysis
 
 - [x] Implement staged CST parsing, the AST model and CST-to-AST construction.
+- [x] Compile [single-expression methods](docs/stages/08-ast.md#single-expression-method-bodies) such as `fn offset(self: read) usize: 0;` through the ordinary return pipeline.
 - [x] Compile the grammar once per package build and dispatch CST continuations by production and position. See [Stage 97](docs/stages/97-transition-network.md) and the [hex measurement](docs/measurements/101-transition-network.md).
 - [ ] Audit every grammar production against the parser.
 - [ ] Extend the independent grammar oracle to all syntax categories.
@@ -245,6 +246,8 @@ scope, [API replacements](stdlib/MIGRATION.md#public-api-replacements) and [vali
 - [x] Check calls against declared signatures, link each result to its separately validated body and check loop convergence. [Stage 91](docs/stages/91-recursion-and-call-state.md) covers recursive convergence and nonreturning calls.
 - [ ] Express input-dependent lengths and bounds in callable contracts. Arbitrary constructors can still leave sequence lengths unknown.
 - [x] Allow contracts to create fresh invocation-local state entries through shared construction primitives, preserving definitive struct fields, variant payloads, cleanup and original construction evidence. See [Stage 82](docs/stages/82-callable-levels.md).
+- [x] Pass cleanup decisions through existing bindings and omit duplicate validated checks in generated code. See [Stage 128](docs/stages/128-backend-boundary.md).
+- [x] Resolve `inherits input` on constructors, methods and functions. Track guarded masking sets through moves and finalization. See [Stage 127](docs/stages/127-inherits.md).
 - [x] Add provisional suffix return annotations for whole-input identity/containment through grammar, CST, AST, saved signatures/callables, ownership conformance and native execution. See [Stage 83](docs/stages/83-return-annotations.md).
 - [x] Permit independent annotated paths and preserve exact resolved input field paths, alternatives and together groups.
 - [x] Preserve scalar closure results, chained position requirements and exact byte selections across calls. See [Stage 91](docs/stages/91-recursion-and-call-state.md#call-results-across-independent-body-proofs).

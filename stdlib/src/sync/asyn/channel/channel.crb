@@ -1,26 +1,44 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Async endpoints use the same FIFO and close contract as blocking endpoints.
-use std::sync::channel::{Channel,ChannelError};
+//! Each async endpoint owns one bounded FIFO endpoint.
+use std::sync::channel;
+use std::sync::channel::ChannelError;
 use std::{Option,Result};
 
 #(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
-pub async fn send(output: Channel<T>, value: read T) Result<(),ChannelError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return write_item(output,value).await;
+pub struct Channel {
+    inner: channel::Channel<T>;
+
+    pub new(endpoint: retain channel::Channel<T>)
+    #(return: endpoint) { self.inner = endpoint; }
+
+    pub fn open(capacity: read usize) Result<Channel<T>,ChannelError> {
+        let endpoint = channel::Channel<T>::open(capacity)?;
+        return Result::Ok(Channel<T>::new(endpoint));
+    }
+
+    pub fn endpoint(self: read) Channel<T> {
+        return Channel<T>::new(self.inner.endpoint());
+    }
+
+    pub async fn send(self, value: read T) Result<(),ChannelError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return write_item(self.inner,value).await;
+    }
+
+    pub async fn recv(self) Option<T> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return read_item(self.inner).await;
+    }
+
+    pub fn close(self) { self.inner.close(); }
 }
 
 #(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
-async fn write_item(output: Channel<T>, value: read T) Result<(),ChannelError> {
+async fn write_item(output: channel::Channel<T>, value: read T) Result<(),ChannelError> {
     return output.send(value);
 }
 
 #(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
-pub async fn recv(input: Channel<T>) Option<T> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return read_item(input).await;
-}
-
-#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
-async fn read_item(input: Channel<T>) Option<T> {
+async fn read_item(input: channel::Channel<T>) Option<T> {
     return input.recv();
 }

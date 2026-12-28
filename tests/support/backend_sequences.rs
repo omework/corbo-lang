@@ -57,7 +57,6 @@ fn sequence_cleanup_callbacks_receive_the_saved_region_capacity() {
         .find(|(_, f)| f.key.declaration == declaration)
         .unwrap();
     assert!(forward.requirements.is_empty());
-    let ownership = vec!["true"; forward.ownership_inputs.len()].join(",");
     let source = format!(
         r#"
 #include <corbo/runtime.h>
@@ -82,8 +81,7 @@ int main() noexcept {{
  bind_backing(stack,component(stack,data,bytes),view(stack,original_bytes,0,0,1),0);
  clear_cell(stack,root,items);bind_backing(stack,component(stack,root,items),elements,1);
  auto live=corbo_stack_info(stack).live_slots;
- const bool ownership[]={{ {ownership} }};
- (void)f{function}(stack,Ref{{}},root,argument_payload(root),ownership,8192);
+ (void)f{function}(stack,Ref{{}},root,argument_payload(root),8192);
  assert(load(stack,count,K{{64,0}})==1);assert(inherited_allocations==1);
  assert(corbo_stack_info(stack).live_slots==live);
  release(stack,original_bytes);release(stack,elements);release(stack,root);corbo_stack_reclaim(stack);corbo_stack_close(stack);
@@ -194,7 +192,6 @@ fn nonempty_sequence_callbacks_preserve_temporarily_acquired_elements_and_cross_
         .find(|(_, f)| f.key.declaration == decl)
         .unwrap();
     assert!(consume.requirements.is_empty());
-    let ownership = vec!["true"; consume.ownership_inputs.len()].join(",");
     let cpp = module.emit_cpp();
     let source = format!(
         r#"
@@ -222,8 +219,7 @@ int main() noexcept {{
  }}
  assert(load(other,second,K{{64,0}})==0);
  assert(component(stack,two,element).definitive);
- const bool ownership[]={{ {ownership} }};
- (void)f{function}(stack,Ref{{}},root,argument_payload(root),ownership);
+ (void)f{function}(stack,Ref{{}},root,argument_payload(root));
  assert(load(other,first,K{{64,0}})==1);assert(load(other,second,K{{64,0}})==1);
  release(other,remote_item);release(other,counters);release(stack,data);release(stack,root);
  corbo_stack_reclaim(other);corbo_stack_close(other);corbo_stack_reclaim(stack);corbo_stack_close(stack);
@@ -281,7 +277,6 @@ fn recursive_sequence_callbacks_visit_each_owned_descendant_once() {
         .find(|(_, f)| f.key.declaration == decl)
         .unwrap();
     assert!(consume.requirements.is_empty());
-    let ownership = vec!["true"; consume.ownership_inputs.len()].join(",");
     let cpp = module.emit_cpp();
     let source = format!(
         r#"
@@ -304,8 +299,7 @@ int main() noexcept {{
  }}
  bind_backing(stack,component(stack,nodes[0],children),first_level,2);
  bind_backing(stack,component(stack,nodes[1],children),second_level,1);
- const bool ownership[]={{ {ownership} }};
- (void)f{function}(stack,Ref{{}},root,argument_payload(root),ownership);
+ (void)f{function}(stack,Ref{{}},root,argument_payload(root));
  for(unsigned i=0;i<4;++i)assert(load(other,view(other,counters,i*8,8,8),K{{64,0}})==1);
  release(stack,second_level);release(stack,first_level);release(stack,root);release(other,counters);
  corbo_stack_reclaim(other);corbo_stack_close(other);corbo_stack_reclaim(stack);corbo_stack_close(stack);
@@ -533,6 +527,32 @@ fn unique_method_keys_reuse_the_frozen_receiver_and_nested_sequence() {
 }
 
 const VECTOR: &str = include_str!("../../stdlib/src/collections.crb");
+
+#[test]
+fn method_return_body_uses_normal_calls_storage_and_restitution() {
+    returns(
+        r#"
+        #(datastack:region_size=1K)
+        struct Items: storage<i64>(data) {
+            data: [i64];
+            new() {}
+            system fn offset(self) usize: 0;
+            fn first(self) i64 #(return: partial self.data): self.data[0];
+            fn add(self: read, n: i64) i64: n + 2;
+        }
+        fn main() i64 {
+            let items = Items::new();
+            items.new(39);
+            {
+                let item := items.first();
+                item += 1;
+            }
+            let value = items.data[0];
+            return items.add(value);
+        }"#,
+        42,
+    );
+}
 
 #[test]
 fn storage_provider_scalar_loop_preserves_sources_and_restitution() {

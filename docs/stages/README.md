@@ -8,6 +8,8 @@ failure behavior, and relevant tests. Planned work is identified explicitly.
 
 | Component | Input | Output | Documentation |
 | --- | --- | --- | --- |
+| Backend execution boundary | Validated placements, calls and cleanup decisions | Single binding interface for generated calls | [128 — Backend boundary](128-backend-boundary.md) |
+| Constraint inheritance | `inherits` suffix and resolved input | Guarded masking membership and ordinary result placement | [127 — Inheritance](127-inherits.md) |
 | Grammar preparation | EBNF text | `grammar::Grammar` | [01 — Grammar](01-grammar.md) |
 | Source reader | Source text | Located, buffered `cst::Char` values | [02 — Source](02-source.md) |
 | Character consumer | `cst::Node::Char` | Named character views | [03 — Characters](03-characters.md) |

@@ -84,6 +84,25 @@ measurements below describe the earlier migration run.
 
 ## Execution and synchronization
 
+The [paired module convention](../design/stdlib-async.md) makes the
+execution mode part of the imported type. Async File, Channel, Mutex,
+TCP and UDP endpoints own their blocking counterpart. The Windows
+`receive_timeout` operation accepts the async PlatformSocket. The typed
+endpoint stays acquired until the pending operation completes. Construction
+from an existing endpoint transfers that endpoint with `retain`. Reading
+local metadata and creating a peer endpoint stay synchronous.
+
+A fallible factory can propagate the original error with `?` and place the
+successful payload inside a different returned aggregate. The shared
+[placement fallback](../../src/memory/planner/fallback.rs) checks each exit
+where the allocation survives. A child in the outgoing tree must have a
+live parent edge into result storage at that exit. Every such exit must
+use the caller result at offset zero as its root. The parents may differ
+between exits. The original reservation stays attached to the caller
+result, preserving its address and cleanup. The backend test
+`propagated_error_and_rewrapped_success_keep_the_original_result_alive`
+observes both exits and counts cleanup.
+
 Keep application entry synchronous. The [local execution client](../../stdlib/tests/executor.crb)
 uses `task(local).join()` to drive a fresh Future on the calling thread.
 The [synchronization client](../../stdlib/tests/async_sync.crb) supplies
@@ -115,8 +134,9 @@ shutdown. A custom scheduler supplies the existing blocking hook.
   use this mechanism. Unix reads use one-shot kqueue or epoll readiness.
   On Windows the socket owns its completion port. A timed receive cancels and
   drains the exact OVERLAPPED operation before its buffer can be restituted.
-- Mutex and bounded FIFO channel endpoints explicitly share native
-  synchronization resources in std. Their current payload contract is
+- `Mutex.clone()` shares a single lock and protected value. Each clone
+  and active guard keeps the resource alive. Channel endpoints use
+  `Channel.endpoint()` to share the bounded FIFO. Their current payload contract is
   integer types. A mutex guard owns a logical gate until cleanup, including
   across worker changes. No OS mutex is held across polls. Channel close
   wakes waiters, rejects new sends and lets receivers drain queued values.

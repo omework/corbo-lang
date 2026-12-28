@@ -563,6 +563,11 @@ impl Engine<'_> {
         }
         state.update_position(to.clone(), facts).map_err(invalid)?;
         for field in fields {
+            // Membership belongs to a stack layer, never to the bytes being
+            // restored to its predecessor. Only the descriptor side travels.
+            if matches!(field, StructuralField::MaskMember(_)) {
+                continue;
+            }
             if matches!(field, StructuralField::Resource(_)) {
                 // Memberships are retargeted below. Clear the destination on
                 // precisely the copied reach first: a previous value at this
