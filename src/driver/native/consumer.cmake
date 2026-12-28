@@ -15,12 +15,9 @@ endif()
 # Keep third-party usage requirements off the runtime translation units.
 add_library(corbo_runtime_objects OBJECT src/platform.cpp src/memory.cpp src/async.cpp)
 target_include_directories(corbo_runtime_objects PRIVATE include)
-add_executable(corbo_program program.cpp $<TARGET_OBJECTS:corbo_runtime_objects>)
-target_include_directories(corbo_program PRIVATE include)
-target_compile_features(corbo_program PRIVATE cxx_std_17)
-set_target_properties(corbo_program PROPERTIES
-    CXX_EXTENSIONS OFF OUTPUT_NAME program
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out/$<CONFIG>")
+# Only generated application inputs and their private outputs live here.
+# The driver can invalidate them without disturbing the other targets.
+add_subdirectory(program corbo_app_private)
 
 # Use the configured directory tree. An alias gives an existing library a
 # second name and must not introduce a second automatic candidate.

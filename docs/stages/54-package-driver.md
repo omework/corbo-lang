@@ -200,8 +200,8 @@ Native builds use `--cxx`, then the executable named by `CXX`, then `c++`. The v
 is one executable path, not shell text or a flags string. The C++17/pthread runtime
 header and readable source files are embedded at Rust build time with include_str;
 there is one maintained runtime source in `stdlib/native/runtime/`. Installed compilers extract
-those inputs into a private build workspace and compile emitted C++ with them,
-without depending on this checkout or a separately installed runtime archive.
+those inputs into a private build workspace and compile or reuse the matching
+native objects without depending on this checkout or a separate runtime archive.
 Only packages with CMake dependencies need CMake. They use the same emitted
 source and runtime with a generated CMake consumer after emission.
 The default package artifact is `PACKAGE/build/[bin.name or package.name]`, even
@@ -214,6 +214,35 @@ the std synchronization header to native builds. Cross builds need an
 explicit target compiler. See [Stage 115](115-stdlib-completion.md) for
 execution coverage. `-o` is relative
 to the invoking working directory and requires an existing parent directory.
+
+### Direct runtime object cache
+
+Without a CMake dependency, the native driver compiles the emitted program
+on each build. It checks [cached objects](../../src/driver/native/runtime.rs)
+for the platform, memory and async runtime units separately. The cache lives
+under `native-runtime-v1` in the [package cache](#manifest-and-dependency-identities)
+selected by `CORBO_CACHE_DIR`. A program edit leaves its key unchanged.
+
+The key covers the embedded runtime sources and headers, target OS and
+architecture, compiler command, resolved executable metadata where available,
+compiler version, runtime flags, SDK selection and relevant toolchain and
+include environment. A profile change produces a separate set of objects.
+The generated program keeps its own flags. Runtime units still compile with
+exception support and retain their original link order.
+
+On a hit the driver checks the entry's checksum and copies the object to the
+private build workspace. On Unix it also checks ownership and write permissions.
+Use a trusted cache directory. Checksums detect accidental damage. They do
+not authenticate a toolchain or its outputs. Missing or damaged entries
+rebuild individually. Successful linking precedes atomic publication of each
+new cache entry. A cache write failure leaves the completed build usable.
+
+CMake owns a [separate runtime object target](123-cmake-dependencies.md#builds-caching-and-limits)
+so its own configuration and target requirements continue to apply. Neither
+build path shares objects with the other. The driver cannot detect arbitrary
+in-place changes to external system headers or compiler wrappers. Use a fresh
+cache directory after such changes. [CLI regressions](../../tests/packages/incremental.rs)
+cover program edits, damaged entries and profile isolation.
 
 ### macOS SDK selection
 
@@ -374,8 +403,10 @@ The compilation root includes the normal CLI invocation and disposal of its
 completed Program. Children cover package loading; grammar/CST/AST/Program
 assembly; symbols; types and their existing subpasses; ownership; memory;
 constants; backend IR; C++ emission; and native work. Native children distinguish
-setup, generated-program compilation, each runtime source and linking. Retried
-SDK builds produce additional observations rather than hiding repeated work.
+setup, generated-program compilation and linking. Direct builds emit
+`native.runtime.lookup` per object and `native.runtime.platform`,
+`native.runtime.memory` or `native.runtime.async` only for actual compiles.
+CMake reports configuration and build times. SDK retries produce additional spans.
 
 Inclusive durations contain their child durations. Subtract only direct children
 to calculate self wall time; do not sum inclusive parent and child rows as

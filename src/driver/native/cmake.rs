@@ -40,7 +40,7 @@ impl Consumer<'_> {
             .collect::<Vec<_>>();
         writeln!(
             script,
-            "set_property(SOURCE program.cpp APPEND PROPERTY COMPILE_OPTIONS {})",
+            "set_property(SOURCE program/program.cpp TARGET_DIRECTORY corbo_program APPEND PROPERTY COMPILE_OPTIONS {})",
             generated.join(" ")
         )
         .unwrap();
@@ -81,7 +81,8 @@ impl Consumer<'_> {
 
     pub(super) fn compile(
         &self,
-        files: &[(&str, &str)],
+        runtime: &[(&str, &str)],
+        cpp: &str,
         executable: &Path,
         sdk: Option<&Path>,
     ) -> Result<Output, PackageError> {
@@ -142,6 +143,8 @@ impl Consumer<'_> {
         // CMake handles dependencies outside the declared source trees.
         // Reconfigure even on a hit so its own input checks can run.
         script.hash(&mut hash);
+        let program_script = include_str!("program.cmake");
+        program_script.hash(&mut hash);
         for arg in configure.get_args() {
             arg.hash(&mut hash);
         }
@@ -175,8 +178,36 @@ impl Consumer<'_> {
             .map_err(|e| PackageError::io(&cache, e))?;
         lock.lock().map_err(|e| PackageError::io(&cache, e))?;
         write_changed(&source.join("CMakeLists.txt"), &script)?;
-        for (file, text) in files {
+        for (file, text) in runtime {
             write_changed(&source.join(file), text)?;
+        }
+        let program = source.join("program");
+        write_changed(&program.join("CMakeLists.txt"), program_script)?;
+        let unit = program.join("program.cpp");
+        let binary = build
+            .join("out")
+            .join(config)
+            .join(executable.file_name().unwrap());
+        // Make may miss same-tick changes. Invalidate this target before
+        // replacing its input, including when reverting a failed edit. Only
+        // the private consumer output is discarded, never the published file.
+        if !fs::read(&unit).is_ok_and(|bytes| bytes == cpp.as_bytes()) {
+            let objects = build.join("corbo_app_private");
+            // Dependencies can place their own artifacts under out/. Only
+            // remove our staging file there, preserving other products.
+            if objects
+                .try_exists()
+                .map_err(|e| PackageError::io(&objects, e))?
+            {
+                fs::remove_dir_all(&objects).map_err(|e| PackageError::io(&objects, e))?;
+            }
+            if binary
+                .try_exists()
+                .map_err(|e| PackageError::io(&binary, e))?
+            {
+                fs::remove_file(&binary).map_err(|e| PackageError::io(&binary, e))?;
+            }
+            super::write_atomic(&unit, cpp)?;
         }
         configure.arg("-S").arg(&source).arg("-B").arg(&build);
         let output = invoke(&mut configure, &cache, "native.cmake.configure")?;
@@ -194,10 +225,6 @@ impl Consumer<'_> {
             "native.cmake.build",
         )?;
         if output.status.success() {
-            let binary = build
-                .join("out")
-                .join(config)
-                .join(executable.file_name().unwrap());
             fs::copy(&binary, executable).map_err(|e| PackageError::io(&binary, e))?;
         }
         Ok(output)
@@ -205,18 +232,19 @@ impl Consumer<'_> {
 }
 
 /// Make generators can miss two writes in the same timestamp tick. Include
-/// dependency contents and the emitted inputs before selecting a build tree.
+/// dependency contents and embedded runtime in the configuration key.
+/// The application changes independently inside the locked build tree.
 /// Compute this once, even when the SDK probe retries several configurations.
 pub(super) fn input_key(
     projects: &NativeProjects,
     root: &Path,
     output: &Path,
-    files: &[(&str, &str)],
+    runtime: &[(&str, &str)],
 ) -> Result<u64, PackageError> {
     let output = crate::package::absolute(output)?;
     let build = root.join("build");
     let mut hash = std::collections::hash_map::DefaultHasher::new();
-    files.hash(&mut hash);
+    runtime.hash(&mut hash);
     let mut pending = projects.directories.keys().cloned().collect::<Vec<_>>();
     let mut buffer = [0; 65536];
     while let Some(dir) = pending.pop() {

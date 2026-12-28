@@ -4352,3 +4352,18 @@ successful fallback and validates it against the current SDK installation.
 overrides and error handling. The [build-only profile](stages/123-cmake-dependencies.md#macos-build-measurement)
 records one configure on a cache hit. The first incompatible build still
 has to discover a working SDK.
+
+## CLI-006 — Editing one Corbo instruction rebuilt all native objects
+
+**Fixed.** In the [fmt reproducer](stages/123-cmake-dependencies.md#editing-one-instruction),
+changing the argument of `formatted_length` created a new CMake tree because
+the key included all emitted C++. Direct builds also discarded every
+runtime object with the temporary workspace.
+
+CMake now compares the application separately under the configuration lock,
+invalidating its private target on a byte change. Direct builds use an
+[object cache](stages/54-package-driver.md#direct-runtime-object-cache)
+with separate entries for platform, memory and async. [Regression tests](../tests/packages/incremental.rs)
+cover reuse, a failed edit and recovery, preserving a library in the output
+directory, profile isolation and damaged cache repair. Changes to declared
+dependency content can still invalidate a full CMake configuration.

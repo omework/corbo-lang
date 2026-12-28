@@ -133,7 +133,8 @@ fn macos_sdk_selection_respects_overrides_and_build_context() {
         &[],
         &["default", THREE, THREE, THREE, THREE, THREE],
     );
-    build(&t, "direct.crb", THREE, &[], &[THREE; 5]);
+    // The warm build compiles the program and links cached runtime objects.
+    build(&t, "direct.crb", THREE, &[], &[THREE; 2]);
     build(&t, "app", TWO, &[], &[TWO]);
 }
 

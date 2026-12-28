@@ -187,6 +187,7 @@ tracks the platform and external dependency checks separately.
 - [x] Report [source-backed diagnostics](docs/stages/124-diagnostics-and-lsp.md) through the CLI, JSON and `corboc explain`.
 - [x] Run the shared check pipeline on unsaved files through `corboc lsp` and serve editor requests over stdio.
 - [x] Build local and pinned Git [CMake libraries](docs/stages/123-cmake-dependencies.md) and call them from checked Corbo wrappers with explicit native blocks.
+- [x] Reuse [direct runtime objects](docs/stages/54-package-driver.md#direct-runtime-object-cache) and [configured CMake targets](docs/stages/123-cmake-dependencies.md#builds-caching-and-limits) when generated Corbo code changes.
 - [x] Remember a [working macOS SDK](docs/stages/54-package-driver.md#macos-sdk-selection) across native builds and respect explicit SDK settings.
 - [x] Emit closures and function-value bindings, parameters and results.
 - [x] Emit indirect callable invocation and captured descriptors.

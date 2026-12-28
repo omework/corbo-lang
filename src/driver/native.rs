@@ -1,5 +1,6 @@
 //! Native artifact construction and atomic publication, using packaged runtime sources.
 mod cmake;
+mod runtime;
 #[cfg(target_os = "macos")]
 mod sdk;
 use crate::package::{Graph, PackageError};
@@ -34,17 +35,17 @@ fn parent(path: &Path) -> &Path {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
 }
-pub(super) fn write_atomic(path: &Path, text: &str) -> Result<(), PackageError> {
+pub(super) fn write_atomic(path: &Path, data: impl AsRef<[u8]>) -> Result<(), PackageError> {
     let work = workspace(parent(path))?;
     let file = work.0.join("payload");
-    std::fs::write(&file, text).map_err(|e| PackageError::io(&file, e))?;
+    std::fs::write(&file, data).map_err(|e| PackageError::io(&file, e))?;
     std::fs::rename(file, path).map_err(|e| PackageError::io(path, e))
 }
 pub(super) fn build(
     path: &Path,
     cpp: &str,
     graph: &Graph,
-    _cache: &Path,
+    cache: &Path,
     cxx: Option<&std::ffi::OsStr>,
     optimization: &super::profile::OptimizationOptions,
     target: crate::program::Target,
@@ -52,7 +53,7 @@ pub(super) fn build(
     let setup_timing = crate::timing::Span::new("native.setup");
     let work = workspace(parent(path))?;
     let src = work.0.join("src");
-    let files = [
+    let runtime = [
         (
             "include/corbo/runtime.h",
             include_str!("../../stdlib/native/runtime/include/corbo/runtime.h"),
@@ -77,10 +78,9 @@ pub(super) fn build(
             "src/async.cpp",
             include_str!("../../stdlib/native/runtime/src/async.cpp"),
         ),
-        ("program.cpp", cpp),
     ];
     if graph.native.directories.is_empty() {
-        for (file, text) in files {
+        for (file, text) in runtime.into_iter().chain([("program.cpp", cpp)]) {
             let path = work.0.join(file);
             std::fs::create_dir_all(path.parent().unwrap())
                 .and_then(|_| std::fs::write(&path, text))
@@ -135,7 +135,7 @@ pub(super) fn build(
             root,
             compiler: &compiler,
             compiler_version: &version,
-            inputs: cmake::input_key(&graph.native, root, path, &files)?,
+            inputs: cmake::input_key(&graph.native, root, path, &runtime)?,
             target,
             profile: optimization.profile,
             flags: &flags,
@@ -144,8 +144,18 @@ pub(super) fn build(
     drop(setup_timing);
     let compile = |sdk: Option<&Path>| -> Result<std::process::Output, PackageError> {
         if let Some(consumer) = &consumer {
-            return consumer.compile(&files, &executable, sdk);
+            return consumer.compile(&runtime, cpp, &executable, sdk);
         }
+        let directory = runtime::directory(
+            cache,
+            &runtime,
+            &compiler,
+            &version,
+            &flags.runtime,
+            target,
+            sdk,
+        );
+        let mut pending = Vec::new();
         let mut objects = vec![];
         for (index, source) in [
             work.0.join("program.cpp"),
@@ -157,6 +167,16 @@ pub(super) fn build(
         .enumerate()
         {
             let object = work.0.join(format!("unit{index}.o"));
+            if index != 0 {
+                let entry = directory.join(source.file_stem().unwrap());
+                if crate::timing::measure("native.runtime.lookup", || {
+                    runtime::restore(&entry, &object)
+                }) {
+                    objects.push(object);
+                    continue;
+                }
+                pending.push((entry, object.clone()));
+            }
             let mut command = Command::new(&compiler);
             command
                 .args(if index == 0 {
@@ -197,8 +217,14 @@ pub(super) fn build(
         if let Some(sdk) = sdk {
             command.arg("-isysroot").arg(sdk);
         }
-        crate::timing::measure("native.link", || command.output())
-            .map_err(|e| PackageError::new(path, format!("C++ linker {:?}: {e}", compiler)))
+        let output = crate::timing::measure("native.link", || command.output())
+            .map_err(|e| PackageError::new(path, format!("C++ linker {:?}: {e}", compiler)))?;
+        if output.status.success() {
+            for (entry, object) in pending {
+                runtime::save(&entry, &object);
+            }
+        }
+        Ok(output)
     };
     #[cfg(not(target_os = "macos"))]
     let output = compile(None)?;
@@ -208,7 +234,7 @@ pub(super) fn build(
         && !(consumer.is_some() && std::env::var_os("CMAKE_TOOLCHAIN_FILE").is_some())
     {
         sdk::compile(
-            _cache,
+            cache,
             &compiler,
             &version,
             &flags,
