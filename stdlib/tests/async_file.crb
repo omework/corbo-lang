@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use std::io::asyn;
+use std::io::asyn::File;
 use std::io::{FileMode,FilePerm};
 
 #(datastack:region_size=4K)
 struct Data { bytes:[u8]; new(){self.bytes.push(42);} }
 
 async fn task() i64 {
-    let fd = asyn::create("a",FileMode::READ_WRITE,FilePerm::Perm(384)).await?.return(1);
+    let fd = File::create("a",FileMode::READ_WRITE,FilePerm::Perm(384)).await?.return(1);
     let data = Data::new();
-    let written = asyn::write(fd,data.bytes).await?.return(2);
+    let written = fd.write(data.bytes).await?.return(2);
     if written != 1 {return 3;}
     data.bytes[0] = 0;
-    let n = asyn::read_at(fd,data.bytes,0).await?.return(4);
+    let n = fd.read_at(data.bytes,0).await?.return(4);
     if n != 1 || data.bytes[0] != 42 {return 5;}
-    asyn::delete("a").await?.return(6);
+    File::delete("a").await?.return(6);
     return 42;
 }
 fn main() i64 {return task().join();}

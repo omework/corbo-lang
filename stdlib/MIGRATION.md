@@ -13,7 +13,7 @@ signatures does not count as completion. A completed API must pass the shared
 source-to-binary pipeline and have meaningful behavior tests.
 
 From the repository root, run
-`python3 stdlib/tests/inventory.py ../corboc-rs/target/release/corboc-rs`.
+`python3 stdlib/tests/inventory.py ../corboc-rs/target/release/corboc`.
 Adding `--reference /path/to/original/stdlib/src` also verifies the historical
 digest if you have the pre-migration tree.
 
@@ -29,9 +29,9 @@ retained for the reference's Go Zstandard adaptations.
 All 107 historical source files have a port or an explicit replacement in
 the current model. This inventory measures module coverage. The original
 reference-based APIs and the new contracts are not interchangeable. See
-[Stage 115](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/115-stdlib-completion.md) for all review decisions,
+[Stage 115](../docs/stages/115-stdlib-completion.md) for all review decisions,
 limits and the distinction between public clients and internal fixtures.
-[Stage 122](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/122-partial-parameters-and-tcp.md) covers the
+[Stage 122](../docs/stages/122-partial-parameters-and-tcp.md) covers the
 restored partial input pipeline, TCP split, cleanup checks and target matrix.
 
 | Evidence | Original files | Meaning |
@@ -58,8 +58,9 @@ Native Windows permission verification remains a platform test requirement.
 | StringValue, VectorValue and BoundedString | Use `std::String` and `std::Vector<T>`. Configure the backing region at construction. Use `as_bytes()` for bounded read access or `range()` for a narrowed String. |
 | Vector pop | Acquire the last item, end that acquisition and call `drop_last()`. Clone an object explicitly if it must survive removal. |
 | Pool, PoolError and HashMap at the root | Import from `std::collections`. Pool slots survive the end of a scoped A. |
-| Separate async File, socket, mutex and channel types | Pass the same owner to the operations in the corresponding `asyn` module. See [files](tests/async_file.crb), [TCP](tests/async_tcp.crb), [UDP](tests/async_udp.crb) and [synchronization](tests/async_sync.crb). |
-| Async TCP connection split | Acquire both halves with [connection.split()](tests/tcp_split.crb). Each half drives its own operation on the original socket. |
+| Separate async File, socket, mutex and channel types | Import the matching type from `asyn` and await its methods. [Module pairs](../docs/design/stdlib-async.md) list the new import paths. See [files](tests/async_file.crb), [TCP](tests/async_tcp.crb), [UDP](tests/async_udp.crb) and [synchronization](tests/async_sync.crb). |
+| Async TCP connection split | Acquire both halves with [connection.split()](tests/async_tcp_split.crb). Each half drives its own operation on the original socket. |
+| Mutex sharing | Replace `mutex.endpoint()` with `mutex.clone()`. Clones share one lock and protected value. |
 | MutexGuard ref and mut_ref | Use `get()` and `set(value)` while the guard owns access. The current payloads are integers. |
 | SendError carrying an unsent item | Sending reads the integer. The caller keeps its value on both success and `ChannelError::Closed`. |
 | Individual HTTP Header values | `Headers.name(i)` and `Headers.value(i)` return bounded byte selections. |
@@ -75,13 +76,13 @@ Native Windows permission verification remains a platform test requirement.
   with its contents intact. Check capacity with `next_slot()` before
   insertion. Only clear and pool destruction finalize stored items.
 - Keep maps scalar-valued and synchronization payloads integer-valued.
-  [Primitive extensions](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/117-primitive-extensions.md) let
+  [Primitive extensions](../docs/stages/117-primitive-extensions.md) let
   primitive and user-defined keys satisfy the same method requirements.
   Pool, A and HashMap are ordinary types under std::collections. No hidden
   native type bindings or implicit object duplication.
-- [String.range](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/118-narrow.md) returns String over the same
+- [String.range](../docs/stages/118-narrow.md) returns String over the same
   bytes and traps on invalid UTF-8 boundaries. String.slice retains its
-  recoverable byte result. [String.split](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/119-string-split.md)
+  recoverable byte result. [String.split](../docs/stages/119-string-split.md)
   now returns `scope StringSplit` over the original bytes. The standalone
   split functions still return `Split` with an owned snapshot.
 - Removed `BoundedString` and `BoundedStringError`. The original inline
@@ -89,7 +90,7 @@ Native Windows permission verification remains a platform test requirement.
   [String storage](README.md#string-storage) now provides that placement.
   Callers that need recoverable rejection must check the input byte length
   before clearing or appending to a String.
-- [Iterator mapping](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/120-iterator-map.md) infers the output
+- [Iterator mapping](../docs/stages/120-iterator-map.md) infers the output
   from the mapper. Replace `map_into(Into<U>::new(), f)` with `map(f)` or
   `map<U>(f)`. Remove the marker argument from `map_scoped` too. A scoped
   Handle still carries the capturing mapper.
@@ -109,17 +110,17 @@ Native Windows permission verification remains a platform test requirement.
 
 ### Earlier evidence
 
-The [initial migration](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/107-stdlib-migration.md),
-[scoped handles](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/108-scoped-handles.md),
-[buffered streams](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/109-buffered-streams.md),
-[streaming codecs](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/110-stdlib-streams-and-keys.md),
-[record tests](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/111-stdlib-records-and-verification.md),
-[HTTP](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/112-http-streams.md),
-[sockets](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/113-blocking-sockets.md) and
-[storage providers](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/114-storage-providers.md) preserve
-the intermediate limitations. See the [issue ledger](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/ISSUES.md)
+The [initial migration](../docs/stages/107-stdlib-migration.md),
+[scoped handles](../docs/stages/108-scoped-handles.md),
+[buffered streams](../docs/stages/109-buffered-streams.md),
+[streaming codecs](../docs/stages/110-stdlib-streams-and-keys.md),
+[record tests](../docs/stages/111-stdlib-records-and-verification.md),
+[HTTP](../docs/stages/112-http-streams.md),
+[sockets](../docs/stages/113-blocking-sockets.md) and
+[storage providers](../docs/stages/114-storage-providers.md) preserve
+the intermediate limitations. See the [issue ledger](../docs/ISSUES.md)
 for fixes and decisions. Raw sequence transfer and provider construction
-retain separate contracts. [Old reproducers](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/reproducers/std-freeze/README.md)
+retain separate contracts. [Old reproducers](../docs/reproducers/std-freeze/README.md)
 document the original failures.
 
 ## File inventory
@@ -213,7 +214,7 @@ The second column names the current implementation or the evidence for its repla
 | `iter/iter.crb` | Native — scoped Iter, Filter, Map, ScopedMap, Reduce and Collect | refs, casts |
 | `net/asyn/tcp/socket.crb` | Native — loopback connect, accept, split read/write and whole-connection reuse | refs |
 | `net/asyn/udp/socket.crb` | Native — loopback send and receive | refs |
-| `net/http/http.crb` | Native — [bounded request and response streams](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/112-http-streams.md), raw fields, trailers and restitution tested natively. Public factories preserve Some, clean EOF and typed failures (STD-054, STD-056) | refs, fixed arrays, casts |
+| `net/http/http.crb` | Native — [bounded request and response streams](../docs/stages/112-http-streams.md), raw fields, trailers and restitution tested natively. Public factories preserve Some, clean EOF and typed failures (STD-054, STD-056) | refs, fixed arrays, casts |
 | `net/ipv4/address.crb` | Native — numeric endpoints and SocketAddr::parse | numeric native conversions visible in std |
 | `net/socket.crb` | Complete — src/net/socket.crb | ordinary error payloads, metadata, checked native scalar conversions |
 | `net/tcp/socket.crb` | Native — blocking loopback, endpoint metadata, typed setup errors and port reuse (STD-058) | refs |

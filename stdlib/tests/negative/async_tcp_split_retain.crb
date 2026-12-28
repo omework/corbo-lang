@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::net::ipv4::from_parts;
+use std::net::asyn::tcp::{connect,WriteHalf};
+
+fn keep(writer: retain WriteHalf) {}
+fn main() i64 {
+    let stream = connect(from_parts(2130706433,0)).join()?.return(1);
+    let (reader,writer) = stream.split();
+    keep(writer);
+    return 42;
+}

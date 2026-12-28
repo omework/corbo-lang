@@ -36,9 +36,11 @@ the provider.
 
 A local Future may hold non-send state. Launch requires retained, transferable
 work and a transferable output. The wait yields the declared result type.
-Launch failure is fatal. For work that may outlive its launching scope the
-compiler reserves independent storage. Dropping the completion handle does
-not force a wait. Join work that must finish before `main` exits.
+Launch failure is fatal. A spawned handle must finish before destruction.
+Without an explicit wait, cleanup waits and destroys the unused result,
+including an error. This also applies at the end of `main`. Signal long-running
+work to stop before leaving its scope. A local Future that has never been
+driven remains lazy. See [execution and cleanup](stages/121-async-execution.md).
 
 [Async example](../stdlib/tests/babi.crb) · [Threads](../stdlib/tests/thread_spawn.crb) ·
-[Detached work](../stdlib/tests/babi_detach.crb) · [Channels](CHANNELS.md)
+[Implicit completion](../stdlib/tests/babi_required.crb) · [Channels](CHANNELS.md)

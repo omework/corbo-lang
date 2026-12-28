@@ -7,6 +7,12 @@ possession du champ `values`. L'appelant garde accès à `bias`. Après `join()`
 il retrouve les deux champs. Cette séparation permet de décrire ce qu'une
 fonction utilise sans introduire de références dans le code vérifié.
 
+Pour le compilateur, consultez les [étapes de compilation](stages/README.md),
+les [contrats de retour](../specs/RETURN_CONTRACTS.md) et le
+[cycle de vie des méthodes](stages/129-method-lifecycle.md).
+Le [rapport de vérification](cycles/STDLIB_62558B6.md) indique les limites
+observées avec cette version.
+
 | Objectif | Guide |
 | --- | --- |
 | Choisir le compilateur et la bibliothèque | [Installation](COMPILER_REPOSITORY.md) |

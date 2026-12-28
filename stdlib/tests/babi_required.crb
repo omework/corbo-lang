@@ -1,4 +1,5 @@
 use std::babi;
+use std::thread;
 
 struct Token {
     n: i64;
@@ -17,13 +18,18 @@ async fn process(input: retain Token) Token {
     return Token::new(n+1);
 }
 
+fn work() Token { return Token::new(9); }
+
+async fn lazy() Token { return Token::new(99); }
+
 fn main() i64 {
     {
         let item=Token::new(41);
         let task=babi::spawn(process(item));
     }
-    unchecked { @c++(includes={"thread"}) {
-        while (corbo_runtime_pending(deferred_runtime)) std::this_thread::yield();
-    } }
+    unchecked { @c++(includes={"stdio.h"}) { printf("after "); } }
+    { let child=thread::spawn(work); }
+    { let task=lazy(); }
+    unchecked { @c++(includes={"stdio.h"}) { printf("done"); } }
     return 42;
 }

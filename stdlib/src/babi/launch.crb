@@ -16,8 +16,7 @@ fn check_result(value: read send R) {}
 
 #(type:F)
 #(type:R)
-async fn completion(future: retain send F) R
-#(return: partial future) {
+async fn completion(future: retain send F) R {
     let value:R = future.await;
     check_result(value);
     return value;
@@ -36,7 +35,7 @@ fn submit(frame: Address<F>, blocking: read bool) {
 #(type:F)
 #(type:R)
 pub fn spawn(future: retain send F) completion<F,R>
-#(return: future) {
+    from future {
     unchecked { submit(addrof(future),false); }
     return completion<F,R>(future);
 }
@@ -44,7 +43,7 @@ pub fn spawn(future: retain send F) completion<F,R>
 #(type:F)
 #(type:R)
 pub fn spawn_blocking(future: retain send F) completion<F,R>
-#(return: future) {
+    from future {
     unchecked { submit(addrof(future),true); }
     return completion<F,R>(future);
 }

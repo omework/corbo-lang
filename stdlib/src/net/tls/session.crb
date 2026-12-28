@@ -8,7 +8,7 @@ pub struct Session {
     writer: record::RecordCipher;
 
     new(reader: retain record::RecordCipher, writer: retain record::RecordCipher)
-    #(return: (reader,writer)) {
+        from (reader, writer) {
         self.reader = reader;
         self.writer = writer;
     }

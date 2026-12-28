@@ -1,4 +1,11 @@
-## Bibliothèque actuelle avec corboc-rs 45b3684
+## Bibliothèque et runtime avec corboc-rs 62558b6
+
+- [x] Synchroniser la bibliothèque, le runtime natif, les tests et la documentation du compilateur.
+- [x] Vérifier les exemples, les index générés et les 22 spécifications.
+- [x] Exécuter la suite par défaut, les tests du runtime, les tests en boucle locale et les vérifications par cible.
+- [ ] Résoudre [E0403 dans le client du mutex asynchrone](cycles/STDLIB_62558B6.md) et le vérifier sur les cinq cibles.
+
+## Bibliothèque avec corboc-rs 45b3684
 
 - [x] Installer les 142 sources Corbo, le runtime, les tests et les mentions de licence.
 - [x] Vérifier la correspondance avec les 107 anciens fichiers et la sélection par cible.

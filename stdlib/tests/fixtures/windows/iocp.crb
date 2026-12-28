@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use std::sys::net::{PlatformSocket,open_listener,open_connection};
-use std::sys::net::asyn::{receive,receive_timeout};
+use std::sys::net::{open_listener,open_connection};
+use std::sys::net::asyn::{PlatformSocket,receive_timeout};
 use std::net::SocketError;
 use std::Result;
 #(datastack:region_size=4K)
@@ -16,7 +16,7 @@ async fn timeout(socket: PlatformSocket) i64 {
 async fn verify(socket: PlatformSocket) i64 {
     let data=Data::new();
     data.bytes[0]=0;
-    let count=receive(socket,data.bytes).await?.return(9);
+    let count=socket.receive(data.bytes).await?.return(9);
     if count!=1 || data.bytes[0]!=42 {return 10;}
     return 42;
 }
@@ -24,7 +24,8 @@ fn main() i64 {
     let server=open_listener(1,2130706433,0,1)?.return(1);
     let addr=server.endpoint(0)?.return(2);
     let client=open_connection(1,2130706433,addr.port())?.return(3);
-    let accepted:PlatformSocket=server.accept()?.return(4);
+    let socket = server.accept()?.return(4);
+    let accepted = PlatformSocket::new(socket);
     if timeout(accepted).join()!=42 {return 5;}
     let data=Data::new();
     client.send(data.bytes)?.return(8);

@@ -12,7 +12,7 @@ pub enum Error {
 pub struct Instant {
     ticks:u64;
 
-    new(ticks:u64) {
+    pub new(ticks:u64) {
         self.ticks=ticks;
     }
 

@@ -1,58 +1,81 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Async operations use the existing owner. Await returns the same
-//! acquisition, with all I/O performed by a dedicated blocking worker.
+//! Async connected and addressed UDP endpoints.
 use std::Result;
 use std::net::udp;
-use std::net::udp::{Listener,Connection};
 use std::net::ipv4::SocketAddr;
-use std::net::SocketError;
-use std::net::Datagram;
+use std::net::{SocketError, Datagram};
 
-pub async fn send(socket: Connection, buffer: read [u8]) Result<usize,SocketError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_send(socket,buffer).await;
+pub struct Connection {
+    inner: udp::Connection;
+
+    pub new(socket: retain udp::Connection)
+        from socket { self.inner = socket; }
+
+    pub fn addr(self: read) SocketAddr { return self.inner.addr(); }
+    pub fn peer(self: read) SocketAddr { return self.inner.peer(); }
+
+    pub async fn send(self, buffer: read [u8]) Result<usize, SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_send(self.inner, buffer).await;
+    }
+
+    pub async fn recv(self, buffer: [u8]) Result<usize, SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_recv(self.inner, buffer).await;
+    }
 }
 
-async fn work_send(socket: Connection, buffer: read [u8]) Result<usize,SocketError> {
+async fn work_send(socket: udp::Connection, buffer: read [u8]) Result<usize, SocketError> {
     return socket.send(buffer);
 }
 
-pub async fn recv(socket: Connection, buffer: [u8]) Result<usize,SocketError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_recv(socket,buffer).await;
-}
-
-async fn work_recv(socket: Connection, buffer: [u8]) Result<usize,SocketError> {
+async fn work_recv(socket: udp::Connection, buffer: [u8]) Result<usize, SocketError> {
     return socket.recv(buffer);
 }
 
-pub fn bind(address: read SocketAddr) Result<Listener,SocketError> {
-    return Listener::bind(address);
+pub struct Listener {
+    inner: udp::Listener;
+
+    pub new(socket: retain udp::Listener)
+        from socket { self.inner = socket; }
+
+    pub fn addr(self: read) SocketAddr { return self.inner.addr(); }
+
+    pub async fn bind(address: read SocketAddr) Result<Listener, SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_bind(address).await;
+    }
+
+    pub async fn recv(self, buffer: [u8]) Result<Datagram, SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_recv_from(self.inner, buffer).await;
+    }
+
+    pub async fn send(self, buffer: read [u8], destination: read SocketAddr) Result<usize, SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_send_to(self.inner, buffer, destination).await;
+    }
 }
 
-pub async fn recv_from(socket: Listener, buffer: [u8]) Result<Datagram,SocketError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_recv_from(socket,buffer).await;
+async fn work_bind(address: read SocketAddr) Result<Listener, SocketError> {
+    let socket = udp::Listener::bind(address)?;
+    return Result::Ok(Listener::new(socket));
 }
 
-async fn work_recv_from(socket: Listener, buffer: [u8]) Result<Datagram,SocketError> {
+async fn work_recv_from(socket: udp::Listener, buffer: [u8]) Result<Datagram, SocketError> {
     return socket.recv(buffer);
 }
 
-pub async fn send_to(socket: Listener, buffer: read [u8], destination: read SocketAddr) Result<usize,SocketError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_send_to(socket,buffer,destination).await;
+async fn work_send_to(socket: udp::Listener, buffer: read [u8], destination: read SocketAddr) Result<usize, SocketError> {
+    return socket.send(buffer, destination);
 }
 
-async fn work_send_to(socket: Listener, buffer: read [u8], destination: read SocketAddr) Result<usize,SocketError> {
-    return socket.send(buffer,destination);
-}
-
-pub async fn connect(address: read SocketAddr) Result<Connection,SocketError> {
+pub async fn connect(address: read SocketAddr) Result<Connection, SocketError> {
     unchecked { @c++ { corbo_offload_next(control->current); } }
     return work_connect(address).await;
 }
 
-async fn work_connect(address: read SocketAddr) Result<Connection,SocketError> {
-    return udp::connect(address);
+async fn work_connect(address: read SocketAddr) Result<Connection, SocketError> {
+    let socket = udp::connect(address)?;
+    return Result::Ok(Connection::new(socket));
 }

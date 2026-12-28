@@ -8,6 +8,12 @@ l'entier et laisse la valeur à l'appelant, même si le canal est fermé.
 Après `close()`, `recv()` restitue les éléments dans l'ordre d'envoi
 puis retourne `Option::None`.
 
+Avec `std::sync::Mutex`, `mutex.clone()` partage le même entier protégé.
+Pour les envois et réceptions asynchrones, importez
+`std::sync::asyn::channel::Channel`. Le compilateur actuel refuse le retour
+de la garde de `std::sync::asyn::Mutex` avec E0403.
+Voir le [rapport](cycles/STDLIB_62558B6.md).
+
 Une garde de mutex maintient l'accès jusqu'au nettoyage. Utilisez
 `get()` et `set(value)` dans sa portée. Les deux API acceptent actuellement
 des entiers. Voir les [tests synchrones](../stdlib/tests/sync.crb) et

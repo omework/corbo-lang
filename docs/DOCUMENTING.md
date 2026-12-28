@@ -6,11 +6,16 @@ share the [batch package](../examples/current/src/main.crb), followed by
 Use `rust` fences for GitHub highlighting. The source in each block is Corbo.
 Edit the runnable source first, then update both READMEs and run
 `python3 scripts/stdlib_docs.py --check`. Verify each exit status with the
-[example commands](cycles/README_7E197EA.md).
+[example commands](cycles/STDLIB_62558B6.md).
 
 The [specs directory](../specs/) mirrors every root Markdown file from the
 [documented compiler revision](COMPILER_REPOSITORY.md). Keep copies exact,
 including filenames, and update the revision links when refreshing the snapshot.
+
+Copy the compiler’s Markdown pages under `docs/` and `articles/` to matching
+locations. In those pages, direct root specification links to `specs/` and
+link compiler-only sources and raw measurement files to the pinned commit.
+Keep the local English and French guides, examples and editor packages.
 
 ## Source indexes
 

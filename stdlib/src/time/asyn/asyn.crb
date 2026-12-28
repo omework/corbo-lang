@@ -12,8 +12,8 @@ async fn pause(deadline: read Instant) Result<(),Error> {
 pub struct Timer {
     deadline: Instant;
 
-    new(deadline: retain Instant)
-    #(return: deadline) { self.deadline = deadline; }
+    pub new(deadline: retain Instant)
+        from deadline { self.deadline = deadline; }
 
     pub fn after(duration: read Duration) Result<Timer,Error> {
         let now = Instant::now()?;
@@ -21,7 +21,7 @@ pub struct Timer {
     }
 
     pub fn at(deadline: retain Instant) Timer
-    #(return: deadline) { return Timer::new(deadline); }
+        from deadline { return Timer::new(deadline); }
 
     pub async fn wait(self: read) Result<(),Error> {
         unchecked { @c++ { corbo_offload_next(control->current); } }

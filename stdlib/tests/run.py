@@ -105,60 +105,67 @@ EXTENDED = {"agreement", "scalar", "sign", "ecdsa", "cert_trust", "tls_trust"}
 
 
 NEGATIVE = {
-    "tcp_split": [
-        ("tcp_split_overlap", "Unavailable("),
-        ("tcp_split_retain", "ExistingObligation("),
+    "sync": [("sync_guard_escape", "E0403")],
+    "async_sync": [("async_sync_guard_escape", "E0403")],
+    "public_constructors": [("raw_guard", "E0204"), ("raw_half", "E0204")],
+    "async_tcp_split": [
+        ("async_tcp_split_overlap", "E0402"),
+        ("async_tcp_split_retain", "E0404"),
     ],
-    "partial": [("partial_masked", "Unavailable(")],
+    "tcp_split": [
+        ("tcp_split_overlap", "E0402"),
+        ("tcp_split_retain", "E0404"),
+    ],
+    "partial": [("partial_masked", "E0402")],
     "babi": [
         ("babi_not_future", "expected a future"),
-        ("babi_double_join", "Inactive("),
-        ("babi_masked", "ExistingObligation"),
+        ("babi_double_join", "E0401"),
+        ("babi_masked", "E0404"),
         ("babi_non_send_block", "parameter requires send"),
         ("babi_non_send", "parameter requires send"),
         ("babi_non_send_output", "parameter requires send"),
-        ("babi_result_masked", "Inactive("),
+        ("babi_result_masked", "E0402"),
     ],
     "thread_spawn": [
         ("thread_non_send", "parameter requires send"),
-        ("thread_async", "CannotInfer("),
+        ("thread_async", "E0308"),
     ],
     "iter_map": [("iter_map_output", "expected i64, found bool")],
     "string_split": [
-        ("split_masked", "Unavailable("),
-        ("split_second", "Unavailable("),
-        ("split_write", "ReadOnly("),
-        ("split_advance", "Unavailable("),
+        ("split_masked", "E0402"),
+        ("split_second", "E0402"),
+        ("split_write", "E0501"),
+        ("split_advance", "E0402"),
     ],
     "map_loop": [("map_repeated_key", "repeated sequence insertion requires a finite contents summary")],
     "map_key": [
-        ("map_missing_hash", "MissingMember"),
-        ("map_wrong_contract", ": Contract"),
+        ("map_missing_hash", "missing method"),
+        ("map_wrong_contract", "incompatible parameter contract for"),
     ],
     "string_range": [
-        ("string_range_escape", "EscapingLocalTarget("),
-        ("string_range_masked", "Unavailable("),
-        ("string_range_overlap", "Unavailable("),
-        ("string_range_read", "ReadOnly("),
-        ("string_range_retain", "ExistingObligation("),
+        ("string_range_escape", "E0408"),
+        ("string_range_masked", "E0402"),
+        ("string_range_overlap", "E0402"),
+        ("string_range_read", "E0501"),
+        ("string_range_retain", "E0404"),
     ],
-    "string": [("string_write", "ReadOnly(")],
+    "string": [("string_write", "E0501")],
     "vector_drop_last": [
-        ("drop_last_read", "ReadOnly("),
-        ("drop_last_view", "Bounds(OutOfBounds)"),
-        ("drop_last_alias", "Unavailable("),
-        ("vector_item_move", "ExistingObligation("),
+        ("drop_last_read", "E0501"),
+        ("drop_last_view", "E0410"),
+        ("drop_last_alias", "E0402"),
+        ("vector_item_move", "E0404"),
     ],
-    "pool": [("pool_conflict", "OverlappingRegions")],
+    "pool": [("pool_conflict", "E0406")],
     "session_tcp": [("session_private", '"new" is private to its defining module')],
     "buffered_reader": [
-        ("buffered_masked", "Inactive("),
+        ("buffered_masked", "E0402"),
         ("buffered_send", "parameter requires send"),
-        ("buffered_escape", "ScopedEscape"),
+        ("buffered_escape", "E0403"),
     ],
     "http_limits": [
-        ("http_readonly", "ReadOnly("),
-        ("http_header_write", "ReadOnly("),
+        ("http_readonly", "E0501"),
+        ("http_header_write", "E0501"),
         ("http_escape", "returns or contains input storage from [req.line]"),
     ],
 }
@@ -209,12 +216,14 @@ def run(compiler, key, run_timeout=None, cpu=None):
             timeout = 14400
         arguments = [binary, "A"] if key == "process" else [binary]
         result = subprocess.run(arguments, cwd=work, timeout=run_timeout or timeout,
-                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool", "map_key", "babi_cleanup", "babi_detach"} else None)
-        # Duplicate argument, lookup temporaries, then stored keys in reverse order.
-        if key == "babi_detach" and result.stdout != b"41 42 ":
-            raise RuntimeError(f"wrong abandoned capture/result cleanup {result.stdout!r}")
+                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool", "map_key", "babi_cleanup", "babi_required", "babi_exit"} else None)
+        if key == "babi_exit" and result.stdout != b"done done ":
+            raise RuntimeError(f"main exited before both workers completed {result.stdout!r}")
+        if key == "babi_required" and result.stdout != b"41 42 after 9 done":
+            raise RuntimeError(f"wrong implicit completion order {result.stdout!r}")
         if key == "babi_cleanup" and result.stdout != b"1 2 1 7 ":
             raise RuntimeError(f"wrong completion cleanup order {result.stdout!r}")
+        # Duplicate argument, lookup temporaries, then stored keys in reverse order.
         if key == "map_key" and result.stdout != b"11 3 2 1 2 1 ":
             raise RuntimeError(f"wrong key cleanup order {result.stdout!r}")
         if key == "pool" and result.stdout != b"31 10 42 77 ":
@@ -239,7 +248,7 @@ def run(compiler, key, run_timeout=None, cpu=None):
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--compiler", type=Path, default=STD.parent.parent / "corboc-rs/target/release/corboc-rs")
+    parser.add_argument("--compiler", type=Path, default=STD.parent.parent / "corboc-rs/target/release/corboc")
     parser.add_argument("--cpu", help="pass a target CPU to each native build")
     parser.add_argument("--extended", action="store_true",
                         help="include full P-256 point, signing and verification vectors")

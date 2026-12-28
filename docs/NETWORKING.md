@@ -10,6 +10,10 @@ including on early exits.
 
 ## One connection, two pending operations
 
+The following example uses `std::net::asyn::tcp::Connection`. The blocking
+[connection](../stdlib/tests/tcp_split.crb) supports the same split and
+returns each I/O result directly.
+
 ```corbo
 {
     let (reader, writer) = stream.split();
@@ -22,7 +26,7 @@ including on early exits.
 
 This fragment assumes distinct initialized byte buffers and a peer that
 replies. Each join consumes one Future. A short transfer is legal. Check the
-counts before consuming the buffers. The [loopback client](../stdlib/tests/tcp_split.crb)
+counts before consuming the buffers. The [async loopback client](../stdlib/tests/async_tcp_split.crb)
 drives the peer between waits and then reuses the whole stream.
 
 `Connection.split` returns disjoint acquisitions of its two private fields.
@@ -34,8 +38,9 @@ checks actual descriptor acquisition and release.
 
 ## Choosing an API
 
-- Use the ordinary connection for direct reads and writes. The
-  [async adapter](../stdlib/src/net/asyn/tcp/socket.crb) works with the same owner.
+- Use `std::net::tcp` for blocking operations and
+  [`std::net::asyn::tcp`](../stdlib/src/net/asyn/tcp/socket.crb) for Futures.
+  Use `std::net::udp` or `std::net::asyn::udp` for datagrams.
 - A [UDP listener](../stdlib/tests/udp.crb) accepts datagrams with sender
   information. A connected UDP socket uses its configured peer. Handle zero
   bytes and truncation as datagram outcomes.

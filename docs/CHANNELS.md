@@ -8,9 +8,13 @@ channel. `send(value)` reads the integer. The caller keeps its value even
 when sending to a closed channel fails. After `close()`, `recv()` drains
 the queued items in order before returning `Option::None`.
 
-A mutex guard holds access until cleanup. Use `get()` and `set(value)`
-inside the guard's scope. Both channel and mutex payloads are currently
-limited to integers. Async acquisition and channel operations are available
-under `std::sync::asyn`.
+Use `std::sync::Mutex` for blocking access. A call to `mutex.clone()`
+shares the protected integer. Call `get()` and `set(value)` on the scoped
+guard returned by `lock()`. Guard cleanup releases the lock.
+
+Import `std::sync::asyn::channel::Channel` for async sends and receives.
+Channel and mutex payloads are currently limited to integers. The async
+mutex is a separate type, `std::sync::asyn::Mutex`. The current compiler
+rejects its guard return with E0403. See [verification](cycles/STDLIB_62558B6.md).
 
 [Synchronous cases](../stdlib/tests/sync.crb) · [Async cases](../stdlib/tests/async_sync.crb) · [Worker communication](../stdlib/tests/thread_sync.crb)

@@ -11,7 +11,7 @@ acquérir temporairement. La manipulation des adresses reste dans les blocs
 
 Ce dépôt contient la [bibliothèque standard](stdlib/src), son
 [runtime natif](stdlib/native/runtime) et des [exemples exécutables](stdlib/tests).
-Le compilateur compatible est [corboc-rs](https://github.com/omework/corboc-rs/tree/7e197ea1b110b9c1b4c9848487bdad0ac9af4069).
+Le compilateur compatible est [corboc-rs](https://github.com/omework/corboc-rs/tree/62558b660c63aaef123fec9e203a3e006c618ebd).
 Les anciennes implémentations du compilateur et du runtime restent ici à titre historique.
 
 [Exécuter le premier exemple](#compiler-et-exécuter) · [Limiter un vecteur](#limiter-un-vecteur) · [Découper du texte](#découper-du-texte) · [Lancer deux tâches](#lancer-deux-tâches)
@@ -75,7 +75,7 @@ de ce dépôt, compilez le [paquet d'exemple](examples/current/src/main.crb).
 
 ```sh
 cargo build --manifest-path ../corboc-rs/Cargo.toml --release --locked
-compiler=../corboc-rs/target/release/corboc-rs
+compiler=../corboc-rs/target/release/corboc
 mkdir -p build
 "$compiler" check examples/current --stdlib-dir stdlib/src
 "$compiler" build examples/current --stdlib-dir stdlib/src -o build/batch
@@ -186,12 +186,13 @@ echo $?
 ## Lire les spécifications
 
 Le dossier [specs](specs/) contient les 22 fichiers Markdown de la racine
-de [corboc-rs à la révision 7e197ea](https://github.com/omework/corboc-rs/tree/7e197ea1b110b9c1b4c9848487bdad0ac9af4069).
+de [corboc-rs à la révision 62558b6](https://github.com/omework/corboc-rs/tree/62558b660c63aaef123fec9e203a3e006c618ebd).
 Commencez par les [règles révisées](specs/RULES_REVISION.md), les
 [acquisitions partielles](specs/PARTIAL_RESOURCES.md) et
 [la mémoire](specs/MEMORY_ALLOCATION.md). Les copies sont identiques aux
-originaux. Pour suivre un lien vers le code ou les étapes du compilateur,
-ouvrez le fichier dans le dépôt du compilateur.
+originaux. Consultez les [étapes du compilateur](docs/stages/README.md) et les
+[contrats de retour](specs/RETURN_CONTRACTS.md). Les liens des copies exactes
+conservent les chemins du dépôt du compilateur. Ouvrez les originaux pour les suivre.
 
 ## Explorer la bibliothèque
 

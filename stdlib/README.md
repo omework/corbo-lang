@@ -2,8 +2,26 @@
 
 The Corbo rewrite uses ordinary Zero Ref ownership, bounded storage and
 the shared compiler pipeline. [The migration ledger](MIGRATION.md) covers
-107 reference files. [Review decisions](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/115-stdlib-completion.md)
+107 reference files. [Review decisions](../docs/stages/115-stdlib-completion.md)
 describe the changed contracts and platform limits.
+
+## Finding an import
+
+The public path follows the module that declares the item. For example,
+[`Vector`](src/collections.crb) belongs to the std root and
+the blocking [`Mutex`](src/sync/mutex.crb) belongs to `std::sync`.
+
+```corbo
+use std::Vector;
+use std::sync::Mutex;
+
+fn inspect(items: read Vector<i64>, counter: read Mutex<i64>) {}
+```
+
+If you write `use std::collections::Vector;` or `use std::Mutex;`,
+`corboc check` can suggest the public path from the selected std tree.
+For a grouped import, remove the misplaced name from the group and import
+it separately. See [import diagnostics](../docs/stages/124-diagnostics-and-lsp.md#import-guidance).
 
 ## Installed APIs
 
@@ -21,9 +39,9 @@ describe the changed contracts and platform limits.
 | `std::sys::time` | `clock()`, `pause(nanos)` | POSIX monotonic nanoseconds and bounded blocking waits |
 | `std::time` | `Instant` | now/after/elapsed/remaining using ordinary typed results |
 | `std::time` | `Timer`, `sleep` | after/at, reusable read wait and blocking monotonic sleep |
-| `std::net::http` | request, response, Request, Response, ParseError, framing limits | [Bounded HTTP/1 messages](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/112-http-streams.md). Ok(Some) carries the stream, Ok(None) signals clean EOF and Err preserves the failure. |
-| `std::net::tcp` | Listener, Connection, ReadHalf, WriteHalf, connect | [Blocking IPv4](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/113-blocking-sockets.md), ephemeral ports, accept, peer addresses, stream I/O and scoped buffering |
-| `std::net::udp` | Listener, Connection, connect | Addressed or connected datagrams, sender metadata, truncation and empty datagrams |
+| `std::net::http` | request, response, Request, Response, ParseError, framing limits | [Bounded HTTP/1 messages](../docs/stages/112-http-streams.md). Ok(Some) carries the stream, Ok(None) signals clean EOF and Err preserves the failure. |
+| `std::net::tcp` | Listener, Connection, ReadHalf, WriteHalf, connect | [Blocking IPv4](../docs/stages/113-blocking-sockets.md), ephemeral ports, accept, peer addresses, stream I/O and scoped buffering |
+| `std::net::udp` | Listener, Connection, ReadHalf, WriteHalf, connect | Addressed or connected datagrams, sender metadata, truncation and empty datagrams |
 | `std::net::ipv4` | `Addr`, `SocketAddr`, `from_parts` | Network-order octet packing, numeric endpoints and decimal SocketAddr::parse |
 | `std::net` | `SocketError`, `Datagram`, `datagram` | OS error codes, receive byte counts and decoded sender metadata |
 | `std::sys::unix::native` | `stats`, `seek`, `close`, `sync_all`, `unsupported_permissions` | POSIX descriptor metadata, checked offsets/handles, close and sync contracts |
@@ -36,19 +54,19 @@ describe the changed contracts and platform limits.
 | `std::babi` | start, spawn, spawn_blocking, shutdown | Schedule Futures with Babi |
 | `std::thread` | spawn, run, run_with | Dedicated OS threads independent of async providers |
 | `std::sync`, `std::sync::channel` | Mutex, MutexGuard, Channel | Integer payloads, endpoints, guard cleanup and FIFO close with draining |
-| `std::sync::asyn` | lock, channel | Await acquisition, send and receive |
-| `std::io::asyn`, `std::time::asyn` | file operations, Timer, sleep | Blocking work dispatched to a dedicated worker |
+| `std::sync::asyn`, `std::sync::asyn::channel` | Mutex, Channel | Await acquisition, send and receive |
+| `std::io::asyn`, `std::time::asyn` | File, Timer, sleep | Blocking work dispatched to a dedicated worker |
 | `std::net::asyn` | tcp, udp | Loopback-tested async socket adapters |
 | `std::env`, `std::runtime::metrics` | args, memory_stats | Checked UTF-8 argument reads and managed byte counters |
 | `std::net::tls::openssl` | connect, accept, Connection | TLS 1.3, explicit trust and identity checks, scoped sockets |
 | `std::encoding` | hex, binary, base64, der, pem | Caller-owned initialized output and explicit errors |
-| `std::compression::gzip`, `std::compression::zstd` | Encoder, Decoder | Caller-owned staging and scratch through handles. See [streaming contracts](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/110-stdlib-streams-and-keys.md). |
+| `std::compression::gzip`, `std::compression::zstd` | Encoder, Decoder | Caller-owned staging and scratch through handles. See [streaming contracts](../docs/stages/110-stdlib-streams-and-keys.md). |
 | `std::compression::zstd` | compress, decompress, compress_with_dictionary, decompress_with_dictionary, Params | Caller-owned initialized workspace of 36,864 u64 words for compression and 131,072 bytes for decoding |
 | `std::compression::gzip` | decompress, compress, Params | Native decoding with CRC and size checks. Public encoding with a 36,864-word workspace and short workspace rejection |
 | `std::crypto::aes` | cbc_encrypt_padded, cbc_decrypt_padded | AES-256-CBC, checked key and IV lengths, PKCS#7 padding |
 | `std::crypto::pkcs8` | encrypt_der, decrypt_der, encrypt_pem, decrypt_pem | PBES2 with caller-bounded iteration count on input |
 | `std::crypto::aes` | AES128GCM, AES256GCM, Tag | Detached authentication with initialized output and target-enabled AES and GHASH |
-| `std::net::tls` | Certificate::from_message, context_range, der_range, extensions_range, server_key | Checked framing, signed trust acceptance and rejection. [Session I/O](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/113-blocking-sockets.md) tested with private inputs only |
+| `std::net::tls` | Certificate::from_message, context_range, der_range, extensions_range, server_key | Checked framing, signed trust acceptance and rejection. [Session I/O](../docs/stages/113-blocking-sockets.md) tested with private inputs only |
 | `std::net::tls::keys` | Transcript, HKDF, traffic_secret, verify_finished | TLS 1.3 SHA-256 schedule through record keys and Finished |
 | `std::net::tls::record` | encode_plaintext, decode_plaintext, read_record, write_record, RecordCipher | Bounded blocking streams and protected records with sticky failure |
 | `std::crypto::sha256` | Sha256, digest, Digest, hmac, hmac_parts, hkdf_extract, hkdf_expand | Portable and target-enabled streaming, snapshots and bounded output |
@@ -70,7 +88,7 @@ Use the source directory explicitly while working from this checkout:
 
 ```sh
 mkdir -p build
-compiler=../corboc-rs/target/release/corboc-rs
+compiler=../corboc-rs/target/release/corboc
 "$compiler" check stdlib/tests/vector.crb --stdlib-dir stdlib/src
 "$compiler" build stdlib/tests/vector.crb --stdlib-dir stdlib/src -o build/vector
 ```
@@ -96,7 +114,7 @@ Default file creation is checked separately. Timer/sleep use the shared finite r
 proof, with native success and injected clock-failure coverage.
 Primitive `[T]` queries `len(self: read) usize` and `capacity(self: read) usize`
 are available. A derived range reports only its narrowed capacity.
-The [Vector provider](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/STORAGE.md) constructs each item in its backing
+The [Vector provider](../specs/STORAGE.md) constructs each item in its backing
 region. For example, `points.push(x, y)` invokes the constructor of Point.
 For a scalar, `v.push(n)` copies the value and keeps n available.
 Raw sequence push and items with independent attachments still require
@@ -121,7 +139,7 @@ Check `pool.next_slot()` before inserting to handle a full pool. Ending
 an acquisition leaves length and capacity unchanged. `clear()` destroys
 the stored items and resets length. Pool destruction cleans all remaining
 items. Applications can implement different reuse policies with the same
-[scope and storage contracts](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/116-caller-scope.md).
+[scope and storage contracts](../docs/stages/116-caller-scope.md).
 
 ## Acquiring one field
 
@@ -203,9 +221,11 @@ fn main() i64 {
 
 Use `babi::spawn_blocking` for blocking work. A launch requires retained
 send captures. Failure to launch stops the program. A consuming wait returns
-the application's result directly. If you drop a handle, work can continue
-until the program exits. Wait before returning from main if completion matters.
-See the [example provider](tests/providers.crb) and [technical guide](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/121-async-execution.md).
+the application's result directly. Dropping a spawned handle waits for
+completion and discards the result, including errors. This can block scope
+exit even in `main`. Signal long-running work to stop before its handle
+goes out of scope. An unstarted local Future stays lazy.
+See the [example provider](tests/providers.crb) and [technical guide](../docs/stages/121-async-execution.md).
 
 ## String storage
 
@@ -262,9 +282,47 @@ directly if you only need to remove the item. To keep an independent value,
 use [scalar assignment](tests/vector_drop_last.crb) or explicitly call
 [`clone()`](tests/vector_cleanup.crb) on an object that implements it.
 
+## Choosing blocking or asynchronous operations
+
+Select the type with its import. These two examples use separate modules.
+
+```corbo
+use std::sync::Mutex;
+
+fn read_counter(counter: Mutex<i64>) i64 {
+    let guard = counter.lock();
+    return guard.get();
+}
+```
+
+> **Known issue in 62558b6** — The compiler rejects the following async
+> example with E0403 when `lock()` forwards the scoped guard. The blocking
+> example above passes. See the [reproducer](tests/async_sync.crb).
+
+```corbo
+use std::sync::asyn::Mutex;
+
+async fn read_counter(counter: Mutex<i64>) i64 {
+    let guard = counter.lock().await;
+    return guard.get();
+}
+```
+
+Both support `Mutex<i64>::new(42)` and `counter.clone()`. Each clone uses
+the same lock and sees updates to the same value. A clone can outlive
+the original mutex. Guards come from `lock()`. Channels keep their
+`endpoint()` method. Both resources currently support integer payloads.
+See [the module pairs](../docs/design/stdlib-async.md) and
+[public constructor examples](tests/public_constructors.crb).
+
+For files, import `std::io::File` or `std::io::asyn::File`. The async
+type provides `File::open(path, mode).await` and `file.read(bytes).await`.
+A caller can also transfer an existing open file to the async type with
+`File::new(file)`. Raw descriptor constructors remain private.
+
 ## Reading and writing on one TCP connection
 
-With a connected stream and two independent byte buffers, create both
+With a connected `std::net::asyn::tcp::Connection` and two byte buffers, create both
 operations before waiting. The peer must send data for the read to finish.
 
 ```corbo
@@ -279,8 +337,9 @@ operations before waiting. The peer must send data for the read to finish.
 
 Each operation returns `Result<usize,SocketError>`. A count may be shorter
 than the buffer. Ending both halves restores the whole stream. Only the
-connection closes the socket. See the [loopback client](tests/tcp_split.crb)
-and [ownership and storage rules](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/122-partial-parameters-and-tcp.md).
+connection closes the socket. See the [async client](tests/async_tcp_split.crb),
+the [blocking client](tests/tcp_split.crb) with direct reads and writes,
+and [ownership and storage rules](../docs/stages/122-partial-parameters-and-tcp.md).
 
 ## Buffered streams
 
@@ -293,20 +352,21 @@ read-ahead and restores the stream at its current position.
 The installed modules preserve a failed operation as
 `BufferedError::Stream(Result::Err(error))`. A stalled nonempty write
 returns `BufferedError::WriteZero`. See the [file client](tests/buffered_file.crb) and
-[Stage 109](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/109-buffered-streams.md) for examples.
+[Stage 109](../docs/stages/109-buffered-streams.md) for examples.
 
 ## Record streams and target instructions
 
 Record I/O uses ordinary read and write constraints. For example,
 `record::read_record<IoError,Reader>(source,wire)` reads one frame. It
-leaves any subsequent frame in the stream. See [Stage 111](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/111-stdlib-records-and-verification.md)
+leaves any subsequent frame in the stream. See [Stage 111](../docs/stages/111-stdlib-records-and-verification.md)
 for failure semantics, target selection and certificate verification limits.
 
 ## Running the migration tests
 
 ```sh
-cargo build --manifest-path ../corboc-rs/Cargo.toml --release --locked
-compiler=../corboc-rs/target/release/corboc-rs
+cargo build --manifest-path ../corboc-rs/Cargo.toml --locked --release
+compiler=../corboc-rs/target/release/corboc
+cargo test --manifest-path ../corboc-rs/Cargo.toml --test packages
 python3 stdlib/tests/run.py
 python3 stdlib/tests/run.py partial
 python3 stdlib/tests/run.py buffered_reader buffered_writer buffered_file async_buffered
@@ -319,7 +379,7 @@ python3 stdlib/tests/run.py private_scalar private_der private_pem key_errors no
 python3 stdlib/tests/run.py cert_der cert_pem path_rules http_limits http_body http_errors finished
 python3 stdlib/tests/run.py http http_input http_fixed http_chunk http_outcomes zstd_frame
 python3 stdlib/tests/run.py public_file public_file_errors
-python3 stdlib/tests/run.py tcp tcp_split udp buffered_tcp socket_errors platform_error tls_tcp session_tcp
+python3 stdlib/tests/run.py tcp tcp_split async_tcp_split udp buffered_tcp socket_errors platform_error tls_tcp session_tcp
 python3 stdlib/tests/socket_cleanup.py
 python3 stdlib/tests/run.py --compiler "$compiler" --extended
 python3 stdlib/tests/inventory.py "$compiler"
@@ -335,13 +395,13 @@ the client. The private helpers and public API clients have separate names.
 
 The inventory checks the ledger and loads applicable source modules in small
 batches. To verify the original paths and source digest as well, append
-`--reference /path/to/original/stdlib/src` to the inventory command if you have the original snapshot. The
-targets script emits C++ for 86 concrete Windows and Linux combinations.
+`--reference /path/to/original/stdlib/src` to the inventory command. The
+targets script emits C++ for 90 concrete Windows and Linux combinations.
 The Linux runner needs Docker and supports `amd64` and `arm64`. It builds
 offline and runs loopback in an isolated container.
 
 The Windows runner uses the normal build command. On a native machine run
-`python3 stdlib/tests/windows.py C:/path/to/corboc-rs.exe`. For compatibility
+`python3 stdlib/tests/windows.py ../corboc-rs/target/release/corboc.exe`. For compatibility
 testing add `--cxx /absolute/path/to/mingw-wrapper --wine /path/to/wine64`.
 Use a POSIX-thread MinGW toolchain with runtime DLLs available or link them
 statically in the wrapper. The Wine set excludes the two strict ACL clients.
@@ -354,7 +414,7 @@ compiler. Clients without that provider have no additional link requirement.
 
 Errors are ordinary declared types. `?` propagates compatible failures; changes
 of error type are written explicitly. Cumulative std::Error absorption and implicit
-from conversion are deferred; [the design record](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/design/error-absorption.md)
+from conversion are deferred; [the design record](../docs/design/error-absorption.md)
 retains the discussed representation and placement ideas.
 
 The constant policy remains **provisional, to be challenged**. Rewritten files
@@ -394,4 +454,4 @@ replaces only the value and the incoming duplicate key is finalized.
 The value types remain integers, bool and floats, with a copy returned by
 `get`. Scalar keys work in loops. The compiler currently rejects creating
 and retaining a fresh struct key on every iteration at the same insertion
-site. See [the full contract](https://github.com/omework/corboc-rs/blob/45b3684801b8558a8dec37d77bf64a443848b780/docs/stages/117-primitive-extensions.md).
+site. See [the full contract](../docs/stages/117-primitive-extensions.md).

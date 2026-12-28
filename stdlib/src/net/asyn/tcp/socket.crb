@@ -1,49 +1,118 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Async operations use the existing owner. Await returns the same
-//! acquisition, with all I/O performed by a dedicated blocking worker.
-use std::Result;
+//! Async TCP. The inner connection is the sole socket owner.
+use std::{Result, Option};
 use std::net::tcp;
-use std::net::tcp::{Listener,Connection};
 use std::net::ipv4::SocketAddr;
 use std::net::SocketError;
-use std::Option;
+use std::sys::net::{send_stream, receive_stream};
 
-pub async fn write(socket: Connection, buffer: read [u8]) Result<usize,SocketError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_write(socket,buffer).await;
+/// Each half is a private field of the connection. Only that connection
+/// owns the PlatformSocket and can construct a half for its descriptor.
+pub struct ReadHalf {
+    handle: u64;
+    new(handle: read u64) { self.handle = handle; }
+
+    pub async fn read(self, buffer: [u8]) Result<usize,SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return read_half(self.handle,buffer).await;
+    }
 }
 
-async fn work_write(socket: Connection, buffer: read [u8]) Result<usize,SocketError> {
-    return socket.write(buffer);
+async fn read_half(handle: read u64, buffer: [u8]) Result<usize,SocketError> {
+    return receive_stream(handle,buffer);
 }
 
-pub async fn read(socket: Connection, buffer: [u8]) Result<usize,SocketError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_read(socket,buffer).await;
+/// A write uses the same OS descriptor. Only the socket owner closes it.
+pub struct WriteHalf {
+    handle: u64;
+    new(handle: read u64) { self.handle = handle; }
+
+    pub async fn write(self, buffer: read [u8]) Result<usize,SocketError> {
+        if buffer.len() == 0 { return Result::Ok(0); }
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return write_half(self.handle,buffer).await;
+    }
 }
 
-async fn work_read(socket: Connection, buffer: [u8]) Result<usize,SocketError> {
+async fn write_half(handle: read u64, buffer: read [u8]) Result<usize,SocketError> {
+    return send_stream(handle,buffer);
+}
+
+pub struct Connection {
+    inner: tcp::Connection;
+    reader: ReadHalf;
+    writer: WriteHalf;
+
+    pub new(socket: retain tcp::Connection)
+        from socket {
+        let handle = socket.descriptor();
+        self.reader = ReadHalf::new(handle);
+        self.writer = WriteHalf::new(handle);
+        self.inner = socket;
+    }
+
+    pub fn addr(self: read) SocketAddr { return self.inner.addr(); }
+    pub fn peer(self: read) SocketAddr { return self.inner.peer(); }
+
+    pub fn split(self) (ReadHalf, WriteHalf)
+        leaves self - (.reader, .writer) {
+        return (self.reader, self.writer);
+    }
+
+    pub async fn read(self, buffer: [u8]) Result<usize, SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_read(self.inner, buffer).await;
+    }
+
+    pub async fn write(self, buffer: read [u8]) Result<usize, SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_write(self.inner, buffer).await;
+    }
+}
+
+async fn work_read(socket: tcp::Connection, buffer: [u8]) Result<usize, SocketError> {
     return socket.receive_ready(buffer);
 }
 
-pub fn bind(address: read SocketAddr, backlog: read Option<i32>) Result<Listener,SocketError> {
-    return Listener::bind(address,backlog);
+async fn work_write(socket: tcp::Connection, buffer: read [u8]) Result<usize, SocketError> {
+    return socket.write(buffer);
 }
 
-pub async fn accept(socket: Listener) Result<Connection,SocketError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_accept(socket).await;
+pub struct Listener {
+    inner: tcp::Listener;
+
+    pub new(socket: retain tcp::Listener)
+        from socket { self.inner = socket; }
+
+    pub fn addr(self: read) SocketAddr { return self.inner.addr(); }
+
+    pub async fn bind(address: read SocketAddr, backlog: read Option<i32>) Result<Listener, SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_bind(address, backlog).await;
+    }
+
+    pub async fn accept(self) Result<Connection, SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_accept(self.inner).await;
+    }
 }
 
-async fn work_accept(socket: Listener) Result<Connection,SocketError> {
-    return socket.accept();
+async fn work_bind(address: read SocketAddr, backlog: read Option<i32>) Result<Listener, SocketError> {
+    let socket = tcp::Listener::bind(address, backlog)?;
+    return Result::Ok(Listener::new(socket));
 }
 
-pub async fn connect(address: read SocketAddr) Result<Connection,SocketError> {
+async fn work_accept(socket: tcp::Listener) Result<Connection, SocketError> {
+    let stream = socket.accept()?;
+    return Result::Ok(Connection::new(stream));
+}
+
+pub async fn connect(address: read SocketAddr) Result<Connection, SocketError> {
     unchecked { @c++ { corbo_offload_next(control->current); } }
     return work_connect(address).await;
 }
 
-async fn work_connect(address: read SocketAddr) Result<Connection,SocketError> {
-    return tcp::connect(address);
+async fn work_connect(address: read SocketAddr) Result<Connection, SocketError> {
+    let socket = tcp::connect(address)?;
+    return Result::Ok(Connection::new(socket));
 }

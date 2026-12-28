@@ -31,7 +31,7 @@ fn start(frame: Address<P>) {
 #(type:F)
 #(type:R)
 pub fn spawn(action: retain send F) completion<execute<F,R>,R>
-#(return: action) {
+    from action {
     let pending = execute<F,R>(action);
     unchecked { start(addrof(pending)); }
     return completion<execute<F,R>,R>(pending);

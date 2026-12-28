@@ -210,7 +210,7 @@ obligation from a prior temporary acquisition.
 A local binding can preserve the obligation of a returned acquisition.
 A struct field cannot carry an obligation to an external owner. Check the
 ownership of the value being installed, including obligations carried
-through a call. Neither `=`, `retain` nor a return annotation cancels a debt.
+through a call. Neither `=`, `retain` nor a return clause cancels a debt.
 
 A temporary acquisition **from** a field remains valid under section 4.2.
 The receiving label owes restitution to the field.

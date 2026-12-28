@@ -1,3 +1,10 @@
+## Standard library and runtime with corboc-rs 62558b6
+
+- [x] Synchronize the library, native runtime, fixtures and compiler documentation.
+- [x] Check the README examples, generated indexes and all 22 specifications.
+- [x] Run the default suite, runtime tests, loopback checks and cross-target matrix.
+- [ ] Resolve [E0403 in the async mutex client](cycles/STDLIB_62558B6.md) and rerun it on all five targets.
+
 ## Editor support
 
 - [x] Connect the [VS Code extension](../ide/vscode/README.md) to `corboc lsp` over stdio in trusted workspaces.

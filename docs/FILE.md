@@ -8,6 +8,11 @@ when you need explicit permissions. Handle `Result` before using the file.
 accept byte offsets. Check the returned byte count. Short transfers are
 possible. The writable span of a `[u8]` buffer is its initialized extent.
 
+Import `std::io::File` for blocking operations and `std::io::asyn::File`
+for the [async API](../stdlib/tests/async_file.crb). Both use the modes and
+errors from `std::io`. The async methods return Futures. Wait with `.await`
+inside async code or `.join()` in synchronous code.
+
 ## Buffer without giving up the stream
 
 The [buffered writer](../stdlib/src/io/buffered/buffered.crb) owns its

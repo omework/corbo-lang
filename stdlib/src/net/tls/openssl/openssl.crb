@@ -51,14 +51,14 @@ fn negotiate(fd: read u64, first: read str, second: read str, server: read bool)
 }
 
 pub fn connect(socket: retain Handle<tcp::Connection>, host: read str, trust: read str) Result<Connection,TlsError>
-#(return: socket) {
+    from socket {
     let handle = negotiate(socket.descriptor(),host,trust,false);
     if handle == 0 {return Result::Err(TlsError::Handshake);}
     return Result::Ok(Connection::new(socket,handle));
 }
 
 pub fn accept(socket: retain Handle<tcp::Connection>, certificate: read str, key: read str) Result<Connection,TlsError>
-#(return: socket) {
+    from socket {
     let handle = negotiate(socket.descriptor(),certificate,key,true);
     if handle == 0 {return Result::Err(TlsError::Handshake);}
     return Result::Ok(Connection::new(socket,handle));

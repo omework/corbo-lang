@@ -24,7 +24,7 @@ pub struct String {
     pub fn capacity(self: read) usize { return self.buffer.bytes.capacity(); }
 
     pub fn as_bytes(self: read) [u8]
-    #(return: self.buffer.bytes) {
+        from self.buffer.bytes {
         let n = self.buffer.bytes.len();
         return self.buffer.bytes[0..n];
     }
@@ -45,7 +45,7 @@ pub struct String {
 
     /// The iterator holds this String's current byte interval until it ends.
     pub fn split(self: read, separator: read str) scope StringSplit
-    #(return: self.buffer.bytes) {
+        from self.buffer.bytes {
         return StringSplit::new(
             Handle<[u8]>::new(self.buffer.bytes),
             SplitState::new(separator)
@@ -67,7 +67,7 @@ pub struct String {
 
     /// Byte offsets are relative to this String. Invalid bounds are fatal.
     pub fn range(self: read, start: read usize, end: read usize) String
-    #(return: self.buffer.bytes) {
+        from self.buffer.bytes {
         match self.check_range(start, end) {
             Result::Ok(_) => {},
             Result::Err(_) => {
@@ -84,7 +84,7 @@ pub struct String {
 
     /// Request a byte sequence with a recoverable boundary error.
     pub fn slice(self: read, start: read usize, end: read usize) Result<[u8],SliceError>
-    #(return: self.buffer.bytes) {
+        from self.buffer.bytes {
         self.check_range(start, end)?;
         return Result::Ok(self.buffer.bytes[start..end]);
     }

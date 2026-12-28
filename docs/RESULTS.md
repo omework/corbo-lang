@@ -2,7 +2,11 @@
 
 [Français](RESULTS-fr.md) · [Result](../stdlib/src/result.crb) · [Option](../stdlib/src/option.crb)
 
-Import `std::{Result,Option}`. An operation that can fail without returning
+Import `std::{Result,Option}` when naming the types. Expressions can use
+`Ok`, `Err`, `Some` and `None` directly when a local declaration does not
+take precedence. See [standard variants](stages/10-symbol-resolution.md#standard-variants).
+
+An operation that can fail without returning
 data can use `Result<(),E>` with `Result::Ok(())`. Use `Option<T>` for
 an expected absence. For example, HTTP clean EOF is `Result::Ok(Option::None)`.
 

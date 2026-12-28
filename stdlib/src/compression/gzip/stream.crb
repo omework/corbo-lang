@@ -12,7 +12,7 @@ pub struct Encoder {
 
     pub new(level: read u32, input: retain Handle<[u8]>, pending: retain Handle<[u8]>,
             workspace: retain Handle<[u64]>)
-    #(return: (input,pending,workspace)) {
+        from (input, pending, workspace) {
         self.input = input;
         self.pending = pending;
         self.workspace = workspace;
@@ -60,7 +60,7 @@ pub struct Decoder {
     cursor: Cursor;
 
     pub new(encoded: retain Handle<[u8]>, decoded: retain Handle<[u8]>)
-    #(return: (encoded,decoded)) {
+        from (encoded, decoded) {
         self.encoded = encoded;
         self.decoded = decoded;
         self.cursor = Cursor::new();

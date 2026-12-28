@@ -2,13 +2,20 @@
 //! The operation keeps the socket and buffer acquired through completion.
 use std::Result;
 use std::net::SocketError;
-use std::sys::net::PlatformSocket;
+use std::sys::net;
 
-pub async fn receive(socket: PlatformSocket, buffer:[u8]) Result<usize,SocketError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return read_one(socket,buffer).await;
+pub struct PlatformSocket {
+    inner: net::PlatformSocket;
+
+    pub new(socket: retain net::PlatformSocket)
+        from socket { self.inner = socket; }
+
+    pub async fn receive(self, buffer: [u8]) Result<usize,SocketError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return read_one(self.inner,buffer).await;
+    }
 }
 
-async fn read_one(socket: PlatformSocket, buffer:[u8]) Result<usize,SocketError> {
+async fn read_one(socket: net::PlatformSocket, buffer: [u8]) Result<usize,SocketError> {
     return socket.receive_ready(buffer);
 }

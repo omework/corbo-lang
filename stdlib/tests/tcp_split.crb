@@ -17,9 +17,7 @@ fn exchange() Result<i64,SocketError> {
     output.data.push(42);
     {
         let (reader,writer) = stream.split();
-        let receive = reader.read(input.data);
-        let send = writer.write(output.data);
-        let sent = send.join()?;
+        let sent = writer.write(output.data)?;
         if sent != 1 { return Result::Ok(2); }
         output.data[0] = 0;
         let count = client.read(output.data)?;
@@ -27,7 +25,7 @@ fn exchange() Result<i64,SocketError> {
         output.data[0] = 77;
         let written = client.write(output.data)?;
         if written != 1 { return Result::Ok(4); }
-        let got = receive.join()?;
+        let got = reader.read(input.data)?;
         if got != 1 || input.data[0] != 77 { return Result::Ok(5); }
     }
     output.data[0] = 0;

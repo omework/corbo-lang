@@ -11,7 +11,7 @@ pub struct Request {
     reader: BodyReader<E,T>;
 
     new(stream: retain Handle<T>)
-    #(return: stream) {
+        from stream {
         line_space(self.line);
         self.method_end = 0;
         self.target_end = 0;
@@ -20,12 +20,12 @@ pub struct Request {
     }
 
     pub fn method(self: read) [u8]
-    #(return: self.line) {
+        from self.line {
         return self.line[0..self.method_end];
     }
 
     pub fn target(self: read) [u8]
-    #(return: self.line) {
+        from self.line {
         let start = self.method_end+1;
         return self.line[start..self.target_end];
     }
@@ -33,10 +33,10 @@ pub struct Request {
     pub fn version(self: read) Version { return protocol(self.line[self.target_end+8]); }
 
     pub fn headers(self: read) Headers
-    #(return: self.fields) { return self.fields; }
+        from self.fields { return self.fields; }
 
     pub fn body(self) Option<BodyReader<E,T>>
-    #(return: self.reader) {
+        from self.reader {
         if self.reader.present { return Option::Some(self.reader); }
         return Option::None;
     }
@@ -67,7 +67,7 @@ pub struct Response {
     reader: BodyReader<E,T>;
 
     new(stream: retain Handle<T>)
-    #(return: stream) {
+        from stream {
         line_space(self.line);
         self.code = 0;
         self.line_length = 0;
@@ -81,17 +81,17 @@ pub struct Response {
     }
 
     pub fn reason(self: read) [u8]
-    #(return: self.line) {
+        from self.line {
         return self.line[13..self.line_length];
     }
 
     pub fn version(self: read) Version { return protocol(self.line[7]); }
 
     pub fn headers(self: read) Headers
-    #(return: self.fields) { return self.fields; }
+        from self.fields { return self.fields; }
 
     pub fn body(self) Option<BodyReader<E,T>>
-    #(return: self.reader) {
+        from self.reader {
         if self.reader.present { return Option::Some(self.reader); }
         return Option::None;
     }
@@ -115,7 +115,7 @@ pub struct Response {
 #(type:E)
 #(type:T with {fn read(self, buffer: [u8]) Result<usize,E>;})
 pub fn request(stream: retain Handle<T>) Result<Option<Request<E,T>>,ParseError<Result<usize,E>>>
-#(return: stream) {
+    from stream {
     let message = Request<E,T>::new(stream);
     let received = message.read_head()?;
     if !received { return Result::Ok(Option::None); }
@@ -125,7 +125,7 @@ pub fn request(stream: retain Handle<T>) Result<Option<Request<E,T>>,ParseError<
 #(type:E)
 #(type:T with {fn read(self, buffer: [u8]) Result<usize,E>;})
 pub fn response(stream: retain Handle<T>) Result<Option<Response<E,T>>,ParseError<Result<usize,E>>>
-#(return: stream) {
+    from stream {
     let message = Response<E,T>::new(stream);
     let received = message.read_head()?;
     if !received { return Result::Ok(Option::None); }

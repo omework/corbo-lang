@@ -1,3 +1,15 @@
+## Standard library and runtime with corboc-rs 62558b6
+
+| Check | Result |
+| --- | --- |
+| macOS arm64 | 170/171 default clients, 4/4 README programs, 2/2 runtime tests |
+| Loopback | 18 descriptors closed once each. TLS client, server and rejection cases passed. |
+| Module inventory | All 64 modules on macOS, Linux and Windows |
+| C++ emission on Linux and Windows targets | 86/90 across aarch64 and x86_64 |
+
+The async mutex client accounts for all five failures. See the [diagnostic,
+commands and limits of this run](cycles/STDLIB_62558B6.md).
+
 ## Contract highlighting in IntelliJ 0.1.5 and VS Code 0.3.1
 
 [Editor checks](cycles/CONTRACT_COLORS.md) cover signature keywords, identifiers
@@ -1388,7 +1400,7 @@ O0/UBSan : 2,554 s, code 0. Final regression O2/UBSan : 83 methods,
 | Pools, nettoyage | Sources last and slots returned | Drop of pool before waiting refused; single destruction and reuse; 83 methods pass | P — independent audit carried over |
 | AS2/VE1–VE2, next deviation | A task should be able to borrow a Vector<A<Int>> | open-async-owned-vector-capture.crust/.log: refusal to both entries, length reading only | Not implemented on this case; next feature |
 
-Previous Lot: [full recursive link replacement](cycles/RECURSIVE_cycles/SYNC_DEFAULT_MUTEX_CYCLE.md_REPLACEMENT_CYCLE.md).
+Previous Lot: [full recursive link replacement](cycles/RECURSIVE_LINK_REPLACEMENT_CYCLE.md).
 Two methods: two native programs and four invalids at both entries.
 0/UBSan: 0.916 s, code 0. Regression: 49 methods, 30.432 s, code 0,
 fatal UBSan (O2 on the async harnesses, without O2 explicit on the former sync harnesses).

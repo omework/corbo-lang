@@ -190,8 +190,9 @@ follows the same ownership-derived allocation plan. Their storage
 must remain live for as long as their respective values require it.
 
 One allocation model does not prescribe that all threads share a
-single global memory instance. Thread-local and shared runtime
-memory arrangements are outside this revision.
+single global memory instance. Section 4.7 defines placement for shared
+smart-pointer storage. Other thread-local and shared runtime arrangements
+are outside this revision.
 
 Thread creation belongs to std. Its contract requires `send`
 captured values initialized with `retain`, and takes the closure descriptor
@@ -474,6 +475,24 @@ requires a diagnostic; no numeric default is invented. A reusable result plan ca
 inherit its caller's capacity. Region counts, async-pool configuration and legacy
 region-stack/reclaim-threshold policies remain outside this implementation.
 
+#### Fixed-size inline arrays
+
+`[T; N]` has a compile-time length. The array owns `N` adjacent, aligned
+item positions in its own reservation. There is no length word, backing
+descriptor or region-size policy for the array itself. Each element keeps
+its own type's storage rules. The array alignment is `T::ALIGN`. Its size
+is the checked product of the count and the aligned item stride, including
+the ordinary distinct-position charge for zero-sized values.
+
+`[expression; N]` evaluates the initializer independently for each index,
+in order. Construction uses the planned cell for that index. `N = 0`
+performs no construction. Cleanup is owed exactly once per live item.
+Indexing uses bounded component addresses and normal partial acquisition
+and restitution. A fixed array cannot grow or shrink.
+
+See [Stage 125](docs/stages/125-fixed-arrays.md) for the implementation,
+limits and tests.
+
 #### 4.4.3 Growth and overflow
 
 The container may grow inside its reserved region without growing or
@@ -635,6 +654,53 @@ storage must not be reclaimed at the ending scope.
 Execute cleanup and releases in the valid order already established by
 scope finalization. Do not move cleanup earlier merely to optimize
 reservation.
+
+### 4.7 Shared smart-pointer storage
+
+**Approved placement policy.** Compiler integration for shared smart
+pointers is pending. This rule follows the placement principle for
+[Futures that can outlive their caller](ASYNC_RUNTIME.md). It supersedes
+the proposed frame-exit counter check in [Mow section 8](MOW.md) when
+the lifetime is uncertain.
+
+Plan each handle in its own scope. Choose the shared resource's destination
+**before construction**, using the lifetime of every holder of that resource.
+Include the control state, the protected value and any backing reservations
+that the value needs.
+
+| What the planner can prove | Where to construct the shared resource |
+| --- | --- |
+| All holders release it and finalization completes before the chosen scope is reclaimed on every reachable path | Ordinary datastack in that scope |
+| A holder is permitted to survive the scope and the planner cannot establish a local bound | Dedicated runtime-owned static datastack |
+
+Static placement makes the reservation independent of the creator's scope.
+It grants no extra ownership, scope or `send` permissions. Both placements
+preserve the same bounded address, alignment, cleanup and access guarantees.
+The planner requires a declared resource contract. A type's name alone
+cannot select this fallback.
+
+#### 4.7.1 Scope-bound mutex storage
+
+The [mutex sharing contract](STORAGE.md#scope-and-sharing) requires ordinary
+datastack placement in the originating scope. This supersedes the earlier
+mutex example in section 4.7. No static fallback can extend a scope limit.
+Keep the lock, atomic count, protected value and dependent reservations at
+their established addresses until the last holder releases the resource.
+Ending the original descriptor alone does not permit a cursor reset.
+
+For example, a worker can take a share of a mutex created in a nested
+scope if all paths establish that the worker and any subsequent holders
+release it in time. A join on only one branch is insufficient when the
+other branch permits an outstanding share. Reject an unproved escape
+before execution. A required join is already a destruction obligation.
+Placement may rely on that wait where it is guaranteed. The planner cannot
+invent an extra wait or relocate the resource to make placement legal.
+
+The outermost scope of `main` completes its required joins before returning.
+Keep the storage of a shared value valid until its last user releases it,
+including during completion. A nested block inside `main` still has its own
+scope limit.
+See [program termination](ASYNC_RUNTIME.md#approved-decision--program-termination).
 
 ## 5. Ownership trajectory as the optimization input
 
@@ -1189,6 +1255,11 @@ by a single cursor reset.
 | Repeated execution of one allocation site | Distinct simultaneously live instances do not overlap. |
 | Finalization of an inline component | Do not independently free its containing allocation. |
 | Conditional exits or partial initialization | Release only storage no longer needed; finalize only constructed ending values. |
+| All shared holders end locally on every path | Ordinary placement preserves one address through final cleanup. |
+| An unrestricted shared holder may escape on one branch | Select static placement before construction, with no relocation on either branch. |
+| A mutex share may survive a nested scope on one branch | Reject the escape. Static placement of the worker frame cannot extend the mutex scope. |
+| The original mutex descriptor ends before a share | Preserve the same lock, count and slot through the last release in the originating scope. |
+| The final mutex handle ends while a guard is active | Keep the slot alive through restitution and unlock. Finalize once on the last release. |
 
 Track reserve, construct, ownership transfer, clean, destroy and release
 events where useful. Test physical storage identity/address behavior as
@@ -1205,13 +1276,14 @@ The following work remains outside this strategy.
 
 - General container APIs in std and proofs for repeated growth where the
   ownership stage cannot yet summarize the surviving contents.
-- Dynamic or non-finite escaping storage that cannot use the bounded linked
-  requirements of Stage 49 or an already valid scope/result/frame destination.
+- Dynamic or non-finite escaping storage outside the shared-resource policy
+  in section 4.7 that cannot use the bounded linked requirements of Stage 49
+  or an already valid scope/result/frame destination.
 - Further inline storage reuse/packing optimizations; replacement now uses
   independent stable linked storage when direct placement is unavailable.
 - Pool hole-index implementation, selection, coalescing, top trimming
-  and exhaustion behavior; Mow backing storage and concurrency allocation
-  policies.
+  and exhaustion behavior. Implementation of the shared-resource placement
+  policy in section 4.7 remains pending.
 - Later optimizations such as allocation batching, reuse and lifetime
   packing.
 

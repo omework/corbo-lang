@@ -1,0 +1,155 @@
+# Stable placement of retained sequence items
+
+## Stage contract and implemented boundary
+
+Memory planning consumes saved successful ownership proofs, concrete layouts,
+creation origins and invocation paths. It now plans finite `push` insertions for
+sequence elements using the existing cell ABI and scalar initialization copies. No syntax, retain semantics,
+source reference, allocator or payload relocation is introduced.
+
+The source reproducer is
+[sequence-push-retained.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/sequence-push-retained.crb).
+The Item owns its inline scalar under CORE-07. The function inserts it and
+returns the Store. Ending the Store emits exactly one cleanup byte and
+the caller's original counter stays unchanged.
+It now passes ordinary check, C++ emission, native build and execution. Finite
+append execution consumes these saved placements; see [Stage 75](75-sequence-execution.md).
+
+Raw `[u8]` scalar initialization is supported by the same copy rule. Incoming-prefix
+finalization and arbitrary repeated insertion remain the Stage 71 boundaries.
+General repeated insertion and the full std migration remain incomplete.
+
+## Shared reservation retention
+
+A retained composite item is the existing ownership subtree recorded by AppendSequence.
+Its AddressId and contained restitution targets remain authoritative. Its new
+logical containment does not imply that its bytes were constructed in the
+sequence. A bounded binding outside the sequence payload selects the original
+reservation when needed. Inline items require no extra address word.
+
+Previously the linked fallback expected a static descriptor field layout for
+every common structural parent. Index/Element children of a sequence have no such
+field: their cells belong to separate backing. A returned container therefore
+failed with UnresolvedEscape even when a finite reservation could cover the item.
+
+The planner now feeds that relationship to its existing reservation-retention
+proof. The same proof used for transported interior components establishes:
+
+- The chosen holder covers all relevant surviving paths.
+- Original item storage remains stable through construction, insertion, transfer
+  and finalization; insertion changes only its binding.
+- Local storage follows a proved enclosing reservation lifetime. Its ordinary
+  dependencies are reserved before construction and survive child-scope resets.
+- An outgoing item requirement is caller-supplied Attached storage. Source site
+  and lexical invocation path select its exact existing requirement instance.
+- Supplied input and persistent-frame holders reuse that same retention proof
+  when the saved holder is live throughout every use of its dependent storage.
+  Input forwarding supplies the existing caller slot; frame instantiation reserves
+  its ordinary attached dependency before lazy future creation.
+- Separate co-live insertions keep separate reservations. A repeated source site
+  is not substituted for its runtime instances.
+
+The holder/retainer records describe physical lifetime. They do not duplicate an
+element's possession, add a restitution origin or replace its actual cell selector.
+No arbitrary interior hole is reclaimed or reused. A retained reservation can
+conservatively remain reserved until its holder ends after the item's own cleanup.
+
+Nested sequence fields keep their independent backing, creation-time capacity
+and forbidden tail. Owner-attached expansion and caller forwarding use the
+ordinary reservation mechanisms, including inherited capacity at the boundary.
+Missing or ambiguous holders and unproved repeated escapes retain the common
+planning diagnostics; no alternative allocator or unsafe reset is selected.
+
+## Saved append placement witnesses
+
+BodyMemoryPlan::sequence_insertions stores one SequenceInsertion per saved append
+transition. Each record contains:
+
+| Fact | Meaning |
+| --- | --- |
+| location | Specialized body, block, instruction, call path, cancellation and visit. |
+| node | Original source node of the append instruction. |
+| sequence, source, item | Sequence, acquired input and initialized child identities; source equals item for retained composites and differs for scalar copies. |
+| copy | Saved Copy action creates the scalar child's independent identity. |
+| component | Saved exact Index or runtime Element selector. |
+| cell, field | Compiler ABI stride/alignment and optional field layout. Scalar cells have no wrapper. |
+
+The builder reads the precise before/after positions of the saved primitive.
+It checks identity correspondence and requires existing non-vacant physical
+bindings. It does not evaluate source, rerun type/ownership analysis or retain a
+second ownership tree. Caller observations can have exact indices while the
+callee's reusable witness retains its runtime Element selector. Two helper calls
+keep their distinct saved invocation paths and item storage.
+
+Executable lowering consumes these facts alongside the saved address,
+reservation and native current/growth-limit resources. The witness is not an
+instruction to initialize an item twice. A saved scalar copy must execute once
+from its acquired input; retained composites must not be copied. Construction, cell binding
+and initialized-count publication remain separate operations.
+
+## Exact bindings and restitution
+
+Initialized cell backing alone does not include independently stored payloads.
+[Direct requests](104-exact-bindings.md) select each inserted item's typed
+path and actual storage separately. The shared flow supplies mutations and
+the owner stack determines restitution. Neither querying a holder nor
+releasing it can widen the initialized backing.
+
+Reservation, forwarding and metadata resolution commit no payload pages. Actual
+checked accesses still use ordinary size/alignment/bounds checks. Release follows
+the saved ownership effects and existing dependency schedule.
+
+## Scalar initialization and raw bytes
+
+`[u8]` uses contiguous raw bytes, with no element link cell. Consider:
+
+```corbo
+fn append(bytes:[u8], item:retain u8) {
+    bytes.push(item);
+}
+```
+
+The incoming item keeps its normal retain argument contract. Initializing a
+scalar cell then copies its value, just as a scalar field assignment does.
+AppendSequence composes ordinary Transfer, Copy and Finalize operations before
+attaching the new child. The acquired input ends after the copy; the fresh stored
+value lives until its own finalization. A named argument consumed by retain does
+not become available again. Ordinary arguments/returns do not gain automatic copy
+semantics, and structs/enums/tuples are not implicitly cloned.
+
+The planner saves the fresh child's destination as the existing bounded component
+projection. SitePlacement::Component identifies the original initialization CFG
+point, not one static allocation instance. The eventual executor supplies the
+checked prepared payload view at offset zero for every scalar. The target has its own bounds and
+requires runtime binding; missing bindings remain explicit errors. No capacity
+is recovered by widening an initialized source view, and no separate scalar
+reservation is emitted for the stored copy. This preserves the raw-byte ABI.
+
+The earlier raw-byte design blocker was incorrect: it treated scalar cell
+initialization as retaining the input's storage. It is removed. The bounded
+prepared destination is now executed through the normal native pipeline.
+
+## Verification
+
+[Memory tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/sequence_tests.rs) cover returned items, two
+distinct restitution origins and slots, incoming retained items, finite helper
+calls, runtime selectors, child scopes, input/frame-held items, unchanged ownership publication, linked
+payload coverage, nested growing fields and raw-byte scalar-copy placement.
+The numeric caller/result test checks address/token equality before and after a
+child reset, zero commitment during forwarding, access bounds and reclamation.
+
+[Driver tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs) check, emit, build and run the finite
+retained-item and raw-byte reproducers. The former native boundary is implemented:
+saved sequence cells supply element access and exactly-once cleanup without
+fabricating descriptor fields. Stage 75 records executable coverage and limits.
+Native regressions run on macOS ARM64; no additional platform execution is claimed.
+
+See STD-007 through STD-010 in [the issue ledger](../ISSUES.md). The constant
+policy remains provisional and to be challenged.
+
+Historical placement-only validation: the full cargo suite passed 1,292 tests: 1,158 library tests (including
+10 placement regressions), 107 backend tests, 22 package/driver tests, 3 runtime
+tests and 2 documentation tests. The 14 sequence primitive tests pass; the final
+strengthened scalar-kind/branch placement test also passed a focused rerun.
+Native regressions ran on macOS ARM64. Targeted
+Rust formatting, local Markdown links and git diff --check pass.

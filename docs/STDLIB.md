@@ -96,15 +96,15 @@ Region-backed collections. Each vector owns its initialized sequence.
 - [`pub fn is_empty(self: read) bool`](../stdlib/src/collections.crb#L30)
 - [`pub fn drop_last(self) usize`](../stdlib/src/collections.crb#L36) — Destroy the last element in place and return the new length. The vector must be nonempty and all item acquisitions must have ended.
 - [`pub fn clear(self)`](../stdlib/src/collections.crb#L40)
-- [`pub fn index(self, i: read usize) T #(return: partial self.data in scope(i: unique))`](../stdlib/src/collections.crb#L44)
+- [`pub fn index(self, i: read usize) T leaves self - .data[i]`](../stdlib/src/collections.crb#L44)
 
 ### [handle.crb](../stdlib/src/handle.crb)
 
 Exclusive access to an existing value until the last holder ends. Moving the handle preserves the original scope limit and restitution.
 
 - [`pub struct Handle: scope !send`](../stdlib/src/handle.crb#L5)
-- [`pub new(value: T) #(return: value)`](../stdlib/src/handle.crb#L8)
-- [`pub fn deref(self) T #(return: self)`](../stdlib/src/handle.crb#L15)
+- [`pub new(value: T) from value`](../stdlib/src/handle.crb#L8)
+- [`pub fn deref(self) T from self`](../stdlib/src/handle.crb#L15)
 
 ### [option.crb](../stdlib/src/option.crb)
 
@@ -129,12 +129,12 @@ An owned UTF-8 string. Its byte capacity comes from the datastack region in effe
 - [`pub fn byte_len(self: read) usize`](../stdlib/src/string.crb#L22)
 - [`pub fn is_empty(self: read) bool`](../stdlib/src/string.crb#L23)
 - [`pub fn capacity(self: read) usize`](../stdlib/src/string.crb#L24)
-- [`pub fn as_bytes(self: read) [u8] #(return: self.buffer.bytes)`](../stdlib/src/string.crb#L26)
+- [`pub fn as_bytes(self: read) [u8] from self.buffer.bytes`](../stdlib/src/string.crb#L26)
 - [`pub fn clear(self)`](../stdlib/src/string.crb#L32)
 - [`pub fn push_str(self, text: read str)`](../stdlib/src/string.crb#L36)
-- [`pub fn split(self: read, separator: read str) scope StringSplit #(return: self.buffer.bytes)`](../stdlib/src/string.crb#L47) — The iterator holds this String's current byte interval until it ends.
-- [`pub fn range(self: read, start: read usize, end: read usize) String #(return: self.buffer.bytes)`](../stdlib/src/string.crb#L69) — Byte offsets are relative to this String. Invalid bounds are fatal.
-- [`pub fn slice(self: read, start: read usize, end: read usize) Result<[u8],SliceError> #(return: self.buffer.bytes)`](../stdlib/src/string.crb#L86) — Request a byte sequence with a recoverable boundary error.
+- [`pub fn split(self: read, separator: read str) scope StringSplit from self.buffer.bytes`](../stdlib/src/string.crb#L47) — The iterator holds this String's current byte interval until it ends.
+- [`pub fn range(self: read, start: read usize, end: read usize) String from self.buffer.bytes`](../stdlib/src/string.crb#L69) — Byte offsets are relative to this String. Invalid bounds are fatal.
+- [`pub fn slice(self: read, start: read usize, end: read usize) Result<[u8],SliceError> from self.buffer.bytes`](../stdlib/src/string.crb#L86) — Request a byte sequence with a recoverable boundary error.
 
 <a id="module-std-babi"></a>
 
@@ -146,8 +146,8 @@ Babi schedules send futures. Local execution uses Future.join().
 
 - [`pub fn start()`](../stdlib/src/babi/launch.crb#L4)
 - [`pub fn shutdown()`](../stdlib/src/babi/launch.crb#L8)
-- [`pub fn spawn(future: retain send F) completion<F,R> #(return: future)`](../stdlib/src/babi/launch.crb#L38)
-- [`pub fn spawn_blocking(future: retain send F) completion<F,R> #(return: future)`](../stdlib/src/babi/launch.crb#L46)
+- [`pub fn spawn(future: retain send F) completion<F,R> from future`](../stdlib/src/babi/launch.crb#L37)
+- [`pub fn spawn_blocking(future: retain send F) completion<F,R> from future`](../stdlib/src/babi/launch.crb#L45)
 
 <a id="module-std-bytes"></a>
 
@@ -186,9 +186,9 @@ Construct once in the pool and reacquire a slot after its previous A ends.
 - [`pub fn capacity(self: read) usize`](../stdlib/src/collections/pool.crb#L19)
 - [`pub fn next_slot(self: read) Result<usize,PoolError>`](../stdlib/src/collections/pool.crb#L22) — Check capacity before constructing an object with arbitrary arguments.
 - [`pub fn clear(self)`](../stdlib/src/collections/pool.crb#L28)
-- [`pub fn get(self, i: read usize) scope A<T> #(return: partial self.slots in scope(i: unique))`](../stdlib/src/collections/pool.crb#L33) — Exclusive access until A ends. Reacquisition preserves the item's state.
+- [`pub fn get(self, i: read usize) scope A<T> leaves self - .slots[i]`](../stdlib/src/collections/pool.crb#L33) — Exclusive access until A ends. Reacquisition preserves the item's state.
 - [`pub struct A: scope !send`](../stdlib/src/collections/pool.crb#L40)
-- [`pub fn deref(self) T #(return: self)`](../stdlib/src/collections/pool.crb#L46)
+- [`pub fn deref(self) T from self`](../stdlib/src/collections/pool.crb#L46)
 
 <a id="module-std-compression-gzip"></a>
 
@@ -229,13 +229,13 @@ RFC 1951 stored, fixed and dynamic DEFLATE blocks.
 Each completed input chunk produces one independent Gzip member.
 
 - [`pub struct Encoder`](../stdlib/src/compression/gzip/stream.crb#L6)
-- [`pub new(level: read u32, input: retain Handle<[u8]>, pending: retain Handle<[u8]>, workspace: retain Handle<[u64]>) #(return: (input,pending,workspace))`](../stdlib/src/compression/gzip/stream.crb#L13)
+- [`pub new(level: read u32, input: retain Handle<[u8]>, pending: retain Handle<[u8]>, workspace: retain Handle<[u64]>) from (input, pending, workspace)`](../stdlib/src/compression/gzip/stream.crb#L13)
 - [`pub fn consumed(self: read) usize`](../stdlib/src/compression/gzip/stream.crb#L24)
 - [`pub fn finished(self: read) bool`](../stdlib/src/compression/gzip/stream.crb#L25)
 - [`pub fn reset(self)`](../stdlib/src/compression/gzip/stream.crb#L26)
 - [`pub fn process(self, input: read [u8], output: [u8], finish: read bool) Result<usize,Error>`](../stdlib/src/compression/gzip/stream.crb#L29)
 - [`pub struct Decoder`](../stdlib/src/compression/gzip/stream.crb#L57)
-- [`pub new(encoded: retain Handle<[u8]>, decoded: retain Handle<[u8]>) #(return: (encoded,decoded))`](../stdlib/src/compression/gzip/stream.crb#L62)
+- [`pub new(encoded: retain Handle<[u8]>, decoded: retain Handle<[u8]>) from (encoded, decoded)`](../stdlib/src/compression/gzip/stream.crb#L62)
 - [`pub fn consumed(self: read) usize`](../stdlib/src/compression/gzip/stream.crb#L69)
 - [`pub fn finished(self: read) bool`](../stdlib/src/compression/gzip/stream.crb#L70)
 - [`pub fn reset(self)`](../stdlib/src/compression/gzip/stream.crb#L71)
@@ -328,13 +328,13 @@ RFC 8878 sequence decoding. The repeat history is shared by all blocks in one fr
 Each completed input chunk produces one independent Zstandard frame.
 
 - [`pub struct Encoder`](../stdlib/src/compression/zstd/stream.crb#L6)
-- [`pub new(level: read u32, checksum: read bool, input: retain Handle<[u8]>, pending: retain Handle<[u8]>, workspace: retain Handle<[u64]>, dictionary: retain Handle<[u8]>) #(return: (input,pending,workspace,dictionary))`](../stdlib/src/compression/zstd/stream.crb#L14)
+- [`pub new(level: read u32, checksum: read bool, input: retain Handle<[u8]>, pending: retain Handle<[u8]>, workspace: retain Handle<[u64]>, dictionary: retain Handle<[u8]>) from (input, pending, workspace, dictionary)`](../stdlib/src/compression/zstd/stream.crb#L14)
 - [`pub fn consumed(self: read) usize`](../stdlib/src/compression/zstd/stream.crb#L27)
 - [`pub fn finished(self: read) bool`](../stdlib/src/compression/zstd/stream.crb#L28)
 - [`pub fn reset(self)`](../stdlib/src/compression/zstd/stream.crb#L29)
 - [`pub fn process(self, input: read [u8], output: [u8], finish: read bool) Result<usize,Error>`](../stdlib/src/compression/zstd/stream.crb#L32)
 - [`pub struct Decoder`](../stdlib/src/compression/zstd/stream.crb#L60)
-- [`pub new(encoded: retain Handle<[u8]>, decoded: retain Handle<[u8]>, workspace: retain Handle<[u8]>, dictionary: retain Handle<[u8]>) #(return: (encoded,decoded,workspace,dictionary))`](../stdlib/src/compression/zstd/stream.crb#L67)
+- [`pub new(encoded: retain Handle<[u8]>, decoded: retain Handle<[u8]>, workspace: retain Handle<[u8]>, dictionary: retain Handle<[u8]>) from (encoded, decoded, workspace, dictionary)`](../stdlib/src/compression/zstd/stream.crb#L67)
 - [`pub fn consumed(self: read) usize`](../stdlib/src/compression/zstd/stream.crb#L77)
 - [`pub fn finished(self: read) bool`](../stdlib/src/compression/zstd/stream.crb#L78)
 - [`pub fn reset(self)`](../stdlib/src/compression/zstd/stream.crb#L79)
@@ -1008,7 +1008,7 @@ Shared file metadata, creation permissions and seek/access modes.
 
 - [`pub struct FileStats`](../stdlib/src/io/options.crb#L4)
 - [`pub new(size_bytes:u64)`](../stdlib/src/io/options.crb#L6)
-- [`pub fn size(self:read) u64 #(return: self.size_bytes)`](../stdlib/src/io/options.crb#L7)
+- [`pub fn size(self:read) u64 from self.size_bytes`](../stdlib/src/io/options.crb#L7)
 - [`pub enum FilePerm`](../stdlib/src/io/options.crb#L11)
 - [`pub enum SeekFrom`](../stdlib/src/io/options.crb#L16)
 - [`pub struct FileMode`](../stdlib/src/io/options.crb#L22)
@@ -1040,20 +1040,22 @@ Bounded NUL-terminated paths. The returned length includes the terminator.
 
 ### [file.crb](../stdlib/src/io/asyn/file.crb)
 
-Async operations use the existing owner. Await returns the same acquisition, with all I/O performed by a dedicated blocking worker.
+File owns the descriptor. Only the worker performs blocking operations.
 
-- [`pub async fn open(path: read str, mode: read i64) Result<File,FileError>`](../stdlib/src/io/asyn/file.crb#L7)
-- [`pub async fn create(path: read str, mode: read i64, perm: FilePerm) Result<File,FileError>`](../stdlib/src/io/asyn/file.crb#L16)
-- [`pub async fn read(source: File, buffer: [u8]) Result<usize,FileError>`](../stdlib/src/io/asyn/file.crb#L37)
-- [`pub async fn write(source: File, buffer: read [u8]) Result<usize,FileError>`](../stdlib/src/io/asyn/file.crb#L46)
-- [`pub async fn read_at(source: read File, buffer: [u8], offset: read u64) Result<usize,FileError>`](../stdlib/src/io/asyn/file.crb#L55)
-- [`pub async fn write_at(source: read File, buffer: read [u8], offset: read u64) Result<usize,FileError>`](../stdlib/src/io/asyn/file.crb#L64)
-- [`pub async fn seek(source: File, from: SeekFrom) Result<u64,FileError>`](../stdlib/src/io/asyn/file.crb#L73)
-- [`pub async fn sync_all(source: File) Result<(),FileError>`](../stdlib/src/io/asyn/file.crb#L82)
-- [`pub async fn truncate(source: File, length: read u64) Result<(),FileError>`](../stdlib/src/io/asyn/file.crb#L91)
-- [`pub async fn stats(source: read File) Result<FileStats,FileError>`](../stdlib/src/io/asyn/file.crb#L100)
-- [`pub async fn rename(source: read str, destination: read str) Result<(),FileError>`](../stdlib/src/io/asyn/file.crb#L109)
-- [`pub async fn delete(path: read str) Result<(),FileError>`](../stdlib/src/io/asyn/file.crb#L118)
+- [`pub struct File`](../stdlib/src/io/asyn/file.crb#L7)
+- [`pub new(file: retain io::File) from file`](../stdlib/src/io/asyn/file.crb#L10)
+- [`pub async fn open(path: read str, mode: read i64) Result<File,FileError>`](../stdlib/src/io/asyn/file.crb#L13)
+- [`pub async fn create(path: read str, mode: read i64, perm: FilePerm) Result<File,FileError>`](../stdlib/src/io/asyn/file.crb#L18)
+- [`pub async fn read(self, buffer: [u8]) Result<usize,FileError>`](../stdlib/src/io/asyn/file.crb#L31)
+- [`pub async fn write(self, buffer: read [u8]) Result<usize,FileError>`](../stdlib/src/io/asyn/file.crb#L36)
+- [`pub async fn read_at(self: read, buffer: [u8], offset: read u64) Result<usize,FileError>`](../stdlib/src/io/asyn/file.crb#L41)
+- [`pub async fn write_at(self: read, buffer: read [u8], offset: read u64) Result<usize,FileError>`](../stdlib/src/io/asyn/file.crb#L46)
+- [`pub async fn seek(self, from: SeekFrom) Result<u64,FileError>`](../stdlib/src/io/asyn/file.crb#L51)
+- [`pub async fn sync_all(self) Result<(),FileError>`](../stdlib/src/io/asyn/file.crb#L56)
+- [`pub async fn truncate(self, length: read u64) Result<(),FileError>`](../stdlib/src/io/asyn/file.crb#L61)
+- [`pub async fn stats(self: read) Result<FileStats,FileError>`](../stdlib/src/io/asyn/file.crb#L66)
+- [`pub async fn rename(source: read str, destination: read str) Result<(),FileError>`](../stdlib/src/io/asyn/file.crb#L71)
+- [`pub async fn delete(path: read str) Result<(),FileError>`](../stdlib/src/io/asyn/file.crb#L76)
 
 <a id="module-std-io-asyn-buffered"></a>
 
@@ -1065,12 +1067,12 @@ Asynchronous byte streams with owned buffers and scoped stream access.
 
 - [`pub enum BufferedError`](../stdlib/src/io/asyn/buffered/buffered.crb#L9)
 - [`pub struct BufReader`](../stdlib/src/io/asyn/buffered/buffered.crb#L17)
-- [`pub new(stream: retain Handle<T>) #(return: stream)`](../stdlib/src/io/asyn/buffered/buffered.crb#L23)
-- [`pub fn from_tcp(stream: retain Handle<T>) BufReader<E,T> #(return: stream)`](../stdlib/src/io/asyn/buffered/buffered.crb#L30)
+- [`pub new(stream: retain Handle<T>) from stream`](../stdlib/src/io/asyn/buffered/buffered.crb#L23)
+- [`pub fn from_tcp(stream: retain Handle<T>) BufReader<E,T> from stream`](../stdlib/src/io/asyn/buffered/buffered.crb#L30)
 - [`pub async fn read(self, output: [u8]) Result<usize,BufferedError<E>>`](../stdlib/src/io/asyn/buffered/buffered.crb#L37)
 - [`pub struct BufWriter`](../stdlib/src/io/asyn/buffered/buffered.crb#L66)
-- [`pub new(stream: retain Handle<T>) #(return: stream)`](../stdlib/src/io/asyn/buffered/buffered.crb#L72)
-- [`pub fn from_tcp(stream: retain Handle<T>) BufWriter<E,T> #(return: stream)`](../stdlib/src/io/asyn/buffered/buffered.crb#L79)
+- [`pub new(stream: retain Handle<T>) from stream`](../stdlib/src/io/asyn/buffered/buffered.crb#L72)
+- [`pub fn from_tcp(stream: retain Handle<T>) BufWriter<E,T> from stream`](../stdlib/src/io/asyn/buffered/buffered.crb#L79)
 - [`pub async fn write(self, input: read [u8]) Result<usize,BufferedError<E>>`](../stdlib/src/io/asyn/buffered/buffered.crb#L86)
 - [`pub async fn flush(self) Result<(),BufferedError<E>>`](../stdlib/src/io/asyn/buffered/buffered.crb#L94)
 
@@ -1084,12 +1086,12 @@ Blocking byte streams with owned buffers and scoped stream access.
 
 - [`pub enum BufferedError`](../stdlib/src/io/buffered/buffered.crb#L9)
 - [`pub struct BufReader`](../stdlib/src/io/buffered/buffered.crb#L17)
-- [`pub new(stream: retain Handle<T>) #(return: stream)`](../stdlib/src/io/buffered/buffered.crb#L23)
-- [`pub fn from_tcp(stream: retain Handle<T>) BufReader<E,T> #(return: stream)`](../stdlib/src/io/buffered/buffered.crb#L30)
+- [`pub new(stream: retain Handle<T>) from stream`](../stdlib/src/io/buffered/buffered.crb#L23)
+- [`pub fn from_tcp(stream: retain Handle<T>) BufReader<E,T> from stream`](../stdlib/src/io/buffered/buffered.crb#L30)
 - [`pub fn read(self, output: [u8]) Result<usize,BufferedError<E>>`](../stdlib/src/io/buffered/buffered.crb#L37)
 - [`pub struct BufWriter`](../stdlib/src/io/buffered/buffered.crb#L66)
-- [`pub new(stream: retain Handle<T>) #(return: stream)`](../stdlib/src/io/buffered/buffered.crb#L72)
-- [`pub fn from_tcp(stream: retain Handle<T>) BufWriter<E,T> #(return: stream)`](../stdlib/src/io/buffered/buffered.crb#L79)
+- [`pub new(stream: retain Handle<T>) from stream`](../stdlib/src/io/buffered/buffered.crb#L72)
+- [`pub fn from_tcp(stream: retain Handle<T>) BufWriter<E,T> from stream`](../stdlib/src/io/buffered/buffered.crb#L79)
 - [`pub fn write(self, input: read [u8]) Result<usize,BufferedError<E>>`](../stdlib/src/io/buffered/buffered.crb#L86)
 - [`pub fn flush(self) Result<(),BufferedError<E>>`](../stdlib/src/io/buffered/buffered.crb#L94)
 
@@ -1118,40 +1120,40 @@ Shared byte storage for blocking and asynchronous buffered streams.
 Iterator stages keep their predecessor for the lifetime of the chain.
 
 - [`pub struct Iter`](../stdlib/src/iter/iter.crb#L7)
-- [`pub new(source: retain Handle<T>) #(return: source)`](../stdlib/src/iter/iter.crb#L11)
+- [`pub new(source: retain Handle<T>) from source`](../stdlib/src/iter/iter.crb#L11)
 - [`pub fn next(self) Option<V>`](../stdlib/src/iter/iter.crb#L16)
-- [`pub fn filter(self: retain, action: retain G) Filter<V,Iter<V,T>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L21)
-- [`pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Iter<V,T>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L28)
-- [`pub fn map(self: retain, action: retain G) Map<V,U,Iter<V,T>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L35)
-- [`pub fn reduce(self: retain, action: retain G) Reduce<V,Iter<V,T>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L41)
+- [`pub fn filter(self: retain, action: retain G) Filter<V,Iter<V,T>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L21)
+- [`pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Iter<V,T>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L28)
+- [`pub fn map(self: retain, action: retain G) Map<V,U,Iter<V,T>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L35)
+- [`pub fn reduce(self: retain, action: retain G) Reduce<V,Iter<V,T>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L41)
 - [`pub fn collect(self: retain, destination: D)`](../stdlib/src/iter/iter.crb#L48)
-- [`pub fn iter(source: retain Handle<T>) Iter<V,T> #(return: source)`](../stdlib/src/iter/iter.crb#L58)
+- [`pub fn iter(source: retain Handle<T>) Iter<V,T> from source`](../stdlib/src/iter/iter.crb#L58)
 - [`pub struct Filter`](../stdlib/src/iter/iter.crb#L66)
-- [`pub new(previous: retain T, predicate: retain F) #(return: (previous,predicate))`](../stdlib/src/iter/iter.crb#L71)
+- [`pub new(previous: retain T, predicate: retain F) from (previous, predicate)`](../stdlib/src/iter/iter.crb#L71)
 - [`pub fn next(self) Option<V>`](../stdlib/src/iter/iter.crb#L77)
-- [`pub fn filter(self: retain, action: retain G) Filter<V,Filter<V,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L85)
-- [`pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Filter<V,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L92)
-- [`pub fn map(self: retain, action: retain G) Map<V,U,Filter<V,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L99)
-- [`pub fn reduce(self: retain, action: retain G) Reduce<V,Filter<V,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L105)
+- [`pub fn filter(self: retain, action: retain G) Filter<V,Filter<V,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L85)
+- [`pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Filter<V,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L92)
+- [`pub fn map(self: retain, action: retain G) Map<V,U,Filter<V,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L99)
+- [`pub fn reduce(self: retain, action: retain G) Reduce<V,Filter<V,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L105)
 - [`pub fn collect(self: retain, destination: D)`](../stdlib/src/iter/iter.crb#L112)
 - [`pub struct Map`](../stdlib/src/iter/iter.crb#L124)
-- [`pub new(previous: retain T, mapper: retain F) #(return: (previous,mapper))`](../stdlib/src/iter/iter.crb#L129)
+- [`pub new(previous: retain T, mapper: retain F) from (previous, mapper)`](../stdlib/src/iter/iter.crb#L129)
 - [`pub fn next(self) Option<X>`](../stdlib/src/iter/iter.crb#L135)
-- [`pub fn filter(self: retain, action: retain G) Filter<X,Map<V,X,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L142)
-- [`pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<X,U,Map<V,X,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L149)
-- [`pub fn map(self: retain, action: retain G) Map<X,U,Map<V,X,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L156)
-- [`pub fn reduce(self: retain, action: retain G) Reduce<X,Map<V,X,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L162)
+- [`pub fn filter(self: retain, action: retain G) Filter<X,Map<V,X,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L142)
+- [`pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<X,U,Map<V,X,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L149)
+- [`pub fn map(self: retain, action: retain G) Map<X,U,Map<V,X,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L156)
+- [`pub fn reduce(self: retain, action: retain G) Reduce<X,Map<V,X,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L162)
 - [`pub fn collect(self: retain, destination: D)`](../stdlib/src/iter/iter.crb#L169)
 - [`pub struct Reduce`](../stdlib/src/iter/iter.crb#L180)
-- [`pub new(previous: retain T, combine: retain F) #(return: (previous,combine))`](../stdlib/src/iter/iter.crb#L185)
+- [`pub new(previous: retain T, combine: retain F) from (previous, combine)`](../stdlib/src/iter/iter.crb#L185)
 - [`pub fn next(self) Option<V>`](../stdlib/src/iter/iter.crb#L193)
-- [`pub fn filter(self: retain, action: retain G) Filter<V,Reduce<V,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L205)
-- [`pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Reduce<V,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L212)
-- [`pub fn map(self: retain, action: retain G) Map<V,U,Reduce<V,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L219)
-- [`pub fn reduce(self: retain, action: retain G) Reduce<V,Reduce<V,T,F>,G> #(return: (self,action))`](../stdlib/src/iter/iter.crb#L225)
+- [`pub fn filter(self: retain, action: retain G) Filter<V,Reduce<V,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L205)
+- [`pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Reduce<V,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L212)
+- [`pub fn map(self: retain, action: retain G) Map<V,U,Reduce<V,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L219)
+- [`pub fn reduce(self: retain, action: retain G) Reduce<V,Reduce<V,T,F>,G> from (self, action)`](../stdlib/src/iter/iter.crb#L225)
 - [`pub fn collect(self: retain, destination: D)`](../stdlib/src/iter/iter.crb#L232)
 - [`pub struct ScopedMap`](../stdlib/src/iter/iter.crb#L246)
-- [`pub new(source:retain T, action:retain Handle<F>) #(return: (source,action))`](../stdlib/src/iter/iter.crb#L250)
+- [`pub new(source:retain T, action:retain Handle<F>) from (source, action)`](../stdlib/src/iter/iter.crb#L250)
 - [`pub fn next(self) Option<U>`](../stdlib/src/iter/iter.crb#L256)
 
 <a id="module-std-net"></a>
@@ -1164,6 +1166,7 @@ Ordinary socket errors and metadata. No socket or allocation is hidden here.
 
 - [`pub enum SocketError`](../stdlib/src/net/socket.crb#L5)
 - [`pub struct Datagram`](../stdlib/src/net/socket.crb#L13) — The byte count and packed sender reported by a datagram receive operation.
+- [`pub new(size:read u64,peer:read u64)`](../stdlib/src/net/socket.crb#L17)
 - [`pub fn count(self:read) usize`](../stdlib/src/net/socket.crb#L22)
 - [`pub fn sender(self:read) SocketAddr`](../stdlib/src/net/socket.crb#L35)
 - [`pub fn datagram(size:read u64,peer:read u64) Datagram`](../stdlib/src/net/socket.crb#L42)
@@ -1174,13 +1177,25 @@ Ordinary socket errors and metadata. No socket or allocation is hidden here.
 
 ### [socket.crb](../stdlib/src/net/asyn/tcp/socket.crb)
 
-Async operations use the existing owner. Await returns the same acquisition, with all I/O performed by a dedicated blocking worker.
+Async TCP. The inner connection is the sole socket owner.
 
-- [`pub async fn write(socket: Connection, buffer: read [u8]) Result<usize,SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L11)
-- [`pub async fn read(socket: Connection, buffer: [u8]) Result<usize,SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L20)
-- [`pub fn bind(address: read SocketAddr, backlog: read Option<i32>) Result<Listener,SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L29)
-- [`pub async fn accept(socket: Listener) Result<Connection,SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L33)
-- [`pub async fn connect(address: read SocketAddr) Result<Connection,SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L42)
+- [`pub struct ReadHalf`](../stdlib/src/net/asyn/tcp/socket.crb#L11) — Each half is a private field of the connection. Only that connection owns the PlatformSocket and can construct a half for its descriptor.
+- [`pub async fn read(self, buffer: [u8]) Result<usize,SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L15)
+- [`pub struct WriteHalf`](../stdlib/src/net/asyn/tcp/socket.crb#L26) — A write uses the same OS descriptor. Only the socket owner closes it.
+- [`pub async fn write(self, buffer: read [u8]) Result<usize,SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L30)
+- [`pub struct Connection`](../stdlib/src/net/asyn/tcp/socket.crb#L41)
+- [`pub new(socket: retain tcp::Connection) from socket`](../stdlib/src/net/asyn/tcp/socket.crb#L46)
+- [`pub fn addr(self: read) SocketAddr`](../stdlib/src/net/asyn/tcp/socket.crb#L54)
+- [`pub fn peer(self: read) SocketAddr`](../stdlib/src/net/asyn/tcp/socket.crb#L55)
+- [`pub fn split(self) (ReadHalf, WriteHalf) leaves self - (.reader, .writer)`](../stdlib/src/net/asyn/tcp/socket.crb#L57)
+- [`pub async fn read(self, buffer: [u8]) Result<usize, SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L62)
+- [`pub async fn write(self, buffer: read [u8]) Result<usize, SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L67)
+- [`pub struct Listener`](../stdlib/src/net/asyn/tcp/socket.crb#L81)
+- [`pub new(socket: retain tcp::Listener) from socket`](../stdlib/src/net/asyn/tcp/socket.crb#L84)
+- [`pub fn addr(self: read) SocketAddr`](../stdlib/src/net/asyn/tcp/socket.crb#L87)
+- [`pub async fn bind(address: read SocketAddr, backlog: read Option<i32>) Result<Listener, SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L89)
+- [`pub async fn accept(self) Result<Connection, SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L94)
+- [`pub async fn connect(address: read SocketAddr) Result<Connection, SocketError>`](../stdlib/src/net/asyn/tcp/socket.crb#L110)
 
 <a id="module-std-net-asyn-udp"></a>
 
@@ -1188,14 +1203,21 @@ Async operations use the existing owner. Await returns the same acquisition, wit
 
 ### [socket.crb](../stdlib/src/net/asyn/udp/socket.crb)
 
-Async operations use the existing owner. Await returns the same acquisition, with all I/O performed by a dedicated blocking worker.
+Async connected and addressed UDP endpoints.
 
-- [`pub async fn send(socket: Connection, buffer: read [u8]) Result<usize,SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L11)
-- [`pub async fn recv(socket: Connection, buffer: [u8]) Result<usize,SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L20)
-- [`pub fn bind(address: read SocketAddr) Result<Listener,SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L29)
-- [`pub async fn recv_from(socket: Listener, buffer: [u8]) Result<Datagram,SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L33)
-- [`pub async fn send_to(socket: Listener, buffer: read [u8], destination: read SocketAddr) Result<usize,SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L42)
-- [`pub async fn connect(address: read SocketAddr) Result<Connection,SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L51)
+- [`pub struct Connection`](../stdlib/src/net/asyn/udp/socket.crb#L8)
+- [`pub new(socket: retain udp::Connection) from socket`](../stdlib/src/net/asyn/udp/socket.crb#L11)
+- [`pub fn addr(self: read) SocketAddr`](../stdlib/src/net/asyn/udp/socket.crb#L14)
+- [`pub fn peer(self: read) SocketAddr`](../stdlib/src/net/asyn/udp/socket.crb#L15)
+- [`pub async fn send(self, buffer: read [u8]) Result<usize, SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L17)
+- [`pub async fn recv(self, buffer: [u8]) Result<usize, SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L22)
+- [`pub struct Listener`](../stdlib/src/net/asyn/udp/socket.crb#L36)
+- [`pub new(socket: retain udp::Listener) from socket`](../stdlib/src/net/asyn/udp/socket.crb#L39)
+- [`pub fn addr(self: read) SocketAddr`](../stdlib/src/net/asyn/udp/socket.crb#L42)
+- [`pub async fn bind(address: read SocketAddr) Result<Listener, SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L44)
+- [`pub async fn recv(self, buffer: [u8]) Result<Datagram, SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L49)
+- [`pub async fn send(self, buffer: read [u8], destination: read SocketAddr) Result<usize, SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L54)
+- [`pub async fn connect(address: read SocketAddr) Result<Connection, SocketError>`](../stdlib/src/net/asyn/udp/socket.crb#L73)
 
 <a id="module-std-net-http"></a>
 
@@ -1222,28 +1244,29 @@ Bounded HTTP/1 head parsing. A line excludes its CRLF. Offsets are meaningful on
 The message owns the start line and header section. Accessors narrow their initialized storage to just the selected wire bytes.
 
 - [`pub struct Request`](../stdlib/src/net/http/message.crb#L6)
-- [`pub fn method(self: read) [u8] #(return: self.line)`](../stdlib/src/net/http/message.crb#L22)
-- [`pub fn target(self: read) [u8] #(return: self.line)`](../stdlib/src/net/http/message.crb#L27)
+- [`pub fn method(self: read) [u8] from self.line`](../stdlib/src/net/http/message.crb#L22)
+- [`pub fn target(self: read) [u8] from self.line`](../stdlib/src/net/http/message.crb#L27)
 - [`pub fn version(self: read) Version`](../stdlib/src/net/http/message.crb#L33)
-- [`pub fn headers(self: read) Headers #(return: self.fields)`](../stdlib/src/net/http/message.crb#L35)
-- [`pub fn body(self) Option<BodyReader<E,T>> #(return: self.reader)`](../stdlib/src/net/http/message.crb#L38)
+- [`pub fn headers(self: read) Headers from self.fields`](../stdlib/src/net/http/message.crb#L35)
+- [`pub fn body(self) Option<BodyReader<E,T>> from self.reader`](../stdlib/src/net/http/message.crb#L38)
 - [`pub struct Response`](../stdlib/src/net/http/message.crb#L62)
 - [`pub fn status(self: read) u16`](../stdlib/src/net/http/message.crb#L78)
-- [`pub fn reason(self: read) [u8] #(return: self.line)`](../stdlib/src/net/http/message.crb#L83)
+- [`pub fn reason(self: read) [u8] from self.line`](../stdlib/src/net/http/message.crb#L83)
 - [`pub fn version(self: read) Version`](../stdlib/src/net/http/message.crb#L88)
-- [`pub fn headers(self: read) Headers #(return: self.fields)`](../stdlib/src/net/http/message.crb#L90)
-- [`pub fn body(self) Option<BodyReader<E,T>> #(return: self.reader)`](../stdlib/src/net/http/message.crb#L93)
-- [`pub fn request(stream: retain Handle<T>) Result<Option<Request<E,T>>,ParseError<Result<usize,E>>> #(return: stream)`](../stdlib/src/net/http/message.crb#L117)
-- [`pub fn response(stream: retain Handle<T>) Result<Option<Response<E,T>>,ParseError<Result<usize,E>>> #(return: stream)`](../stdlib/src/net/http/message.crb#L127)
+- [`pub fn headers(self: read) Headers from self.fields`](../stdlib/src/net/http/message.crb#L90)
+- [`pub fn body(self) Option<BodyReader<E,T>> from self.reader`](../stdlib/src/net/http/message.crb#L93)
+- [`pub fn request(stream: retain Handle<T>) Result<Option<Request<E,T>>,ParseError<Result<usize,E>>> from stream`](../stdlib/src/net/http/message.crb#L117)
+- [`pub fn response(stream: retain Handle<T>) Result<Option<Response<E,T>>,ParseError<Result<usize,E>>> from stream`](../stdlib/src/net/http/message.crb#L127)
 
 ### [stream.crb](../stdlib/src/net/http/stream.crb)
 
 HTTP/1 stream framing. Read one byte at a time for delimiters so a pipelined message always remains with the caller's reader.
 
 - [`pub struct Headers`](../stdlib/src/net/http/stream.crb#L30)
+- [`pub new()`](../stdlib/src/net/http/stream.crb#L34)
 - [`pub fn len(self: read) usize`](../stdlib/src/net/http/stream.crb#L40)
-- [`pub fn name(self: read, index: read usize) Option<[u8]> #(return: self.bytes)`](../stdlib/src/net/http/stream.crb#L58)
-- [`pub fn value(self: read, index: read usize) Option<[u8]> #(return: self.bytes)`](../stdlib/src/net/http/stream.crb#L66)
+- [`pub fn name(self: read, index: read usize) Option<[u8]> from self.bytes`](../stdlib/src/net/http/stream.crb#L58)
+- [`pub fn value(self: read, index: read usize) Option<[u8]> from self.bytes`](../stdlib/src/net/http/stream.crb#L66)
 - [`pub struct BodyReader`](../stdlib/src/net/http/stream.crb#L132)
 - [`pub fn read(self, output: [u8]) Result<usize,ParseError<Result<usize,E>>>`](../stdlib/src/net/http/stream.crb#L213)
 
@@ -1260,8 +1283,8 @@ Packed IPv4 addresses and endpoints.
 - [`pub struct SocketAddr`](../stdlib/src/net/ipv4/address.crb#L15) — An IPv4 address and its transport port. Port zero is preserved.
 - [`pub new(ip:read Addr,port:read u16)`](../stdlib/src/net/ipv4/address.crb#L19)
 - [`pub fn parse(text: read str) Result<SocketAddr,ParseError>`](../stdlib/src/net/ipv4/address.crb#L26) — Parse four decimal octets and a decimal port. Reject embedded NUL, extra separators, non-ASCII digits and overflow before multiplication.
-- [`pub fn ipv4_bits(self:read) u32 #(return: self.bits)`](../stdlib/src/net/ipv4/address.crb#L62)
-- [`pub fn port(self:read) u16 #(return: self.port_number)`](../stdlib/src/net/ipv4/address.crb#L64)
+- [`pub fn ipv4_bits(self:read) u32 from self.bits`](../stdlib/src/net/ipv4/address.crb#L62)
+- [`pub fn port(self:read) u16 from self.port_number`](../stdlib/src/net/ipv4/address.crb#L64)
 - [`pub enum ParseError`](../stdlib/src/net/ipv4/address.crb#L68)
 - [`pub fn from_parts(ip:read u32,port:read u16) SocketAddr`](../stdlib/src/net/ipv4/address.crb#L71) — Constructs an endpoint from packed bits without interpreting host byte order.
 
@@ -1274,22 +1297,22 @@ Packed IPv4 addresses and endpoints.
 Blocking IPv4 TCP sockets with ordinary ownership and cleanup.
 
 - [`pub struct ReadHalf`](../stdlib/src/net/tcp/socket.crb#L11) — Each half is a private field of the connection. Only that connection owns the PlatformSocket and can construct a half for its descriptor.
-- [`pub async fn read(self, buffer: [u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L15)
-- [`pub struct WriteHalf`](../stdlib/src/net/tcp/socket.crb#L26) — A write uses the same OS descriptor. Only the socket owner closes it.
-- [`pub async fn write(self, buffer: read [u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L30)
-- [`pub struct Connection`](../stdlib/src/net/tcp/socket.crb#L41)
-- [`pub fn descriptor(self: read) u64`](../stdlib/src/net/tcp/socket.crb#L49) — The socket stays owned by the connection throughout a native call.
-- [`pub fn split(self) (ReadHalf,WriteHalf) #(return: (self.reader,self.writer))`](../stdlib/src/net/tcp/socket.crb#L62) — Both acquisitions end with their holders. The socket stays in place.
-- [`pub fn addr(self: read) SocketAddr`](../stdlib/src/net/tcp/socket.crb#L67)
-- [`pub fn peer(self: read) SocketAddr`](../stdlib/src/net/tcp/socket.crb#L73)
-- [`pub fn write(self, buffer: read [u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L79)
-- [`pub fn receive_ready(self, buffer:[u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L84)
-- [`pub fn read(self, buffer: [u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L88)
-- [`pub struct Listener`](../stdlib/src/net/tcp/socket.crb#L93)
-- [`pub fn addr(self: read) SocketAddr`](../stdlib/src/net/tcp/socket.crb#L103)
-- [`pub fn bind(address: read SocketAddr, backlog: read Option<i32>) Result<Listener,SocketError>`](../stdlib/src/net/tcp/socket.crb#L109)
-- [`pub fn accept(self) Result<Connection,SocketError>`](../stdlib/src/net/tcp/socket.crb#L123)
-- [`pub fn connect(address: read SocketAddr) Result<Connection,SocketError>`](../stdlib/src/net/tcp/socket.crb#L132)
+- [`pub fn read(self, buffer: [u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L15)
+- [`pub struct WriteHalf`](../stdlib/src/net/tcp/socket.crb#L21) — A write uses the same OS descriptor. Only the socket owner closes it.
+- [`pub fn write(self, buffer: read [u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L25)
+- [`pub struct Connection`](../stdlib/src/net/tcp/socket.crb#L31)
+- [`pub fn descriptor(self: read) u64`](../stdlib/src/net/tcp/socket.crb#L39) — The socket stays owned by the connection throughout a native call.
+- [`pub fn split(self) (ReadHalf,WriteHalf) leaves self - (.reader, .writer)`](../stdlib/src/net/tcp/socket.crb#L52) — Both acquisitions end with their holders. The socket stays in place.
+- [`pub fn addr(self: read) SocketAddr`](../stdlib/src/net/tcp/socket.crb#L57)
+- [`pub fn peer(self: read) SocketAddr`](../stdlib/src/net/tcp/socket.crb#L63)
+- [`pub fn write(self, buffer: read [u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L69)
+- [`pub fn receive_ready(self, buffer:[u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L74)
+- [`pub fn read(self, buffer: [u8]) Result<usize,SocketError>`](../stdlib/src/net/tcp/socket.crb#L78)
+- [`pub struct Listener`](../stdlib/src/net/tcp/socket.crb#L83)
+- [`pub fn addr(self: read) SocketAddr`](../stdlib/src/net/tcp/socket.crb#L93)
+- [`pub fn bind(address: read SocketAddr, backlog: read Option<i32>) Result<Listener,SocketError>`](../stdlib/src/net/tcp/socket.crb#L99)
+- [`pub fn accept(self) Result<Connection,SocketError>`](../stdlib/src/net/tcp/socket.crb#L113)
+- [`pub fn connect(address: read SocketAddr) Result<Connection,SocketError>`](../stdlib/src/net/tcp/socket.crb#L122)
 
 <a id="module-std-net-tls"></a>
 
@@ -1395,8 +1418,8 @@ The connection owns both the socket and the provider session. The session is rel
 
 Authenticate before publishing a connection. Pass an empty trust path for the provider's default trust store. No plaintext fallback.
 
-- [`pub fn connect(socket: retain Handle<tcp::Connection>, host: read str, trust: read str) Result<Connection,TlsError> #(return: socket)`](../stdlib/src/net/tls/openssl/openssl.crb#L53)
-- [`pub fn accept(socket: retain Handle<tcp::Connection>, certificate: read str, key: read str) Result<Connection,TlsError> #(return: socket)`](../stdlib/src/net/tls/openssl/openssl.crb#L60)
+- [`pub fn connect(socket: retain Handle<tcp::Connection>, host: read str, trust: read str) Result<Connection,TlsError> from socket`](../stdlib/src/net/tls/openssl/openssl.crb#L53)
+- [`pub fn accept(socket: retain Handle<tcp::Connection>, certificate: read str, key: read str) Result<Connection,TlsError> from socket`](../stdlib/src/net/tls/openssl/openssl.crb#L60)
 
 <a id="module-std-net-tls-record"></a>
 
@@ -1470,7 +1493,7 @@ Blocking IPv4 UDP sockets with ordinary ownership and cleanup.
 
 Minimum selection for signed 64-bit integers.
 
-- [`pub fn min_i64(left: i64, right: i64) i64 #(return: left | right)`](../stdlib/src/num/min.crb#L5) — Returns the smaller input. Ordinary temporary argument acquisitions are restored.
+- [`pub fn min_i64(left: i64, right: i64) i64 from left | right`](../stdlib/src/num/min.crb#L5) — Returns the smaller input. Ordinary temporary argument acquisitions are restored.
 
 <a id="module-std-primitives"></a>
 
@@ -1515,15 +1538,16 @@ Independent process-wide samples of Corbo-managed byte counts.
 
 ### [mutex.crb](../stdlib/src/sync/mutex.crb)
 
-Endpoints synchronize access to an integer. A guard can be finalized on any worker and holds the resource alive until it releases the gate.
+Clones synchronize access to an integer. A guard can be finalized on any worker and holds the resource alive until it releases the gate.
 
 - [`pub struct Mutex`](../stdlib/src/sync/mutex.crb#L5)
-- [`pub fn create(initial: read T) Mutex<T>`](../stdlib/src/sync/mutex.crb#L9)
-- [`pub fn endpoint(self:read) Mutex<T>`](../stdlib/src/sync/mutex.crb#L19)
-- [`pub fn lock(self) MutexGuard<T>`](../stdlib/src/sync/mutex.crb#L29)
-- [`pub struct MutexGuard`](../stdlib/src/sync/mutex.crb#L50)
-- [`pub fn get(self:read) T`](../stdlib/src/sync/mutex.crb#L54)
-- [`pub fn set(self, value:read T)`](../stdlib/src/sync/mutex.crb#L66)
+- [`pub new(initial: read T)`](../stdlib/src/sync/mutex.crb#L8)
+- [`pub fn create(initial: read T) Mutex<T>`](../stdlib/src/sync/mutex.crb#L18)
+- [`pub fn clone(self: read) Mutex<T>`](../stdlib/src/sync/mutex.crb#L33) — The clone keeps the same lock and protected value alive.
+- [`pub fn lock(self) scope MutexGuard<T>`](../stdlib/src/sync/mutex.crb#L37)
+- [`pub struct MutexGuard: scope`](../stdlib/src/sync/mutex.crb#L58)
+- [`pub fn get(self:read) T`](../stdlib/src/sync/mutex.crb#L62)
+- [`pub fn set(self, value:read T)`](../stdlib/src/sync/mutex.crb#L74)
 
 <a id="module-std-sync-asyn"></a>
 
@@ -1531,7 +1555,13 @@ Endpoints synchronize access to an integer. A guard can be finalized on any work
 
 ### [mutex.crb](../stdlib/src/sync/asyn/mutex.crb)
 
-- [`pub async fn lock(mutex: Mutex<T>) MutexGuard<T>`](../stdlib/src/sync/asyn/mutex.crb#L5)
+An async mutex shares the gate and guard protocol with sync::Mutex.
+
+- [`pub struct Mutex`](../stdlib/src/sync/asyn/mutex.crb#L7)
+- [`pub new(initial: read T)`](../stdlib/src/sync/asyn/mutex.crb#L10)
+- [`pub fn create(initial: read T) Mutex<T>`](../stdlib/src/sync/asyn/mutex.crb#L17)
+- [`pub fn clone(self: read) Mutex<T>`](../stdlib/src/sync/asyn/mutex.crb#L22) — The clone keeps the same lock and protected value alive.
+- [`pub async fn lock(self) scope MutexGuard<T>`](../stdlib/src/sync/asyn/mutex.crb#L26)
 
 <a id="module-std-sync-asyn-channel"></a>
 
@@ -1539,10 +1569,15 @@ Endpoints synchronize access to an integer. A guard can be finalized on any work
 
 ### [channel.crb](../stdlib/src/sync/asyn/channel/channel.crb)
 
-Async endpoints use the same FIFO and close contract as blocking endpoints.
+Each async endpoint owns one bounded FIFO endpoint.
 
-- [`pub async fn send(output: Channel<T>, value: read T) Result<(),ChannelError>`](../stdlib/src/sync/asyn/channel/channel.crb#L7)
-- [`pub async fn recv(input: Channel<T>) Option<T>`](../stdlib/src/sync/asyn/channel/channel.crb#L18)
+- [`pub struct Channel`](../stdlib/src/sync/asyn/channel/channel.crb#L8)
+- [`pub new(endpoint: retain channel::Channel<T>) from endpoint`](../stdlib/src/sync/asyn/channel/channel.crb#L11)
+- [`pub fn open(capacity: read usize) Result<Channel<T>,ChannelError>`](../stdlib/src/sync/asyn/channel/channel.crb#L14)
+- [`pub fn endpoint(self: read) Channel<T>`](../stdlib/src/sync/asyn/channel/channel.crb#L19)
+- [`pub async fn send(self, value: read T) Result<(),ChannelError>`](../stdlib/src/sync/asyn/channel/channel.crb#L23)
+- [`pub async fn recv(self) Option<T>`](../stdlib/src/sync/asyn/channel/channel.crb#L28)
+- [`pub fn close(self)`](../stdlib/src/sync/asyn/channel/channel.crb#L33)
 
 <a id="module-std-sync-channel"></a>
 
@@ -1612,13 +1647,15 @@ The socket owner closes its descriptor on every exit, including failed setup.
 
 ### [iocp.crb](../stdlib/src/sys/net/asyn/iocp.crb)
 
-- [`pub async fn receive_timeout(socket:PlatformSocket, buffer:[u8], milliseconds:read u32) Result<usize,SocketError>`](../stdlib/src/sys/net/asyn/iocp.crb#L6) — A timeout requests cancellation. A racing successful completion wins.
+- [`pub async fn receive_timeout(socket: PlatformSocket, buffer: [u8], milliseconds: read u32) Result<usize,SocketError>`](../stdlib/src/sys/net/asyn/iocp.crb#L6) — A timeout requests cancellation. A racing successful completion wins.
 
 ### [socket.crb](../stdlib/src/sys/net/asyn/socket.crb)
 
 The operation keeps the socket and buffer acquired through completion.
 
-- [`pub async fn receive(socket: PlatformSocket, buffer:[u8]) Result<usize,SocketError>`](../stdlib/src/sys/net/asyn/socket.crb#L7)
+- [`pub struct PlatformSocket`](../stdlib/src/sys/net/asyn/socket.crb#L7)
+- [`pub new(socket: retain net::PlatformSocket) from socket`](../stdlib/src/sys/net/asyn/socket.crb#L10)
+- [`pub async fn receive(self, buffer: [u8]) Result<usize,SocketError>`](../stdlib/src/sys/net/asyn/socket.crb#L13)
 
 <a id="module-std-sys-net-reactor"></a>
 
@@ -1837,11 +1874,11 @@ Both split iterators preserve empty and trailing pieces. Literal input is materi
 - [`pub struct SplitState`](../stdlib/src/text/pieces.crb#L25) — Keep the separator and the position in the scan independent of input ownership. A literal separator has no named restitution target.
 - [`pub new(separator: read str)`](../stdlib/src/text/pieces.crb#L29)
 - [`pub struct StringSplit: scope !send`](../stdlib/src/text/pieces.crb#L41) — Each piece must be restored before this iterator advances.
-- [`pub new(source: retain Handle<[u8]>, scan: retain SplitState) #(return: (source, scan))`](../stdlib/src/text/pieces.crb#L45)
-- [`pub fn next(self) Option<[u8]> #(return: self.source)`](../stdlib/src/text/pieces.crb#L51)
+- [`pub new(source: retain Handle<[u8]>, scan: retain SplitState) from (source, scan)`](../stdlib/src/text/pieces.crb#L45)
+- [`pub fn next(self) Option<[u8]> from self.source`](../stdlib/src/text/pieces.crb#L51)
 - [`pub struct Split`](../stdlib/src/text/pieces.crb#L61) — An independent snapshot for input that has no named restitution target.
 - [`pub new(text: read str, separator: read str)`](../stdlib/src/text/pieces.crb#L65)
-- [`pub fn next(self) Option<[u8]> #(return: self.text.data)`](../stdlib/src/text/pieces.crb#L71)
+- [`pub fn next(self) Option<[u8]> from self.text.data`](../stdlib/src/text/pieces.crb#L71)
 - [`pub fn split(text: read str, separator: read str) Split`](../stdlib/src/text/pieces.crb#L79)
 - [`pub fn split_bytes(bytes:read [u8], separator:read str) Split`](../stdlib/src/text/pieces.crb#L85) — Split initialized bytes with a UTF-8 delimiter. The input is copied explicitly so the iterator does not mask the caller's storage.
 
@@ -1870,7 +1907,7 @@ Error type for checked byte-to-text conversion APIs.
 
 OS threads use the shared typed frame and an independent native thread.
 
-- [`pub fn spawn(action: retain send F) completion<execute<F,R>,R> #(return: action)`](../stdlib/src/thread/worker.crb#L33)
+- [`pub fn spawn(action: retain send F) completion<execute<F,R>,R> from action`](../stdlib/src/thread/worker.crb#L33)
 - [`pub fn run(action: retain send F) i64`](../stdlib/src/thread/worker.crb#L41)
 - [`pub fn run_with(action: retain send F, value: retain send T) i64`](../stdlib/src/thread/worker.crb#L57)
 
@@ -1887,7 +1924,7 @@ Nonnegative nanosecond spans, independent of platform clock APIs.
 - [`pub fn from_nanos(nanos: u64) Duration`](../stdlib/src/time/duration.crb#L12)
 - [`pub fn from_millis(millis: u64) Duration`](../stdlib/src/time/duration.crb#L16)
 - [`pub fn from_secs(seconds: u64) Duration`](../stdlib/src/time/duration.crb#L20)
-- [`pub fn as_nanos(self: read) u64 #(return: self.nanos)`](../stdlib/src/time/duration.crb#L24)
+- [`pub fn as_nanos(self: read) u64 from self.nanos`](../stdlib/src/time/duration.crb#L24)
 
 ### [instant.crb](../stdlib/src/time/instant.crb)
 
@@ -1895,6 +1932,7 @@ Monotonic instants. These are not wall-clock or serialized timestamps.
 
 - [`pub enum Error`](../stdlib/src/time/instant.crb#L6)
 - [`pub struct Instant`](../stdlib/src/time/instant.crb#L12)
+- [`pub new(ticks:u64)`](../stdlib/src/time/instant.crb#L15)
 - [`pub fn now() Result<Instant,Error>`](../stdlib/src/time/instant.crb#L19)
 - [`pub fn after(self:read,duration:read Duration) Instant`](../stdlib/src/time/instant.crb#L25)
 - [`pub fn elapsed(self:read) Result<Duration,Error>`](../stdlib/src/time/instant.crb#L29)
@@ -1905,8 +1943,9 @@ Monotonic instants. These are not wall-clock or serialized timestamps.
 Reusable monotonic deadlines and blocking waits. Async offload is a runtime choice.
 
 - [`pub struct Timer`](../stdlib/src/time/timer.crb#L6)
+- [`pub new(deadline:retain Instant) from deadline`](../stdlib/src/time/timer.crb#L9)
 - [`pub fn after(duration:read Duration) Result<Timer,Error>`](../stdlib/src/time/timer.crb#L14)
-- [`pub fn at(deadline:retain Instant) Timer #(return: deadline)`](../stdlib/src/time/timer.crb#L20)
+- [`pub fn at(deadline:retain Instant) Timer from deadline`](../stdlib/src/time/timer.crb#L20)
 - [`pub fn wait(self:read) Result<(),Error>`](../stdlib/src/time/timer.crb#L26) — Blocks until the deadline, retrying interruptions and early wakes.
 - [`pub fn sleep(duration:read Duration) Result<(),Error>`](../stdlib/src/time/timer.crb#L38) — Blocks the current thread for at least the supplied monotonic duration.
 
@@ -1919,7 +1958,8 @@ Reusable monotonic deadlines and blocking waits. Async offload is a runtime choi
 Lazy monotonic timers. Blocking sleeps run outside the polling thread.
 
 - [`pub struct Timer`](../stdlib/src/time/asyn/asyn.crb#L12)
+- [`pub new(deadline: retain Instant) from deadline`](../stdlib/src/time/asyn/asyn.crb#L15)
 - [`pub fn after(duration: read Duration) Result<Timer,Error>`](../stdlib/src/time/asyn/asyn.crb#L18)
-- [`pub fn at(deadline: retain Instant) Timer #(return: deadline)`](../stdlib/src/time/asyn/asyn.crb#L23)
+- [`pub fn at(deadline: retain Instant) Timer from deadline`](../stdlib/src/time/asyn/asyn.crb#L23)
 - [`pub async fn wait(self: read) Result<(),Error>`](../stdlib/src/time/asyn/asyn.crb#L26)
 - [`pub async fn sleep(duration: read Duration) Result<(),Error>`](../stdlib/src/time/asyn/asyn.crb#L32)

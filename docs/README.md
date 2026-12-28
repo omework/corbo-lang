@@ -6,6 +6,12 @@ Start with [the batch example](../examples/current/src/main.crb). It shows a par
 parameter, a bounded collection and a pending operation in one short program.
 [The current model](CURRENT_MODEL.md) explains the rules behind those lines.
 
+For compiler internals, start with the [stage index](stages/README.md).
+The [result contracts](../specs/RETURN_CONTRACTS.md) and
+[method lifecycle](stages/129-method-lifecycle.md) explain the signatures
+used by this edition. See [the design article](../articles/FROM_RUST_TO_CORBO.md)
+for the reasoning behind temporary acquisition.
+
 ## Choose a guide
 
 | Task | Guide | Source or test |
@@ -23,7 +29,7 @@ parameter, a bounded collection and a pending operation in one short program.
 | Stream compressed data | [Compression](COMPRESSION.md) | [Gzip](../stdlib/tests/gzip_stream.crb) |
 | Find crypto and certificate modules | [Crypto and TLS](CRYPTO.md) | [TLS adapter](../stdlib/src/net/tls/openssl) |
 | Inspect native support | [ABI source index](RUNTIME.md) · [Memory metrics](RUNTIME_METRICS.md) | [Runtime](../stdlib/native/runtime/README.md) |
-| Reproduce checks | [Verification matrix](VERIFICATION_MATRIX.md) · [Documenting changes](DOCUMENTING.md) | [Cycle report](cycles/STDLIB_45B3684.md) |
+| Reproduce checks | [Verification matrix](VERIFICATION_MATRIX.md) · [Documenting changes](DOCUMENTING.md) | [Cycle report](cycles/STDLIB_62558B6.md) |
 
 ## Editions
 

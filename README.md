@@ -10,7 +10,7 @@ belongs inside `unchecked`.
 
 This repository contains the [standard library](stdlib/src), its
 [native runtime](stdlib/native/runtime) and [executable examples](stdlib/tests).
-The matching compiler is [corboc-rs](https://github.com/omework/corboc-rs/tree/7e197ea1b110b9c1b4c9848487bdad0ac9af4069).
+The matching compiler is [corboc-rs](https://github.com/omework/corboc-rs/tree/62558b660c63aaef123fec9e203a3e006c618ebd).
 The earlier compiler and runtime in this tree are historical.
 
 [Run the first example](#build-and-run) · [Bound a vector](#bound-a-vector) · [Slice text](#slice-text) · [Schedule two tasks](#schedule-two-tasks)
@@ -74,7 +74,7 @@ build the [example package](examples/current/src/main.crb).
 
 ```sh
 cargo build --manifest-path ../corboc-rs/Cargo.toml --release --locked
-compiler=../corboc-rs/target/release/corboc-rs
+compiler=../corboc-rs/target/release/corboc
 mkdir -p build
 "$compiler" check examples/current --stdlib-dir stdlib/src
 "$compiler" build examples/current --stdlib-dir stdlib/src -o build/batch
@@ -183,12 +183,14 @@ echo $?
 ## Read the specifications
 
 [specs](specs/) contains all 22 root Markdown files from
-[corboc-rs at 7e197ea](https://github.com/omework/corboc-rs/tree/7e197ea1b110b9c1b4c9848487bdad0ac9af4069).
+[corboc-rs at 62558b6](https://github.com/omework/corboc-rs/tree/62558b660c63aaef123fec9e203a3e006c618ebd).
 Start with the [revised rules](specs/RULES_REVISION.md),
 [partial acquisitions](specs/PARTIAL_RESOURCES.md) and
 [memory allocation](specs/MEMORY_ALLOCATION.md). The copies are byte-for-byte
-snapshots. To follow links into compiler source or stage documentation,
-open the original file in the linked compiler revision.
+snapshots. See the [compiler stages](docs/stages/README.md) for the full pipeline and
+[callable contracts](specs/RETURN_CONTRACTS.md) for result clauses and
+method properties. Links inside the exact specification copies use the
+compiler repository layout. Follow them in the linked compiler revision.
 
 ## What to explore
 

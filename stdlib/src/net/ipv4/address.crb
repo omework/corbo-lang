@@ -60,9 +60,9 @@ pub struct SocketAddr {
     }
 
     pub fn ipv4_bits(self:read) u32
-    #(return: self.bits) { return self.bits; }
+        from self.bits { return self.bits; }
     pub fn port(self:read) u16
-    #(return: self.port_number) { return self.port_number; }
+        from self.port_number { return self.port_number; }
 }
 
 pub enum ParseError { InvalidAddress }

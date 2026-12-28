@@ -14,8 +14,11 @@ de déporter un travail bloquant. `thread::spawn(work)` crée un thread dédié.
 Babi démarre à la demande. Le choix du fournisseur se fait au lancement.
 
 Le lancement demande un travail en `retain send` et un résultat transférable.
-Un échec de lancement est fatal. La destruction du descripteur de complétion
-ne force pas l'attente. Attendez explicitement les travaux qui doivent finir
-avant la sortie de `main`.
+Un échec de lancement est fatal. Si le programme n’attend pas explicitement
+la fin du travail lancé, la destruction du descripteur attend cette fin et
+détruit le résultat inutilisé, y compris en cas d’erreur. Cela vaut aussi
+à la sortie de `main`. Signalez l’arrêt des tâches longues avant de quitter
+leur portée. Un Future local jamais démarré reste inactif.
+Voir le [test de fin implicite](../stdlib/tests/babi_required.crb).
 
 [Exemples Babi](../stdlib/tests/babi.crb) · [Threads](../stdlib/tests/thread_spawn.crb) · [Canaux](CHANNELS-fr.md)

@@ -61,9 +61,8 @@ The actual parser and AST should represent the constructor explicitly.
 Do not identify a constructor by searching for functions whose name
 happens to be new.
 
-Detailed grammar rules for visibility, generic constructors, overloads,
-multiple named constructors and implicit default constructors are not
-established by this document.
+Section 11 defines visibility, struct generics and repeated `new` declarations.
+Section 12 records the deferred named constructor and extension design.
 
 ## 3. Construction lifecycle
 
@@ -323,10 +322,10 @@ process responsible for creating them.
 
 The compiler implements `new(...) { ... }` as an explicit struct constructor,
 invoked through `Type::new(...)`. `new` is reserved; `fn new` is rejected.
-There is no explicit receiver or return annotation. The body completes self
-implicitly; `return;` is an early successful exit checked against the same
-initialization invariant. Constructor parameters use ordinary acquisition contracts.
-Struct generic parameters are supported; overloads, independent constructor
+There is no explicit receiver or result type. A `from …` relationship
+may describe the implicit result. The body completes self implicitly. An early
+`return;` must satisfy the same initialization invariant. Constructor parameters use ordinary acquisition contracts.
+Struct generic parameters and overloads are supported. Independent constructor
 generics, implicit defaults and fallible constructors remain unspecified.
 Visibility follows ordinary module rules, with optional `pub`.
 
@@ -341,3 +340,84 @@ Parameter contracts remain independent. Clean has no extra mutation privilege.
 
 See [the technical contract](docs/stages/40-constructors.md) for representation,
 validation, publication, supported syntax and tests.
+
+### 11.1 Repeated `new` declarations
+
+```corbo
+pub struct Item {
+    value: i64;
+
+    pub new() {
+        self.value = 0;
+    }
+
+    pub new(value: i64) {
+        self.value = value;
+    }
+
+    pub new(left: i64, right: i64) {
+        self.value = left + right;
+    }
+}
+
+fn main() i64 {
+    let a = Item::new();
+    let b = Item::new(20);
+    let c = Item::new(10, 12);
+    return a.value + b.value + c.value;
+}
+```
+
+A struct may declare multiple constructors. The ordered argument types,
+including their count, distinguish them. Two declarations with the same
+argument types are an error even without a call. Renaming a parameter or
+changing visibility, acquisition qualifiers or the return relationship cannot
+distinguish them. Each declaration owns an independent implicit `self` and
+must complete initialization on every successful exit.
+
+The compiler selects one accessible constructor at compile time. No declaration
+has priority by source order. A literal that fits multiple parameter types
+requires disambiguation, for example `let n: u8 = 7; Item::new(n);`.
+An overloaded `Item::new` requires a call to select a declaration.
+
+The same rule applies to `items.new(...)` and a storage alias such as
+`items.push(...)`. Both select the constructor of the stored item using the
+arguments at that call. See [storage providers](STORAGE.md) and
+[the selection algorithm](docs/stages/126-constructor-overloads.md).
+
+## 12. Deferred organization of constructors and methods
+
+Named constructors and same-file extensions for structs and enums are agreed
+designs for later implementation. The following example illustrates that future
+syntax. It is not accepted by the current compiler.
+
+```corbo
+pub struct Item {
+    a: i64;
+    b: i64;
+
+    pub new(a: i64, b: i64) {
+        self.a = a;
+        self.b = b;
+    }
+
+    pub constructor from(item: read Item) {
+        self.a = item.a;
+        self.b = item.b;
+    }
+}
+
+extend Item {
+    pub fn sum(self: read) i64 {
+        return self.a + self.b;
+    }
+}
+```
+
+`Item::from(item)` would use the same implicit self, completion checks and
+visibility rules as `Item::new(...)`. Named constructors would share the
+member namespace with methods. Multiple extension blocks could contribute
+methods and named constructors to a struct or enum declared in the same source
+file. They could access private fields and could not change stored layout.
+An import, including one from another file of the same package, would not
+authorize extending a type. Existing primitive extensions remain std-only.

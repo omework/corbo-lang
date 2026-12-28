@@ -2,14 +2,15 @@ use std::babi;
 use std::thread;
 
 fn pending() i64 {
-    unchecked { @c++(includes={"thread","chrono"}) {
-        std::this_thread::sleep_for(std::chrono::seconds(30));
+    unchecked { @c++(includes={"thread","chrono","stdio.h"}) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        printf("done ");
     } }
     return 0;
 }
 
 fn main() i64 {
-    { let task = babi::spawn({return pending();}); }
-    { let thread = thread::spawn(pending); }
+    let task = babi::spawn({return pending();});
+    let worker = thread::spawn(pending);
     return 42;
 }

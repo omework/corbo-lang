@@ -13,7 +13,7 @@ pub struct Encoder {
 
     pub new(level: read u32, checksum: read bool, input: retain Handle<[u8]>, pending: retain Handle<[u8]>,
             workspace: retain Handle<[u64]>, dictionary: retain Handle<[u8]>)
-    #(return: (input,pending,workspace,dictionary)) {
+        from (input, pending, workspace, dictionary) {
         self.input = input;
         self.pending = pending;
         self.workspace = workspace;
@@ -66,7 +66,7 @@ pub struct Decoder {
 
     pub new(encoded: retain Handle<[u8]>, decoded: retain Handle<[u8]>,
             workspace: retain Handle<[u8]>, dictionary: retain Handle<[u8]>)
-    #(return: (encoded,decoded,workspace,dictionary)) {
+        from (encoded, decoded, workspace, dictionary) {
         self.encoded = encoded;
         self.decoded = decoded;
         self.workspace = workspace;

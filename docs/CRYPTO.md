@@ -17,7 +17,7 @@ using the underlying socket again. The provider needs OpenSSL development
 files and pkg-config. Select the provided wrapper when linking that provider.
 
 ```sh
-compiler=../corboc-rs/target/release/corboc-rs
+compiler=../corboc-rs/target/release/corboc
 python3 stdlib/tests/provider.py "$compiler"
 ```
 

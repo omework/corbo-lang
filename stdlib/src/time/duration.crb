@@ -22,7 +22,7 @@ pub struct Duration {
     }
 
     pub fn as_nanos(self: read) u64
-    #(return: self.nanos) {
+        from self.nanos {
         return self.nanos;
     }
 }

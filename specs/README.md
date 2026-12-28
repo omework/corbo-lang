@@ -7,7 +7,7 @@ The compiler is implemented in Rust and targets C++.
 Known defects, fixes, reproductions and validation boundaries are tracked in
 [the issue ledger](docs/ISSUES.md).
 
-[How to install](#how-to-install) · [Package commands](#package-commands) · [CMake libraries](#calling-a-cmake-library) · [Compiler checklist](#compiler-pipeline-checklist)
+[How to install](#how-to-install) · [Diagnostics and editors](#diagnostics-and-editors) · [Package commands](#package-commands) · [CMake libraries](#calling-a-cmake-library) · [Compiler checklist](#compiler-pipeline-checklist)
 
 ## How to install
 
@@ -25,9 +25,12 @@ cd corboc-rs
 cargo install --locked --path .
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 export CORBO_STDLIB_DIR="$PWD/stdlib/src"
+corboc --version
 ```
 
-Cargo installs the `corboc-rs` executable with its embedded native runtime.
+The Cargo package is `corboc-rs`. Its executable is **`corboc`** and includes
+the native runtime. If another compiler uses that name, check `command -v corboc`
+and put Cargo's bin directory first on your PATH.
 Keep the checkout for the Corbo library sources. To use them in new shells,
 save the `PATH` setting and the **absolute path** to `stdlib/src` in your
 shell profile. You can also pass `--stdlib-dir /absolute/path/to/stdlib/src`
@@ -37,15 +40,64 @@ Create and run an empty package to verify the installation.
 
 ```sh
 cd ..
-corboc-rs new demo
+corboc new demo
 cd demo
-corboc-rs check
-corboc-rs build
+corboc check
+corboc build
 ./build/demo
 ```
 
 The empty program exits successfully without printing anything. For an
 example with a return value, see [Native binaries](#native-binaries).
+
+## Diagnostics and editors
+
+`corboc check` shows the failing source, related declarations or transfers,
+and suggested changes when available. Run `corboc explain` with a code for
+more context. For example, `E0401` explains why a retained argument cannot
+be used again. `E0402` covers a conflicting temporary acquisition.
+`E0414` lists every required field still missing at the reported constructor
+exit and points to its declaration. `E0415` identifies a field read too early.
+
+```sh
+corboc check src/main.crb
+corboc explain E0401
+corboc check . --error-format json
+corboc lsp --stdio
+```
+
+The JSON format writes an array to stderr and keeps emitted C++ on stdout.
+The last command starts the language server for an editor that speaks LSP.
+It waits for protocol messages on stdin. The
+[Corbo VS Code extension](https://github.com/omework/corbo-lang/tree/main/ide/vscode)
+uses the installed `corboc`. Version 0.3.0 adds diagnostics for unsaved
+documents, hover, navigation, references, rename, completions, semantic
+highlighting and quick fixes in trusted workspaces.
+
+The server checks through constant evaluation. Run `corboc build` to include
+native code generation and linking. See [Stage 124](docs/stages/124-diagnostics-and-lsp.md)
+for the diagnostic format, editor setup and current limits.
+
+### Standard variants and imports
+
+You can write `Some`, `None`, `Ok` and `Err` directly. Import the types
+`Option` and `Result` when you name them in a signature.
+
+```corbo
+use std::{Option, Result};
+
+fn find(found: bool) Result<Option<i64>, i64> {
+    if found {
+        return Ok(Some(42));
+    }
+    return Ok(None);
+}
+```
+
+If a name is missing, `corboc` can suggest its public import from std or
+a direct `core` dependency. For example, `E0201` on `Mutex` can offer
+`use std::sync::Mutex;` as an editor quick fix. A private import in another
+module gets `E0204` with the public path when available.
 
 ## Technical documentation
 
@@ -69,10 +121,12 @@ tracks the platform and external dependency checks separately.
 - [x] Audit grammar and lexer consistency.
 - [x] Pass the complete lexer test suite.
 - [x] Validate the consolidated grammar and lexer.
+- [x] Parse `[T; N]`, array lists and repeated initializers into located CST and AST nodes.
 
 ### 2. Syntax analysis
 
 - [x] Implement staged CST parsing, the AST model and CST-to-AST construction.
+- [x] Compile [single-expression methods](docs/stages/08-ast.md#single-expression-method-bodies) such as `fn offset(self: read) usize: 0;` through the ordinary return pipeline.
 - [x] Compile the grammar once per package build and dispatch CST continuations by production and position. See [Stage 97](docs/stages/97-transition-network.md) and the [hex measurement](docs/measurements/101-transition-network.md).
 - [ ] Audit every grammar production against the parser.
 - [ ] Extend the independent grammar oracle to all syntax categories.
@@ -83,6 +137,7 @@ tracks the platform and external dependency checks separately.
 - [x] Resolve modules, imports, names and scopes.
 - [x] Resolve types, generics, functions and methods, including type constraints.
 - [x] Validate expressions, assignments and function calls.
+- [x] Resolve constant array lengths and infer one item type for all array positions.
 - [x] Evaluate compile-time constants and validate supported annotations.
 - [x] Validate control flow and return types.
 - [ ] Build and publish the shared `ShapeTable` at the end of type resolution for ownership validation and memory planning. [Approved for this loop](docs/stages/30-type-analysis.md#shared-type-shapes).
@@ -96,6 +151,7 @@ tracks the platform and external dependency checks separately.
 - [x] Validate stack regions, bounded addresses and object lifetime guarantees.
 - [x] Validate retain/send contracts, async acquisition, suspension and restitution.
 - [x] Determine destruction and cleanup order.
+- [x] Plan inline array cells and validate disjoint acquisitions, restitution and per-item cleanup.
 
 ### 5. Code generation readiness
 
@@ -109,7 +165,11 @@ tracks the platform and external dependency checks separately.
 - [x] Lower saved validated resources to executable backend IR and C++17.
 - [x] Emit scalar arithmetic, direct calls, concrete generics and control flow.
 - [x] Emit structs, tuples, constructors and component access.
+- [x] Select [overloaded `new` constructors](docs/stages/126-constructor-overloads.md) by argument count and types for direct calls and storage aliases.
+- [x] Build and run [fixed-size arrays](docs/stages/125-fixed-arrays.md) with checked indexing and independent construction for each repetition.
 - [x] Emit enums, variant selection, match, if let, while let and question propagation.
+- [x] Resolve `Some`, `None`, `Ok` and `Err` by default through [standard enum declarations](docs/stages/10-symbol-resolution.md#standard-variants), including native execution.
+- [x] Suggest [public imports](docs/stages/124-diagnostics-and-lsp.md#import-guidance) in CLI, JSON and editor diagnostics.
 - [x] Emit cleanup, replacement and restitution for supported stored values.
 - [x] Emit integer-argument range calls and same-type bounded `[u8]` ranges.
 - [x] Compile `narrow` and [String.range](docs/stages/118-narrow.md) through native execution, preserving byte storage, UTF-8 boundaries and restitution.
@@ -125,7 +185,12 @@ tracks the platform and external dependency checks separately.
 - [x] Build and link native executables from a single file or a package.
 - [x] Execute generated binaries in end-to-end tests, including their expected exit statuses.
 - [x] Provide package/dependency management and check-only watch mode.
+- [x] Report [source-backed diagnostics](docs/stages/124-diagnostics-and-lsp.md) through the CLI, JSON and `corboc explain`.
+- [x] Run the shared check pipeline on unsaved files through `corboc lsp` and serve editor requests over stdio.
 - [x] Build local and pinned Git [CMake libraries](docs/stages/123-cmake-dependencies.md) and call them from checked Corbo wrappers with explicit native blocks.
+- [x] Reuse [direct runtime objects](docs/stages/54-package-driver.md#direct-runtime-object-cache) and [configured CMake targets](docs/stages/123-cmake-dependencies.md#builds-caching-and-limits) when generated Corbo code changes.
+- [x] [Compile native units in parallel](docs/stages/54-package-driver.md#native-build-jobs) with an automatic or explicit job limit for direct and CMake builds.
+- [x] Remember a [working macOS SDK](docs/stages/54-package-driver.md#macos-sdk-selection) across native builds and respect explicit SDK settings.
 - [x] Emit closures and function-value bindings, parameters and results.
 - [x] Emit indirect callable invocation and captured descriptors.
 - [x] Emit async state machines, suspension/resumption and await callbacks.
@@ -181,11 +246,14 @@ scope, [API replacements](stdlib/MIGRATION.md#public-api-replacements) and [vali
 - [x] Check calls against declared signatures, link each result to its separately validated body and check loop convergence. [Stage 91](docs/stages/91-recursion-and-call-state.md) covers recursive convergence and nonreturning calls.
 - [ ] Express input-dependent lengths and bounds in callable contracts. Arbitrary constructors can still leave sequence lengths unknown.
 - [x] Allow contracts to create fresh invocation-local state entries through shared construction primitives, preserving definitive struct fields, variant payloads, cleanup and original construction evidence. See [Stage 82](docs/stages/82-callable-levels.md).
-- [x] Add provisional suffix return annotations for whole-input identity/containment through grammar, CST, AST, saved signatures/callables, ownership conformance and native execution. See [Stage 83](docs/stages/83-return-annotations.md).
-- [x] Permit independent annotated paths and preserve exact resolved input field paths, alternatives and together groups.
+- [x] Compile `drops` and synchronous std `required` methods, check explicit arguments, and complete unwaited launches before scope exit. See [Stage 129](docs/stages/129-method-lifecycle.md).
+- [x] Resolve cleanup before C++ emission, including conditional returns, acquired writes and cancellation. Keep ownership tracking out of native operands. See [Stage 128](docs/stages/128-backend-boundary.md).
+- [x] Resolve `inherits input` on constructors, methods and functions. Track guarded masking sets through moves and finalization. See [Stage 127](docs/stages/127-inherits.md).
+- [x] Add `from` clauses for whole-input identity/containment through grammar, CST, AST, saved signatures/callables, ownership conformance and native execution. See [Stage 83](docs/stages/83-return-annotations.md).
+- [x] Permit independent paths under explicit contracts and preserve exact resolved input field paths, alternatives and together groups.
 - [x] Preserve scalar closure results, chained position requirements and exact byte selections across calls. See [Stage 91](docs/stages/91-recursion-and-call-state.md#call-results-across-independent-body-proofs).
 - [x] Follow retained components through forwarding calls and preserve conditional payload and static text dispositions at return. See [Stage 95](docs/stages/95-memory-planning.md#forwarded-components-and-return-evidence).
-- [x] Support `#(return: partial data)` and `in scope(i: unique)` for selected input storage through native execution. [Stage 83](docs/stages/83-return-annotations.md) covers guarded payloads, indexed calls, overlap checks and restitution.
+- [x] Support `leaves data - [i]` and grouped field subtraction for selected input storage through native execution. [Stage 83](docs/stages/83-return-annotations.md) covers guarded payloads, indexed calls, overlap checks and restitution.
 - [x] Keep exact and partial sources, alternatives and joint groups. Reject the removed `when` clauses throughout the shared grammar and parser.
 - [x] Mask the possible input sources in a declared return contract, including alternatives, joint groups and partial paths. Preserve the actual selected storage for restitution. See [Stage 83](docs/stages/83-return-annotations.md) and [Stage 90](docs/stages/90-normal-mutation-cutover.md).
 - [x] Discharge recursive ownership equations, including nonreturning prefixes, through the normal mutation producer. See [Stage 91](docs/stages/91-recursion-and-call-state.md).
@@ -275,17 +343,21 @@ The constant ownership/materialization policy remains **provisional, to be chall
 ## Package commands
 
 From inside the [demo package](#how-to-install), use `check --watch` to
-check each save until you press Ctrl+C. Build separately when ready.
+check each save until you press Ctrl+C. Each check clears the visible terminal
+before printing the latest diagnostics. Scrollback and redirected logs are
+preserved. Build separately when ready.
 
 ```sh
-corboc-rs check --watch
-corboc-rs build
+corboc check --watch
+corboc build
 ./build/demo
 ```
 
 `check`, `build` and `emit-cpp` also accept a single `.crb`/`.corbo` file or a
-package directory. `check FILE --watch` keeps checking that file's module/import
-context, including transitive local dependencies, and recovers after errors.
+package directory. `check FILE --watch` checks the selected file and the modules
+it imports or names explicitly, including transitive dependencies. It ignores
+unrelated siblings. Use `check . --watch` for the entire package, including
+declarations shared across files in one directory. Both recover after errors.
 Watching is limited to checks. `build -o OUTPUT` overrides the default artifact.
 
 Packages use `package.toml` with `[package].name`, optional `[bin].name` and
@@ -313,7 +385,7 @@ The [calculator](examples/cmake/calculator/src/main.crb) includes
 own CMake target supplies the header path and links its arithmetic dependency.
 
 ```sh
-corboc-rs build examples/cmake/calculator
+corboc build examples/cmake/calculator
 examples/cmake/calculator/build/calculator
 echo $?  # 42
 ```
@@ -324,10 +396,15 @@ for Git pins, target selection, cache options and shared-library deployment.
 
 ## Native binaries
 
-`corboc-rs build example.corbo -o example` runs the compiler pipeline, generates
+`corboc build example.corbo -o example` runs the compiler pipeline, generates
 C++, and invokes the selected C++ toolchain to compile and link a native
 executable with the bundled runtime. The resulting program runs independently
 of the Rust compiler process. Corboc does not directly emit machine instructions.
+
+Native compilation defaults to the number of available CPUs. Use
+`corboc build --jobs 4` (or `-j4`) to limit concurrent jobs, or `--jobs 1`
+for a serial build. CMake projects honor `CMAKE_BUILD_PARALLEL_LEVEL` when
+the flag is omitted. Changing the limit keeps cached objects usable.
 
 Save this program as `example.corbo`.
 
@@ -353,7 +430,7 @@ Build the standalone native runtime with the [runtime guide](stdlib/native/runti
 
 ## Backend optimization configuration
 
-`corboc-rs build --profile release` (the default) uses `-O3` and LTO.
+`corboc build --profile release` (the default) uses `-O3` and LTO.
 `--profile debug` selects `-O0 -g`. The default CPU baseline is portable within
 the selected architecture; opt into local instructions with `--cpu native`,
 or configure `--target`, `--cpu` and `--tune` explicitly for deployment.

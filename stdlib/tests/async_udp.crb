@@ -7,25 +7,25 @@ use std::net::SocketError;
 #(datastack:region_size=1K)
 struct Bytes { data:[u8]; new(){} }
 async fn exchange() Result<i64,SocketError> {
-    let server=udp::bind(from_parts(2130706433,0))?;
+    let server=udp::Listener::bind(from_parts(2130706433,0)).await?;
     let target=server.addr();
     let client=udp::connect(target).await?;
     let bytes=Bytes::new(); bytes.data.push(77);
-    let sent=udp::send(client,bytes.data).await?;
+    let sent=client.send(bytes.data).await?;
     if sent!=1 {return Result::Ok(2);}
     bytes.data[0]=0;
-    let packet=udp::recv_from(server,bytes.data).await?;
+    let packet=server.recv(bytes.data).await?;
     if packet.count()!=1 || bytes.data[0]!=77 {return Result::Ok(3);}
     let sender=packet.sender();
     let local=client.addr();
     if sender.port()!=local.port() {return Result::Ok(4);}
-    let reply=udp::send_to(server,bytes.data[0..0],sender).await?;
+    let reply=server.send(bytes.data[0..0],sender).await?;
     if reply!=0 {return Result::Ok(5);}
-    let count=udp::recv(client,bytes.data).await?;
+    let count=client.recv(bytes.data).await?;
     if count!=0 {return Result::Ok(6);}
-    let last=udp::send(client,bytes.data).await?;
+    let last=client.send(bytes.data).await?;
     if last!=1 {return Result::Ok(8);}
-    match udp::recv_from(server,bytes.data[0..0]).await {
+    match server.recv(bytes.data[0..0]).await {
         Result::Err(SocketError::DatagramTooLarge)=>{return Result::Ok(42);},
         _=>{return Result::Ok(7);}
     }

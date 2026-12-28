@@ -1,125 +1,135 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Async operations use the existing owner. Await returns the same
-//! acquisition, with all I/O performed by a dedicated blocking worker.
+//! File owns the descriptor. Only the worker performs blocking operations.
 use std::Result;
-use std::io::{create_with_mode,File,FileError,FilePerm,FileStats,SeekFrom};
+use std::io;
+use std::io::{create_with_mode,FileError,FilePerm,FileStats,SeekFrom};
 
-pub async fn open(path: read str, mode: read i64) Result<File,FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_open(path,mode).await;
-}
+pub struct File {
+    inner: io::File;
 
-async fn work_open(path: read str, mode: read i64) Result<File,FileError> {
-    return File::open(path,mode);
-}
+    pub new(file: retain io::File)
+        from file { self.inner = file; }
 
-pub async fn create(path: read str, mode: read i64, perm: FilePerm) Result<File,FileError> {
-    match perm {
-        FilePerm::DefaultMode => {
-            unchecked { @c++ { corbo_offload_next(control->current); } }
-            return work_default(path,mode).await;
-        },
-        FilePerm::Perm(bits) => {
-            unchecked { @c++ { corbo_offload_next(control->current); } }
-            return work_create(path,mode,bits).await;
+    pub async fn open(path: read str, mode: read i64) Result<File,FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_open(path,mode).await;
+    }
+
+    pub async fn create(path: read str, mode: read i64, perm: FilePerm) Result<File,FileError> {
+        match perm {
+            FilePerm::DefaultMode => {
+                unchecked { @c++ { corbo_offload_next(control->current); } }
+                return work_default(path,mode).await;
+            },
+            FilePerm::Perm(bits) => {
+                unchecked { @c++ { corbo_offload_next(control->current); } }
+                return work_create(path,mode,bits).await;
+            }
         }
+    }
+
+    pub async fn read(self, buffer: [u8]) Result<usize,FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_read(self.inner,buffer).await;
+    }
+
+    pub async fn write(self, buffer: read [u8]) Result<usize,FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_write(self.inner,buffer).await;
+    }
+
+    pub async fn read_at(self: read, buffer: [u8], offset: read u64) Result<usize,FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_read_at(self.inner,buffer,offset).await;
+    }
+
+    pub async fn write_at(self: read, buffer: read [u8], offset: read u64) Result<usize,FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_write_at(self.inner,buffer,offset).await;
+    }
+
+    pub async fn seek(self, from: SeekFrom) Result<u64,FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_seek(self.inner,from).await;
+    }
+
+    pub async fn sync_all(self) Result<(),FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_sync_all(self.inner).await;
+    }
+
+    pub async fn truncate(self, length: read u64) Result<(),FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_truncate(self.inner,length).await;
+    }
+
+    pub async fn stats(self: read) Result<FileStats,FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_stats(self.inner).await;
+    }
+
+    pub async fn rename(source: read str, destination: read str) Result<(),FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_rename(source,destination).await;
+    }
+
+    pub async fn delete(path: read str) Result<(),FileError> {
+        unchecked { @c++ { corbo_offload_next(control->current); } }
+        return work_delete(path).await;
     }
 }
 
+async fn work_open(path: read str, mode: read i64) Result<File,FileError> {
+    let file = io::File::open(path,mode)?;
+    return Result::Ok(File::new(file));
+}
+
 async fn work_default(path: read str, mode: read i64) Result<File,FileError> {
-    return File::open(path,mode | 16);
+    let file = io::File::open(path,mode | 16)?;
+    return Result::Ok(File::new(file));
 }
 
 async fn work_create(path: read str, mode: read i64, bits: read u32) Result<File,FileError> {
-    return create_with_mode(path,mode,bits);
+    let file = create_with_mode(path,mode,bits)?;
+    return Result::Ok(File::new(file));
 }
 
-pub async fn read(source: File, buffer: [u8]) Result<usize,FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_read(source,buffer).await;
-}
-
-async fn work_read(source: File, buffer: [u8]) Result<usize,FileError> {
+async fn work_read(source: io::File, buffer: [u8]) Result<usize,FileError> {
     return source.read(buffer);
 }
 
-pub async fn write(source: File, buffer: read [u8]) Result<usize,FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_write(source,buffer).await;
-}
-
-async fn work_write(source: File, buffer: read [u8]) Result<usize,FileError> {
+async fn work_write(source: io::File, buffer: read [u8]) Result<usize,FileError> {
     return source.write(buffer);
 }
 
-pub async fn read_at(source: read File, buffer: [u8], offset: read u64) Result<usize,FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_read_at(source,buffer,offset).await;
-}
-
-async fn work_read_at(source: read File, buffer: [u8], offset: read u64) Result<usize,FileError> {
+async fn work_read_at(source: read io::File, buffer: [u8], offset: read u64) Result<usize,FileError> {
     return source.read_at(buffer,offset);
 }
 
-pub async fn write_at(source: read File, buffer: read [u8], offset: read u64) Result<usize,FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_write_at(source,buffer,offset).await;
-}
-
-async fn work_write_at(source: read File, buffer: read [u8], offset: read u64) Result<usize,FileError> {
+async fn work_write_at(source: read io::File, buffer: read [u8], offset: read u64) Result<usize,FileError> {
     return source.write_at(buffer,offset);
 }
 
-pub async fn seek(source: File, from: SeekFrom) Result<u64,FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_seek(source,from).await;
-}
-
-async fn work_seek(source: File, from: SeekFrom) Result<u64,FileError> {
+async fn work_seek(source: io::File, from: SeekFrom) Result<u64,FileError> {
     return source.seek(from);
 }
 
-pub async fn sync_all(source: File) Result<(),FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_sync_all(source).await;
-}
-
-async fn work_sync_all(source: File) Result<(),FileError> {
+async fn work_sync_all(source: io::File) Result<(),FileError> {
     return source.sync_all();
 }
 
-pub async fn truncate(source: File, length: read u64) Result<(),FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_truncate(source,length).await;
-}
-
-async fn work_truncate(source: File, length: read u64) Result<(),FileError> {
+async fn work_truncate(source: io::File, length: read u64) Result<(),FileError> {
     return source.truncate(length);
 }
 
-pub async fn stats(source: read File) Result<FileStats,FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_stats(source).await;
-}
-
-async fn work_stats(source: read File) Result<FileStats,FileError> {
+async fn work_stats(source: read io::File) Result<FileStats,FileError> {
     return source.stats();
 }
 
-pub async fn rename(source: read str, destination: read str) Result<(),FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_rename(source,destination).await;
-}
-
 async fn work_rename(source: read str, destination: read str) Result<(),FileError> {
-    return File::rename(source,destination);
-}
-
-pub async fn delete(path: read str) Result<(),FileError> {
-    unchecked { @c++ { corbo_offload_next(control->current); } }
-    return work_delete(path).await;
+    return io::File::rename(source,destination);
 }
 
 async fn work_delete(path: read str) Result<(),FileError> {
-    return File::delete(path);
+    return io::File::delete(path);
 }

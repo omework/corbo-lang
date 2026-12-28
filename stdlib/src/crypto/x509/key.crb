@@ -6,7 +6,7 @@ pub struct PublicKey {
     key: p256::PublicKey;
 
     new(key: retain p256::PublicKey)
-    #(return: key) {
+        from key {
         self.key = key;
     }
 

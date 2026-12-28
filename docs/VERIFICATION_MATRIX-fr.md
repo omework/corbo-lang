@@ -1,4 +1,16 @@
-## Bibliothèque actuelle avec corboc-rs 45b3684
+## Bibliothèque et runtime avec corboc-rs 62558b6
+
+| Vérification | Résultat |
+| --- | --- |
+| macOS arm64 | 170/171 clients par défaut, 4/4 exemples des README et 2/2 tests du runtime |
+| Boucle locale | 18 descripteurs fermés une fois chacun. Les tests TLS côté client et serveur et les refus attendus ont réussi. |
+| Inventaire | 64 modules sur chacune des trois cibles |
+| Génération C++ pour Linux et Windows | 86/90 sur aarch64 et x86_64 |
+
+Le même client du mutex asynchrone explique les cinq échecs.
+Voir le [diagnostic et les commandes](cycles/STDLIB_62558B6.md).
+
+## Bibliothèque avec corboc-rs 45b3684
 
 | Vérification | Résultat |
 | --- | --- |
