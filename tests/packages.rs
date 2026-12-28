@@ -2713,3 +2713,7 @@ fn missing_import_edit_is_usable_without_loading_unrelated_modules() {
     );
     success(t.run(&args));
 }
+
+#[cfg(target_os = "macos")]
+#[path = "packages/sdk.rs"]
+mod sdk;

@@ -167,3 +167,58 @@ configured target selection, an interface library, cache reuse, source and
 revision changes, missing tools, diagnostics and failure publication. The Unix
 shared-library test executes a custom output path. Multi-configuration coverage
 uses `CMAKE_GENERATOR="Ninja Multi-Config"` with Ninja installed.
+
+## macOS build measurement
+
+The [SDK selection cache](54-package-driver.md#macos-sdk-selection) avoids
+repeating failed CMake configurations on a machine whose linker rejects
+the default SDK. The successful configuration still runs each time.
+
+This build-only profile used a release `corboc`, macOS arm64, CMake 4.0.1
+and [fmt 11.2.0](https://github.com/fmtlib/fmt/tree/40626af88bd7df9a5fb80be7b25ac85b122d6c21).
+The default SDK and two alternatives failed before `MacOSX26.sdk` succeeded.
+
+```toml
+[package]
+name = "fmt_demo"
+
+[dependencies]
+fmt = { git = "https://github.com/fmtlib/fmt.git", rev = "40626af88bd7df9a5fb80be7b25ac85b122d6c21", targets = ["fmt::fmt"] }
+```
+
+```corbo
+fn formatted_length(value: read i64) i64 {
+    let length: i64 = 0;
+
+    unchecked {
+        @c++(includes={"fmt/format.h"}) {
+            auto text = fmt::format("Corbo {}", ${value});
+            ${length} = static_cast<std::int64_t>(text.size());
+        }
+    }
+
+    return length;
+}
+
+fn main() i64 {
+    return formatted_length(42);
+}
+```
+
+Save the files as `package.toml` and `src/main.crb`. With no explicit SDK or
+toolchain override, use `CORBO_TIMINGS=1 corboc build .`. Keep the same
+`CORBO_CACHE_DIR` and build directory between attempts. For each attempt
+sum `native.cmake.configure` and report `compilation` as the inclusive total.
+
+| Unchanged rebuild, median of five alternating runs per compiler | Before (f8f2093) | With cached SDK |
+| --- | ---: | ---: |
+| Configure attempts | 4 | 1 |
+| Total CMake configure time | 933.11 ms | 43.44 ms |
+| CMake build command | 105.48 ms | 105.41 ms |
+| Entire build | 1,162.53 ms | 271.78 ms |
+
+With the Git checkout available and separate empty build directories, the
+first build took 3.89 s and a second project using the saved SDK took 2.86 s.
+A separate fully cold build including the Git fetch took 4.47 s, then 276 ms
+for the unchanged repeat. Those are single measurements. The final executable
+contained `fmt::v11::vformat` according to `nm -C`. It was never executed.

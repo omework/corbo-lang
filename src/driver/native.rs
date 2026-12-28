@@ -1,5 +1,7 @@
 //! Native artifact construction and atomic publication, using packaged runtime sources.
 mod cmake;
+#[cfg(target_os = "macos")]
+mod sdk;
 use crate::package::{Graph, PackageError};
 use std::{
     path::{Path, PathBuf},
@@ -32,16 +34,17 @@ fn parent(path: &Path) -> &Path {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
 }
-pub(super) fn write_cpp(path: &Path, cpp: &str) -> Result<(), PackageError> {
+pub(super) fn write_atomic(path: &Path, text: &str) -> Result<(), PackageError> {
     let work = workspace(parent(path))?;
-    let file = work.0.join("source.cpp");
-    std::fs::write(&file, cpp).map_err(|e| PackageError::io(&file, e))?;
+    let file = work.0.join("payload");
+    std::fs::write(&file, text).map_err(|e| PackageError::io(&file, e))?;
     std::fs::rename(file, path).map_err(|e| PackageError::io(path, e))
 }
 pub(super) fn build(
     path: &Path,
     cpp: &str,
     graph: &Graph,
+    _cache: &Path,
     cxx: Option<&std::ffi::OsStr>,
     optimization: &super::profile::OptimizationOptions,
     target: crate::program::Target,
@@ -197,44 +200,24 @@ pub(super) fn build(
         crate::timing::measure("native.link", || command.output())
             .map_err(|e| PackageError::new(path, format!("C++ linker {:?}: {e}", compiler)))
     };
+    #[cfg(not(target_os = "macos"))]
     let output = compile(None)?;
     #[cfg(target_os = "macos")]
-    let mut output = output;
-    // Same narrow installed-SDK fallback as the native test harness. Explicit
-    // SDKROOT wins; source/compiler errors do not select a different SDK.
-    #[cfg(target_os = "macos")]
-    if !output.status.success()
+    let output = if target == host
         && std::env::var_os("SDKROOT").is_none()
-        && String::from_utf8_lossy(&output.stderr).contains("unknown architecture")
-        && String::from_utf8_lossy(&output.stderr).contains("tapi")
+        && !(consumer.is_some() && std::env::var_os("CMAKE_TOOLCHAIN_FILE").is_some())
     {
-        if let Ok(sdk) = Command::new("xcrun").arg("--show-sdk-path").output() {
-            let sdk = PathBuf::from(String::from_utf8_lossy(&sdk.stdout).trim());
-            if let Some(parent) = sdk.parent() {
-                if let Ok(entries) = std::fs::read_dir(parent) {
-                    let mut candidates = entries
-                        .filter_map(|e| e.ok().map(|e| e.path()))
-                        .filter(|p| {
-                            p != &sdk
-                                && p.file_name()
-                                    .unwrap()
-                                    .to_string_lossy()
-                                    .starts_with("MacOSX")
-                                && p.extension().is_some_and(|s| s == "sdk")
-                        })
-                        .collect::<Vec<_>>();
-                    candidates.sort();
-                    candidates.reverse();
-                    for sdk in candidates {
-                        output = compile(Some(&sdk))?;
-                        if output.status.success() {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
+        sdk::compile(
+            _cache,
+            &compiler,
+            &version,
+            &flags,
+            consumer.is_some(),
+            compile,
+        )?
+    } else {
+        compile(None)?
+    };
     if !output.status.success() {
         return Err(PackageError::new(
             path,

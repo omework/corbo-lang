@@ -236,7 +236,7 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
         })?;
         if options.command == "emit-cpp" {
             if let Some(path) = &options.output {
-                native::write_cpp(path, &cpp).map_err(|e| vec![e.into()])?;
+                native::write_atomic(path, &cpp).map_err(|e| vec![e.into()])?;
             } else {
                 std::io::stdout()
                     .write_all(cpp.as_bytes())
@@ -257,6 +257,7 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
                     &output,
                     &cpp,
                     &checked.graph,
+                    &options.load.cache,
                     options.cxx.as_deref(),
                     &options.optimization,
                     checked.loaded.program.target().unwrap(),

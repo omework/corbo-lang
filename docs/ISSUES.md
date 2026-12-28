@@ -4338,3 +4338,17 @@ integer restriction. Type constraints still apply. Import hints are best
 effort and require the selected library sources. [Stage 124](stages/124-diagnostics-and-lsp.md#import-guidance)
 documents the CLI, JSON and editor regressions. [Native coverage](../tests/packages.rs)
 exercises all four variants with nested generic results.
+
+## CLI-005 — Unchanged macOS builds repeated failed SDK probes
+
+**Fixed.** Building the same fmt package twice with `CORBO_TIMINGS=1` showed
+four `native.cmake.configure` spans per invocation. The host linker rejected
+the default SDK and two siblings with a TAPI architecture error. Each new
+compiler process restarted the search even with all objects up to date.
+
+The [driver](stages/54-package-driver.md#macos-sdk-selection) saves the
+successful fallback and validates it against the current SDK installation.
+[Regression tests](../tests/packages/sdk.rs) check reuse, stale selections,
+overrides and error handling. The [build-only profile](stages/123-cmake-dependencies.md#macos-build-measurement)
+records one configure on a cache hit. The first incompatible build still
+has to discover a working SDK.

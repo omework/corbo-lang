@@ -204,9 +204,6 @@ those inputs into a private build workspace and compile emitted C++ with them,
 without depending on this checkout or a separately installed runtime archive.
 Only packages with CMake dependencies need CMake. They use the same emitted
 source and runtime with a generated CMake consumer after emission.
-The existing narrow macOS SDK/TAPI fallback honors explicit SDKROOT and only retries
-known installed-SDK format incompatibility, not ordinary compiler/code errors.
-
 The default package artifact is `PACKAGE/build/[bin.name or package.name]`, even
 when called from elsewhere. Standalone files default to `FILE_PARENT/build/STEM`.
 Windows filename policy adds `.exe`. Emission supports macOS, Linux and
@@ -217,6 +214,42 @@ the std synchronization header to native builds. Cross builds need an
 explicit target compiler. See [Stage 115](115-stdlib-completion.md) for
 execution coverage. `-o` is relative
 to the invoking working directory and requires an existing parent directory.
+
+### macOS SDK selection
+
+The [native driver](../../src/driver/native.rs) shares one [selection routine](../../src/driver/native/sdk.rs)
+between direct C++ and CMake builds. Automatic selection applies to local
+macOS builds. Cross builds, explicit `SDKROOT` and an explicit CMake
+toolchain file for a CMake build bypass automatic selection.
+
+1. With no saved choice, build with the toolchain default. Successful default
+   builds need no extra `xcrun` invocation. Only a failed command with both
+   `tapi` and `unknown architecture` in stderr triggers fallback.
+2. Use `xcrun --show-sdk-path` to locate sibling `MacOSX*.sdk` directories.
+   Try them in descending filename order. Stop on success or on an unrelated
+   failure. Save a fallback only after compilation and linking succeed.
+3. On subsequent builds, validate the saved choice against the current SDK
+   inventory, including paths, resolved symlinks and directory modification
+   times. Pass the selected SDK first via `-isysroot` for direct builds or
+   `CMAKE_OSX_SYSROOT` for CMake. A cached TAPI mismatch discards the hint
+   and restarts at the default, skipping the already failed candidate.
+   A source error stops the build and leaves the selection intact.
+
+The driver stores a fingerprint and candidate index under
+`CORBO_CACHE_DIR/macos-sdk-v1/`, using the usual temporary `corboc-rs-cache`
+when no cache directory is configured. A file cannot supply an arbitrary
+SDK path. Updates use an atomic rename. Missing, invalid or unwritable cache
+entries leave normal discovery available. Keys separate direct and CMake
+builds, host architecture, compiler command and version, profile flags and
+toolchain environment. Different projects can reuse the same choice across
+source edits. The normal native build still checks its own inputs.
+
+[Build-only CLI tests](../../tests/packages/sdk.rs) simulate SDK changes, a
+previously working linker rejecting its SDK, toolchain overrides, source
+errors, unavailable caches and reuse between compiler processes. See the
+[fmt profile](123-cmake-dependencies.md#macos-build-measurement).
+
+### Publishing native artifacts
 
 The driver stages native outputs in a fresh hidden workspace beside the destination.
 The CMake consumer compiles in its persistent per-configuration build tree
