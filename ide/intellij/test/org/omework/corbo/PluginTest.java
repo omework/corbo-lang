@@ -44,6 +44,27 @@ public final class PluginTest {
         }
 
         assert colored == 7;
+        lexer.start("""
+            fn get(self) T from self.x {}
+            fn index(self, i: usize) T
+                leaves self - .data[i] {}
+            new(value: T) inherits value {}
+            fn join(self) T: drops required {}
+            fn from(required: T) { let drops = Parser::from(required); }
+            """);
+        var keywords = List.of("from", "leaves", "inherits", "drops", "required");
+        var contracts = new java.util.ArrayList<String>();
+        while (lexer.getTokenType() != null) {
+            if (keywords.contains(lexer.getTokenText())) {
+                var keys = highlighter.getTokenHighlights(lexer.getTokenType());
+                if (keys.length == 1 && keys[0].getExternalName().equals("CORBO_CONTRACT")) {
+                    contracts.add(lexer.getTokenText());
+                }
+            }
+            lexer.advance();
+        }
+        assert contracts.equals(keywords) : contracts;
+
         for (String primitive : List.of("bool", "char", "str", "i8", "i16", "i32", "i64", "isize",
                                         "u8", "u16", "u32", "u64", "usize", "f32", "f64")) {
             lexer.start(primitive);

@@ -1,3 +1,9 @@
+## Contract highlighting in IntelliJ 0.1.5 and VS Code 0.3.1
+
+[Editor checks](cycles/CONTRACT_COLORS.md) cover signature keywords, identifiers
+with the same spelling, italic text and theme colors. RustRover SDK checks
+passed. The temporary RustRover profile lacked a license for editor startup.
+
 ## IntelliJ integration and struct colors
 
 [Editor verification](cycles/INTELLIJ_0_1.md) covers the plugin ZIP, the

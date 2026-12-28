@@ -5,6 +5,10 @@ and automatic pairing of quotes. The extension works with your selected theme,
 including Fleet Dark. To try the bundled palette, run **Preferences: Color
 Theme** and select **Corbo Night**. Installation leaves your settings alone.
 
+Corbo Night uses italic coral red (`#F07178`) for `from`, `leaves`,
+`inherits`, `drops` and `required` in signatures. Other themes can style
+the TextMate scope `keyword.other.contract.corbo`.
+
 ## Compiler services
 
 Install a build of `corboc` that supports `corboc lsp`. Open a trusted workspace

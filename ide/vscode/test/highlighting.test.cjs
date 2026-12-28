@@ -122,6 +122,34 @@ test('native headers, nested braces, interpolations and assembly', () => {
     has('true', 'constant.language.boolean.corbo');
 });
 
+test('Corbo Night uses italic coral only for contract keywords in signatures', () => {
+    const lines = [
+        'fn index(self, i: read usize) T',
+        '    leaves self - .data[i] { return self.data[i]; }',
+        'fn get(self) T from self.value { return self.value; }',
+        'new(source: Input) inherits source {}',
+        'fn join(self) T: drops required {}',
+        'fn finish(self):required drops {}',
+        'fn from(required: T) { let drops = Parser::from(required); }',
+        'let s = "from"; // leaves',
+        'fn count(self) i64: self.required;',
+        'x.inherits();'
+    ];
+    const coral = [];
+    let state = null;
+    for (const line of lines) {
+        const { tokens, ruleStack } = grammar.tokenizeLine2(line, state);
+        state = ruleStack;
+        for (let i = 0; i < tokens.length; i += 2) {
+            const metadata = tokens[i + 1];
+            if (colors[(metadata >>> 15) & 511] !== '#F07178') continue;
+            assert.ok(metadata & (1 << 11), 'expected italic in ' + line);
+            coral.push(line.slice(tokens[i], tokens[i + 2] ?? line.length));
+        }
+    }
+    assert.deepEqual(coral, ['leaves', 'from', 'inherits', 'drops', 'required', 'required', 'drops']);
+});
+
 test('struct names retain the Corbo Night color with or without semantic tokens', () => {
     const theme = require('../themes/corbo-night.json');
     assert.equal(theme.semanticTokenColors.struct, '#A7C9FA');

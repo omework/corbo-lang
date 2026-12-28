@@ -25,6 +25,7 @@ import static com.intellij.openapi.editor.colors.TextAttributesKey.createTextAtt
 public final class CorboHighlighterFactory extends SyntaxHighlighterFactory {
     static final TextAttributesKey STRUCT = createTextAttributesKey("CORBO_STRUCT", IDENTIFIER);
     static final TextAttributesKey BUILTIN = createTextAttributesKey("CORBO_BUILTIN", KEYWORD);
+    private static final TextAttributesKey CONTRACT = createTextAttributesKey("CORBO_CONTRACT", KEYWORD);
     private static final TextAttributesKey WORD = createTextAttributesKey("CORBO_KEYWORD", KEYWORD);
     static final TextAttributesKey FUNCTION = createTextAttributesKey("CORBO_FUNCTION", FUNCTION_DECLARATION);
 
@@ -78,6 +79,7 @@ public final class CorboHighlighterFactory extends SyntaxHighlighterFactory {
                 if (scope.equals("support.type.primitive.corbo")) return pack(BUILTIN);
                 if (scope.startsWith("entity.name.type.") || scope.startsWith("support.type.")) return pack(STRUCT);
                 if (scope.startsWith("entity.name.function.") || scope.startsWith("support.function.")) return pack(FUNCTION);
+                if (scope.equals("keyword.other.contract.corbo")) return pack(CONTRACT);
                 if (scope.startsWith("keyword.operator.")) return pack(OPERATION_SIGN);
                 if (scope.startsWith("storage.") || scope.startsWith("keyword.") ||
                     scope.startsWith("variable.language.") || scope.startsWith("constant.language.")) return pack(WORD);

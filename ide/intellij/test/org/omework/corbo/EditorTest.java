@@ -16,12 +16,15 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.HashSet;
+import java.util.HashMap;
 import com.intellij.openapi.editor.colors.EditorColorsScheme;
 import com.intellij.openapi.editor.colors.impl.EditorColorsSchemeImpl;
 import com.intellij.openapi.util.JDOMUtil;
 
 /** Test-only headless starter. Exercise the read-back step used to open an editor tab. */
 public final class EditorTest implements ApplicationStarter {
+    private static final List<String> CONTRACTS = List.of("from", "leaves", "inherits", "drops", "required");
+
     @Override public boolean isHeadless() { return true; }
 
     @Override public void main(List<String> args) {
@@ -29,6 +32,11 @@ public final class EditorTest implements ApplicationStarter {
             var sample = """
                 struct Item { x: i64; }
                 enum Mode { Ready }
+                fn index(self, i: read usize) T
+                    leaves self - .data[i] { return self.data[i]; }
+                fn first(self) T from self.x { return self.x; }
+                new(source: Input) inherits source {}
+                fn join(self) T: drops required {}
                 fn get() { let x = Item::new(); let n = 42; let s = "abc"; } // sample""";
             var colors = EditorColorsManager.getInstance();
             var darcula = colors.getScheme("Darcula");
@@ -39,13 +47,18 @@ public final class EditorTest implements ApplicationStarter {
                 loaded.readExternal(JDOMUtil.load(EditorTest.class, "/themes/islands/IslandSchemeDark.xml"));
                 islands = loaded;
             }
-            var dark = Map.of("struct", 0xCF8E6D, "i64", 0xCF8E6D, "Item", 0xBCBEC4,
+            var dark = new HashMap<>(Map.of("struct", 0xCF8E6D, "i64", 0xCF8E6D, "Item", 0xBCBEC4,
                 "x", 0xBCBEC4, "get", 0x56A8F5, "new", 0x56A8F5, "Ready", 0xC77DBB,
-                "42", 0x2AACB8, "abc", 0x6AAB73, "// sample", 0x7A7E85);
+                "42", 0x2AACB8, "abc", 0x6AAB73, "// sample", 0x7A7E85));
+            var light = new HashMap<>(Map.of("Item", 0x36383D, "i64", 0x95451D));
+            for (var keyword : CONTRACTS) {
+                dark.put(keyword, 0xF07178);
+                light.put(keyword, 0xB33240);
+            }
             for (var name : List.of("item.crb", "item.corbo")) {
                 highlight(name, sample, darcula, dark);
                 highlight(name, sample, islands, dark);
-                highlight(name, sample, colors.getScheme("Default"), Map.of("Item", 0x36383D, "i64", 0x95451D));
+                highlight(name, sample, colors.getScheme("Default"), light);
                 ReadAction.run(() -> checkFolding(name));
             }
             for (var arg : args.subList(1, args.size())) {
@@ -116,8 +129,9 @@ public final class EditorTest implements ApplicationStarter {
             if (expected.containsKey("abc") && word.contains("abc")) word = "abc";
             if (expected.containsKey(word)) {
                 if (rgb != expected.get(word)) throw new AssertionError(scheme.getName() + " " + word + " " + color);
-                if (word.equals("Ready") && token.getTextAttributes().getFontType() != java.awt.Font.ITALIC) {
-                    throw new AssertionError("Expected italic enum variant");
+                if ((word.equals("Ready") || CONTRACTS.contains(word))
+                        && token.getTextAttributes().getFontType() != java.awt.Font.ITALIC) {
+                    throw new AssertionError("Expected italic " + word);
                 }
                 if (word.equals("Item")) items++;
                 missing.remove(word);

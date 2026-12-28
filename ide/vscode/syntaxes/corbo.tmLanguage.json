@@ -155,23 +155,52 @@
           ]
         },
         {
-          "name": "meta.function.parameters.corbo",
-          "begin": "\\b(fn)\\s+([a-z][a-zA-Z0-9_]*)\\s*(\\()",
-          "end": "\\)",
+          "name": "meta.function.signature.corbo",
+          "begin": "\\b(?:(fn)\\s+([a-z][a-zA-Z0-9_]*)|(?<![.:])(new))\\b(?=\\s*\\()",
+          "end": "(?=[{};])",
           "beginCaptures": {
             "1": { "name": "storage.type.function.corbo" },
             "2": { "name": "entity.name.function.corbo" },
-            "3": { "name": "punctuation.section.parameters.begin.corbo" }
-          },
-          "endCaptures": {
-            "0": { "name": "punctuation.section.parameters.end.corbo" }
+            "3": { "name": "entity.name.function.constructor.corbo" }
           },
           "patterns": [
-            { "include": "#tuple" },
-            { "include": "#partial-fields" },
             {
-              "name": "variable.parameter.corbo",
-              "match": "\\b(?!self\\b)[a-z][a-zA-Z0-9_]*(?=\\s*:(?![:=]))"
+              "name": "meta.function.parameters.corbo",
+              "begin": "\\(",
+              "end": "\\)",
+              "beginCaptures": {
+                "0": { "name": "punctuation.section.parameters.begin.corbo" }
+              },
+              "endCaptures": {
+                "0": { "name": "punctuation.section.parameters.end.corbo" }
+              },
+              "patterns": [
+                { "include": "#tuple" },
+                { "include": "#partial-fields" },
+                {
+                  "name": "variable.parameter.corbo",
+                  "match": "\\b(?!self\\b)[a-z][a-zA-Z0-9_]*(?=\\s*:(?![:=]))"
+                },
+                { "include": "#code" }
+              ]
+            },
+            {
+              "name": "keyword.other.contract.corbo",
+              "match": "(?<!\\.)\\b(?:from|leaves|inherits)\\b(?=\\s*[a-z(]|\\s*$)"
+            },
+            {
+              "begin": "(?<!:):(?=\\s*(?:drops\\b|required\\b|//|$))",
+              "beginCaptures": {
+                "0": { "name": "punctuation.separator.corbo" }
+              },
+              "end": "(?=[{};:])",
+              "patterns": [
+                {
+                  "name": "keyword.other.contract.corbo",
+                  "match": "(?<!\\.)\\b(?:drops|required)\\b(?!\\s*\\()"
+                },
+                { "include": "#code" }
+              ]
             },
             { "include": "#code" }
           ]

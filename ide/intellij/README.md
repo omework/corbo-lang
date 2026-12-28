@@ -16,9 +16,9 @@ compiler installed on your machine.
    If you previously added a Corbo bundle or language server by hand, disable
    those duplicate registrations.
 3. In **Settings → Plugins**, open the gear menu, choose **Install Plugin from
-   Disk** and select `build/corbo-intellij-0.1.4.zip`. Keep the ZIP intact.
+   Disk** and select `build/corbo-intellij-0.1.5.zip`. Keep the ZIP intact.
    Quit and reopen the IDE after upgrading.
-   Verify that **Plugins → Installed → Corbo** shows 0.1.4.
+   Verify that **Plugins → Installed → Corbo** shows 0.1.5.
 4. Open a trusted project and a Corbo source file. The IDE manages one
    project-wide server. No user-defined LSP rules are needed.
 5. Look for the black and white crow icon beside the filename. If it is plain text,
@@ -71,6 +71,7 @@ RustRover. The lexer also colors built-ins when the server omits them.
 | --- | --- | --- |
 | Structs, named types and identifiers | `#BCBEC4` | `#36383D` |
 | Keywords and built-in types | `#CF8E6D` | `#95451D` |
+| Result clauses and method properties, italic | `#F07178` | `#B33240` |
 | Functions, methods and constructors | `#56A8F5` | `#155BA9` |
 | Enum variants and constants, italic | `#C77DBB` | `#924581` |
 | Numbers | `#2AACB8` | `#006F79` |
@@ -108,7 +109,7 @@ The test starts a separate headless IDE with temporary settings. Optionally
 append paths to existing Corbo files to highlight them in memory.
 
 ```sh
-python3 test_editor.py "$HOME/Applications/IntelliJ IDEA.app" build/corbo-intellij-0.1.4.zip
+python3 test_editor.py "$HOME/Applications/IntelliJ IDEA.app" build/corbo-intellij-0.1.5.zip
 ```
 
 See the [verification report](../../docs/cycles/INTELLIJ_0_1.md) for limits.
