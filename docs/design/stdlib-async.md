@@ -49,7 +49,7 @@ The [generic mutex contract](../../STORAGE.md#scope-and-sharing) replaces
 the integer API's same-type clone with `share()` returning `SharedMutex<T>`.
 The original scope limits every share. The atomic count keeps one protected
 value alive if the original descriptor ends first. The ordinary datastack
-holds the resource for that scope. A detached task's independent frame
+holds the resource for that scope. A worker's independent frame
 cannot prolong a nested mutex's lifetime.
 
 The [generated entry point](../../src/backend/cpp.rs) currently checks

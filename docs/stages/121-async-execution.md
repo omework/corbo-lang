@@ -119,22 +119,24 @@ synchronize access when workers can enqueue concurrently.
   under that same lock. A separate revocable waker identity prevents a late
   notification from selecting a new occupant at a reused address.
 - Ordinary thread creation bypasses provider queues. A consumed OS worker
-  joins its thread. An abandoned independent worker detaches and finishes
-  cleanup when its body returns. A launch failure stops the program at
-  submission. Application errors remain inside the original result.
+  joins its thread. Scope exit also joins a live handle. Launch failure
+  stops the program at submission. Application errors stay inside the result.
 
 ## Completion and process exit
 
-An unwaited independent handle gives up the result immediately. Completion
-then runs the typed drop path exactly once. When completion wins the race,
-the handle still owns the right to take or discard the result. Unstarted
-local Futures retain the existing cancellation path. Internal blocking
-offloads that still use a live caller's storage keep their synchronization.
+A bound launch must finish before its handle releases its captures and
+unused result. The launch operation registers this obligation independently
+of physical frame placement. Both caller storage and dedicated segments
+obey it. The scheduler wait loop permits a Babi poll worker to drive queued
+work while waiting for a child. A custom provider must keep its own queue
+making progress. An unstarted local Future still follows cancellation.
 
-The generated standalone entry exits with main's status when work remains.
-It skips draining workers and C++ static teardown in this case. A native
-embedder using `CORBO_NO_MAIN` retains explicit draining shutdown, because its
-host process can continue running.
+An explicit consuming wait delivers the result. Otherwise the generated
+drop callback finalizes its active payload once, including an error payload.
+[Stage 129](129-method-lifecycle.md) describes the compile-time cleanup
+selection. A live handle in `main` waits during ordinary destruction.
+There is no extra global drain after main returns. Embedders retain their
+explicit runtime shutdown API.
 
 ## Verification
 
@@ -142,13 +144,13 @@ host process can continue running.
 cargo test --lib execution_storage_requires_a_wait_on_every_path
 cargo test --test backend asynchronous::
 cargo test --test runtime
-python3 stdlib/tests/run.py partial executor babi babi_input babi_block babi_error babi_branch babi_cleanup babi_detach babi_exit providers scheduler thread thread_spawn thread_sync
+python3 stdlib/tests/run.py partial executor babi babi_input babi_block babi_error babi_branch babi_cleanup babi_required babi_exit providers scheduler thread thread_spawn thread_sync
 python3 stdlib/tests/run.py async_file async_sync async_timer async_buffered async_tcp async_udp
 ```
 
-The branch fixture exercises both keeping and abandoning the result. The exit
-fixture runs two 30-second sleepers under a five-second process limit. The
-detached fixture verifies the captured and returned destructors separately.
-The native harness releases the launcher before a queued job's first poll and
-checks the memory counters after cleanup. It also checks two distinct provider
-queues alongside Babi, wake coalescing, late notifications and fatal rejection.
+The branch fixture exercises explicit and implicit completion. The exit
+fixture checks both workers finish before main returns. The required fixture
+checks capture and result destruction before the next statement and that
+discarding a lazy Future does not execute its body. The native harness covers
+a queued child on one worker, separate provider queues, late notifications,
+fatal rejection and reclamation of independent segments after completion.

@@ -70,7 +70,7 @@ impl<'a> Lowerer<'a> {
         shapes: &'a mut ShapeTable,
         key: BodyKey,
     ) -> Result<CallableEffects, ValidationError> {
-        Self::compile_with_mutations(program, types, shapes, key).map(|(code, _, _)| code)
+        Self::compile_with_mutations(program, types, shapes, key).map(|(code, ..)| code)
     }
 
     pub fn compile_with_mutations(
@@ -78,7 +78,15 @@ impl<'a> Lowerer<'a> {
         types: &'a mut TypeTable,
         shapes: &'a mut ShapeTable,
         key: BodyKey,
-    ) -> Result<(CallableEffects, BodyRhsMutations, effects::BodyPlaces), ValidationError> {
+    ) -> Result<
+        (
+            CallableEffects,
+            BodyRhsMutations,
+            effects::BodyPlaces,
+            usize,
+        ),
+        ValidationError,
+    > {
         let context = program.body_types().get(&key).or_else(|| {
             program
                 .body_types()
@@ -136,7 +144,17 @@ impl<'a> Lowerer<'a> {
                     slot,
                     origin: LabelOrigin::Binding(p.symbol),
                     ty,
-                    contract: p.contract,
+                    // A synchronous consuming call keeps the definitive slot
+                    // in the caller until the body returns. The body gets an
+                    // ordinary temporary acquisition of that exact slot.
+                    contract: if sig.drops && !sig.is_async && parameters.is_empty() {
+                        ParameterContract {
+                            retain: false,
+                            ..p.contract
+                        }
+                    } else {
+                        p.contract
+                    },
                     descriptor: false,
                 });
             }
@@ -301,6 +319,7 @@ impl<'a> Lowerer<'a> {
                 },
                 l.rhs_mutations,
                 l.places,
+                l.next_slot,
             ));
         } else {
             return Err(gap("callable kind has no compiled effect program"));
@@ -335,6 +354,7 @@ impl<'a> Lowerer<'a> {
             },
             l.rhs_mutations,
             l.places,
+            l.next_slot,
         ))
     }
     fn substitute(&mut self, ty: TypeId) -> Result<TypeId, ValidationError> {
@@ -1528,6 +1548,33 @@ impl<'a> Lowerer<'a> {
                 },
             );
         } else {
+            let mut arguments = arguments;
+            let mut cleanup = cleanup;
+            let consumed = if let Some(signature) = sig.filter(|s| s.drops) {
+                let owner = arguments[0].clone();
+                cleanup.retain(|&slot| slot != owner.slot);
+                let contract = signature.receiver.as_ref().unwrap().contract;
+                let slot = self.slot();
+                self.emit(
+                    n,
+                    FlowInstruction::Bind {
+                        slot,
+                        origin: LabelOrigin::Temporary(n),
+                        value: ValueInit::Acquire {
+                            source: owner.clone(),
+                            contract: ParameterContract {
+                                retain: false,
+                                ..contract
+                            },
+                        },
+                    },
+                );
+                arguments[0] = Place::whole(slot);
+                cleanup.push(slot);
+                Some(owner)
+            } else {
+                None
+            };
             self.emit(
                 n,
                 FlowInstruction::Invoke {
@@ -1538,6 +1585,9 @@ impl<'a> Lowerer<'a> {
                     cleanup,
                 },
             );
+            if let Some(owner) = consumed {
+                self.emit(n, FlowInstruction::Finalize(owner));
+            }
         }
         let scoped_call = !sig.is_some_and(|s| s.is_async)
             && saved

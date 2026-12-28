@@ -219,8 +219,27 @@ impl Builder {
             .take("return_clauses")
             .map(|node| self.return_clauses(node))
             .transpose()?;
+        let properties = if let Some(node) = cursor.take("method_properties") {
+            let mut props = Cursor::new(node);
+            props.expect("COLON")?;
+            let first = props.take("DROPS");
+            let required = props.take("REQUIRED").map(cst::Node::span);
+            let drops = first.or_else(|| props.take("DROPS")).map(cst::Node::span);
+            props.finish()?;
+            Some(MethodProperties {
+                drops,
+                required,
+                syntax: node.clone(),
+                node_id: None,
+                scope_id: None,
+                span: node.span(),
+            })
+        } else {
+            None
+        };
         cursor.finish()?;
         Ok(MethodHeaderDefinition {
+            properties,
             name,
             visibility,
             is_async,

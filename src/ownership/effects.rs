@@ -117,6 +117,11 @@ pub struct EffectTable {
     /// Contained input resources still keep their own existing obligations.
     pub(super) constructed_returns: std::collections::HashSet<BodyKey>,
     pub(super) cleanups: HashMap<TypeId, BodyKey>,
+    /// Operations whose argument values must be supplied by a source call.
+    pub(super) explicit_required: HashMap<TypeId, BodyKey>,
+    /// Entry block of this cleanup calls the required operation. A lifetime
+    /// that already called it continues directly at the ordinary cleanup.
+    pub(crate) required_prefixes: HashMap<BodyKey, BodyKey>,
     pub(super) contracts: HashMap<BodyKey, EffectContract>,
     pub(super) finalizers: HashMap<TypeId, FinalizationContract>,
     /// Complete RHS batches selected once from saved concrete typing, indexed

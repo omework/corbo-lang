@@ -2762,3 +2762,372 @@ fn wrong_std_import_replaces_the_path_and_groups_uses() {
         success(check());
     }
 }
+
+mod lifecycle {
+    use super::*;
+
+    const WRITER: &str = r#"
+        pub struct Writer {
+            pub new() {}
+
+            pub fn flush(self): required {
+                unchecked { @c++(includes={"stdio.h"}) { printf("F"); } }
+            }
+
+            pub fn write(self) {
+                unchecked { @c++(includes={"stdio.h"}) { printf("W"); } }
+            }
+
+            pub fn cancel(self): drops {
+                unchecked { @c++(includes={"stdio.h"}) { printf("X"); } }
+            }
+
+            fn clean(self) {
+                unchecked { @c++(includes={"stdio.h"}) { printf("C"); } }
+            }
+        }
+    "#;
+
+    fn client(library: &str, body: &str) -> Temp {
+        let t = Temp::new();
+        t.write("library/resources/resource.crb", library);
+        t.write("main.crb", &format!("use std::resources::Writer; {body}"));
+        t
+    }
+
+    fn trace(library: &str, body: &str, expected: &[u8]) {
+        let t = client(library, body);
+        success(t.run(&["build", "main.crb", "--stdlib-dir", "library", "-o", "out"]));
+        let result = Command::new(t.0.join("out")).output().unwrap();
+        assert_eq!(result.status.code(), Some(42), "{result:?}");
+        assert_eq!(result.stdout, expected, "{result:?}");
+    }
+
+    #[test]
+    fn required_follows_a_move_and_only_runs_on_the_outstanding_branch() {
+        trace(
+            WRITER,
+            "
+            fn run(flag: read bool) {
+                let w=Writer::new();
+                if flag { w.flush(); }
+                let moved=w;
+                moved.write();
+            }
+            fn main() i64 {
+                run(true);
+                run(false);
+                let first=Writer::new();
+                first.flush();
+                first.cancel();
+                let second=Writer::new();
+                second.cancel();
+                return 42;
+            }
+        ",
+            b"FWCWFCFXCXFC",
+        );
+    }
+
+    #[test]
+    fn completion_follows_actual_function_exits_and_parameter_restitution() {
+        trace(
+            WRITER,
+            "
+            fn pass(w: Writer, flag: read bool) {
+                if flag { w.flush(); }
+            }
+            fn finish(w: retain Writer) { w.write(); }
+            fn make(flag: read bool) Writer {
+                let w=Writer::new();
+                if flag {w.flush();}
+                return w;
+            }
+            fn use_it(first: read bool, second: read bool) {
+                let item=make(first);
+                pass(item,second);
+                finish(item);
+            }
+            fn main() i64 {
+                use_it(true,false);
+                use_it(false,true);
+                use_it(false,false);
+                use_it(true,true);
+                return 42;
+            }
+        ",
+            b"FWCFWCWFCFFWC",
+        );
+    }
+
+    #[test]
+    fn completion_returns_through_a_temporary_future_capture() {
+        trace(
+            WRITER,
+            "
+            async fn flush(w: Writer) { yield; w.flush(); }
+            async fn worker() {
+                let w=Writer::new();
+                flush(w).await;
+                w.write();
+            }
+            fn main() i64 {
+                let w=Writer::new();
+                flush(w).join();
+                worker().join();
+                return 42;
+            }
+        ",
+            b"FFWCC",
+        );
+    }
+
+    #[test]
+    fn async_drops_consumes_at_creation_and_preserves_completion_through_cancellation() {
+        let library = WRITER.replace(
+            "pub fn write",
+            "
+            pub async fn run(self): drops {
+                yield;
+                self.write();
+            }
+            pub fn write",
+        );
+        trace(
+            &library,
+            "
+            fn main() i64 {
+                { let w=Writer::new(); let task=w.run(); }
+                { let w=Writer::new(); w.flush(); let task=w.run(); }
+                { let w=Writer::new(); w.run().join(); }
+                return 42;
+            }
+        ",
+            b"FCFCWFC",
+        );
+        reject(
+            &client(
+                &library,
+                "
+            fn main(){let w=Writer::new();let task=w.run();w.write();}
+        ",
+            ),
+            "moved value",
+        );
+    }
+
+    #[test]
+    fn implicit_operation_without_a_user_clean_and_through_a_field() {
+        let library = &WRITER[..WRITER.find("fn clean").unwrap()];
+        trace(
+            &format!("{library} }}"),
+            "
+            struct Outer {
+                w: Writer;
+                new() {self.w=Writer::new();}
+            }
+            fn main() i64 {
+                { let wrapper=Outer::new(); }
+                { let item=Writer::new(); item.flush(); item.write(); }
+                return 42;
+            }
+        ",
+            b"FFW",
+        );
+    }
+
+    #[test]
+    fn replacement_and_early_exits_end_separate_lifetimes() {
+        trace(
+            WRITER,
+            "
+            fn run(flag: read bool) {
+                let w=Writer::new();
+                w.flush();
+                if flag { return; }
+                w=Writer::new();
+                w.write();
+            }
+            fn main() i64 {
+                run(true);
+                run(false);
+                let a=Writer::new();
+                let b=Writer::new();
+                return 42;
+            }
+        ",
+            b"FCFCWFCFCFC",
+        );
+    }
+
+    #[test]
+    fn implicit_consuming_call_discards_err_before_receiver_cleanup() {
+        trace(
+            r#"
+            pub struct Error {
+                new() {}
+                fn clean(self) {
+                    unchecked { @c++(includes={"stdio.h"}) { printf("E"); } }
+                }
+            }
+
+            pub enum Outcome { Ok, #(?) Err(Error) }
+
+            pub struct Writer {
+                pub new() {}
+                pub fn join(self) Outcome: drops required {
+                    unchecked { @c++(includes={"stdio.h"}) { printf("J"); } }
+                    return Outcome::Err(Error::new());
+                }
+                pub fn cancel(self): drops {
+                    unchecked { @c++(includes={"stdio.h"}) { printf("X"); } }
+                }
+                fn clean(self) {
+                    unchecked { @c++(includes={"stdio.h"}) { printf("C"); } }
+                }
+            }
+        "#,
+            "
+            fn main() i64 {
+                { let a=Writer::new(); }
+                { let b=Writer::new(); b.cancel(); }
+                { let c=Writer::new(); let result=c.join(); }
+                return 42;
+            }
+        ",
+            b"JECXJECJCE",
+        );
+    }
+
+    fn reject(t: &Temp, expected: &str) {
+        let out = t.run(&["check", "main.crb", "--stdlib-dir", "library"]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && error.contains(expected), "{error}");
+    }
+
+    #[test]
+    fn explicit_arguments_are_mandatory_on_each_destroying_path() {
+        let library = WRITER.replace("flush(self)", "close(self, force: read bool)");
+        reject(
+            &client(
+                &library,
+                "
+            fn run(flag: bool) {
+                let w=Writer::new();
+                if flag { w.close(true); }
+            }
+            fn main(){run(false);}
+        ",
+            ),
+            "close(force)",
+        );
+        trace(
+            &library,
+            "fn main() i64 {
+            let w=Writer::new(); w.close(false); w.write(); return 42;
+        }",
+            b"FWC",
+        );
+    }
+
+    #[test]
+    fn required_call_through_bound_method_and_loop_remains_explicit() {
+        trace(
+            WRITER,
+            "
+            fn main() i64 {
+                {
+                    let w=Writer::new();
+                    let flush=w.flush;
+                    flush();
+                }
+                let w=Writer::new();
+                let i=0;
+                while i<2 {w.flush();i+=1;}
+                return 42;
+            }
+        ",
+            b"FCFFC",
+        );
+    }
+
+    #[test]
+    fn required_arguments_follow_actual_storage_across_helpers_and_replacement() {
+        let library = WRITER.replace("flush(self)", "close(self, force: read bool)");
+        trace(
+            &library,
+            "
+            fn close_it(item: Writer) { item.close(true); }
+            fn finish(item: retain Writer) { item.write(); }
+            fn main() i64 {
+                let w=Writer::new();
+                close_it(w);
+                let moved=w;
+                finish(moved);
+                return 42;
+            }
+        ",
+            b"FWC",
+        );
+        for body in [
+            "fn main(){let w=Writer::new();w.close(true);w=Writer::new();}",
+            "fn main(){let w=Writer::new();w.cancel();}",
+            "fn main(){let x=Writer::new(); let y=Writer::new(); x.close(true);}",
+            "fn eat(w:retain Writer){} fn main(){let w=Writer::new();eat(w);}",
+        ] {
+            reject(&client(&library, body), "close(force)");
+        }
+    }
+
+    #[test]
+    fn generic_required_receivers_and_temporary_restitution() {
+        trace(
+            &format!("#(type:T) {WRITER}"),
+            "
+            fn main() i64 {
+                let w=Writer<i64>::new();
+                { let temp:=w; temp.flush(); }
+                w.write();
+                { let other=Writer<bool>::new(); }
+                return 42;
+            }
+        ",
+            b"FWFCC",
+        );
+    }
+
+    #[test]
+    fn method_properties_reject_invalid_contracts_and_use_after_drop() {
+        let body = "fn main(){let w=Writer::new();}";
+        for (replacement, reason) in [
+            ("async fn flush(self): required", "must be synchronous"),
+            (
+                "fn flush(self): required {} fn again(self): required",
+                "only one required",
+            ),
+            ("fn flush(): drops", "self receiver"),
+        ] {
+            reject(
+                &client(
+                    &WRITER.replace("fn flush(self): required", replacement),
+                    body,
+                ),
+                reason,
+            );
+        }
+        reject(
+            &client(
+                WRITER,
+                "fn main(){let w=Writer::new(); w.cancel(); w.write();}",
+            ),
+            "this `drops` method consumes its receiver",
+        );
+        let t = Temp::new();
+        t.write("library/resources/resource.crb", WRITER);
+        t.write(
+            "main.crb",
+            "struct User { fn wait(self): required {} } fn main() {}",
+        );
+        reject(&t, "only std");
+    }
+}

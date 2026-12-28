@@ -94,6 +94,10 @@ pub struct ReturnContract {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FunctionSignature {
+    /// Resolved separately from retention and result provenance. A drop
+    /// forces finalization even when no required call is pending.
+    pub drops: bool,
+    pub required: bool,
     pub declaration: NodeId,
     pub header: NodeId,
     pub symbol: SymbolId,
@@ -125,6 +129,8 @@ pub struct ConstructorSignature {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignatureTable {
+    /// At most one operation can be outstanding for a nominal type.
+    pub(crate) required: HashMap<crate::ast::ScopeId, SymbolId>,
     pub(crate) providers: HashMap<SymbolId, super::storage::Provider>,
     pub(crate) system_methods: std::collections::HashSet<SymbolId>,
     /// A protocol declaration identifies one typed address field. Actual

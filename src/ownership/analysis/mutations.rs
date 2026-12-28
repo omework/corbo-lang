@@ -324,6 +324,9 @@ impl OwnershipAnalyzer {
                 bindings.push(binding);
             }
         }
+        lifecycle::check_explicit(&prepared.effects, &bodies, &bindings).map_err(
+            |(body, node, error)| vec![report(Some(body.declaration), Some(node), error)],
+        )?;
         if !levels.all_bodies_checked() {
             return Err(vec![report(
                 None,

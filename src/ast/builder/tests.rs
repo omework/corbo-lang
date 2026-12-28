@@ -561,8 +561,31 @@ fn method_return_body_preserves_the_expression_and_original_source() {
 }
 
 #[test]
+fn method_properties_preserve_their_own_cst_after_result_relationships() {
+    let source = "struct Job {fn take(self, v: Item) Item from v: drops required {return v;}}";
+    let Item::Struct(item) = Builder::new()
+        .item(&cst("struct_definition", source))
+        .unwrap()
+    else {
+        panic!()
+    };
+    let StructMember::Method(method) = &item.members[0] else {
+        panic!()
+    };
+    let properties = method.header.properties.as_ref().unwrap();
+    assert!(method.header.return_clauses.is_some());
+    assert_eq!(properties.syntax.production_name(), "method_properties");
+    assert_eq!(properties.span, properties.syntax.span());
+    assert!(properties.drops.unwrap().column < properties.required.unwrap().column);
+}
+
+#[test]
 fn method_return_body_requires_one_expression_and_a_terminator() {
     for source in [
+        "fn finish(self): drops drops {}",
+        "fn finish(self): required required {}",
+        "fn finish(self): drops, required {}",
+        "fn finish(self): required(1) {}",
         "fn offset(self) usize: ;",
         "fn offset(self) usize: 0",
         "fn offset(self) usize: return 0;",

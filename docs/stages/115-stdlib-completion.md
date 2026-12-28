@@ -116,8 +116,8 @@ with `corbo_task_take`. This preserves the caller's result reservation and
 restitutes inputs that the result does not carry. Local waits require no
 send certification. [Babi](../../stdlib/src/babi/launch.crb) launches named
 and anonymous Futures. Each call chooses its provider directly. Launch failure
-stops the program. Dropping an unwaited handle allows the work to finish on
-its independent datastack while the program runs. See [Stage 121](121-async-execution.md)
+stops the program. Dropping an unwaited handle waits for completion and
+destroys the unused result. See [Stage 121](121-async-execution.md)
 for execution, result ownership, thread creation and custom queues.
 
 Blocking std operations arm the next child poll in their own active context.

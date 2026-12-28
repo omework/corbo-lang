@@ -329,6 +329,9 @@ impl Pass {
         if let Some(annotation) = &method.header.return_clauses {
             self.return_clauses(annotation, scope);
         }
+        if let Some(props) = &method.header.properties {
+            self.mark_only(props, scope);
+        }
         self.visit(&method.body, scope);
         self.current_receiver = previous_receiver;
     }

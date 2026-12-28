@@ -224,6 +224,7 @@ pub struct Transition {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ValidationError {
+    MissingRequired(crate::ast::NodeId),
     ScopedEscape,
     ImmutableAddress,
     InvalidAddressOrigin,

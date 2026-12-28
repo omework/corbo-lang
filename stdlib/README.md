@@ -219,8 +219,10 @@ fn main() i64 {
 
 Use `babi::spawn_blocking` for blocking work. A launch requires retained
 send captures. Failure to launch stops the program. A consuming wait returns
-the application's result directly. If you drop a handle, work can continue
-until the program exits. Wait before returning from main if completion matters.
+the application's result directly. Dropping a spawned handle waits for
+completion and discards the result, including errors. This can block scope
+exit even in `main`. Signal long-running work to stop before its handle
+goes out of scope. An unstarted local Future stays lazy.
 See the [example provider](tests/providers.crb) and [technical guide](../docs/stages/121-async-execution.md).
 
 ## String storage

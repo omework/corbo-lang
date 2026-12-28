@@ -216,12 +216,14 @@ def run(compiler, key, run_timeout=None, cpu=None):
             timeout = 14400
         arguments = [binary, "A"] if key == "process" else [binary]
         result = subprocess.run(arguments, cwd=work, timeout=run_timeout or timeout,
-                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool", "map_key", "babi_cleanup", "babi_detach"} else None)
-        # Duplicate argument, lookup temporaries, then stored keys in reverse order.
-        if key == "babi_detach" and result.stdout != b"41 42 ":
-            raise RuntimeError(f"wrong abandoned capture/result cleanup {result.stdout!r}")
+                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool", "map_key", "babi_cleanup", "babi_required", "babi_exit"} else None)
+        if key == "babi_exit" and result.stdout != b"done done ":
+            raise RuntimeError(f"main exited before both workers completed {result.stdout!r}")
+        if key == "babi_required" and result.stdout != b"41 42 after 9 done":
+            raise RuntimeError(f"wrong implicit completion order {result.stdout!r}")
         if key == "babi_cleanup" and result.stdout != b"1 2 1 7 ":
             raise RuntimeError(f"wrong completion cleanup order {result.stdout!r}")
+        # Duplicate argument, lookup temporaries, then stored keys in reverse order.
         if key == "map_key" and result.stdout != b"11 3 2 1 2 1 ":
             raise RuntimeError(f"wrong key cleanup order {result.stdout!r}")
         if key == "pool" and result.stdout != b"31 10 42 77 ":

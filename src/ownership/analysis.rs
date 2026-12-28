@@ -12,6 +12,7 @@ use std::{
     sync::Arc,
 };
 mod interfaces;
+mod lifecycle;
 mod mutations;
 mod selection;
 mod state;
@@ -120,6 +121,24 @@ fn ownership_error(
                     declared.trim()
                 )
             }
+        })
+    } else if let ValidationError::MissingRequired(method) = &error {
+        program.signature_of(*method).map(|signature| {
+            let name = &program.symbols().symbol(signature.symbol).unwrap().name;
+            let args = signature
+                .parameters
+                .iter()
+                .map(|param| {
+                    program
+                        .symbols()
+                        .symbol(param.symbol)
+                        .unwrap()
+                        .name
+                        .as_str()
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("call `{name}({args})` explicitly on every path before destroying this value")
         })
     } else if let ValidationError::InvalidUniqueSelection(reason) = &error {
         Some(format!("cannot verify unique selection: {reason}"))
@@ -620,6 +639,7 @@ pub(super) fn prepare(
     drop(shapes_timing);
     let lowering_timing = crate::timing::Span::new("ownership.lowering");
     let mut effects = EffectTable::default();
+    let mut slot_counts = HashMap::new();
     let mut errors = vec![];
     let mut queued: HashSet<_> = keys.iter().cloned().collect();
     let mut cursor = 0;
@@ -644,7 +664,10 @@ pub(super) fn prepare(
             &mut shapes,
             key.clone(),
         ) {
-            Ok((mut code, mutations, places)) => {
+            Ok((mut code, mutations, places, slots)) => {
+                if !program.signatures().required.is_empty() {
+                    slot_counts.insert(key.clone(), slots);
+                }
                 effects
                     .places
                     .insert(key.clone(), std::sync::Arc::new(places));
@@ -773,6 +796,13 @@ pub(super) fn prepare(
     if !errors.is_empty() {
         return Err(errors);
     }
+    lifecycle::prepare(program, &types, &mut effects, &slot_counts)
+        .map_err(|(declaration, node, error)| vec![report(Some(declaration), Some(node), error)])?;
+    for key in effects.required_prefixes.keys() {
+        if queued.insert(key.clone()) {
+            keys.push(key.clone());
+        }
+    }
     interfaces::completion_contracts(program, &types, &mut effects);
     if let Err((node, error)) = selection::prepare(program, &types, &shapes, &mut effects) {
         return Err(vec![report(Some(node), Some(node), error)]);
@@ -832,6 +862,21 @@ fn cleanup_keys(program: &Program, types: &TypeTable) -> Vec<BodyKey> {
         }
         if let Type::Struct { symbol, arguments } = description {
             let data = program.symbols().symbol(*symbol).unwrap();
+            if let Some(method) = data
+                .member_scope
+                .and_then(|scope| program.signatures().required.get(&scope))
+                .and_then(|method| program.signature(*method))
+                .filter(|method| method.parameters.is_empty())
+            {
+                keys.push(super::effects::callable_key(
+                    program,
+                    method.declaration,
+                    data.generic_parameters
+                        .iter()
+                        .copied()
+                        .zip(arguments.iter().copied()),
+                ));
+            }
             if let Some(clean) = data
                 .member_scope
                 .and_then(|scope| program.symbols().lookup_local(scope, "clean"))

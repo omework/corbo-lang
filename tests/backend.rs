@@ -1119,3 +1119,17 @@ fn one_helper_has_distinct_compiled_cleanup_for_owned_and_restituted_payloads() 
     assert_eq!(out.status.code(), Some(42), "{out:?}");
     assert_eq!(out.stdout, [2, 3, 4, 1]);
 }
+
+#[test]
+fn drops_finishes_the_receiver_after_the_body_and_before_the_next_instruction() {
+    assert_trace(
+        "struct Job{
+             new(){}
+             fn finish(self) i64: drops { mark(1);return 42; }
+             fn clean(self){mark(2);}
+         }
+         fn main()i64{let job=Job::new();let n=job.finish();mark(3);return n;}",
+        42,
+        &[1, 2, 3],
+    );
+}

@@ -692,13 +692,14 @@ For example, a worker can take a share of a mutex created in a nested
 scope if all paths establish that the worker and any subsequent holders
 release it in time. A join on only one branch is insufficient when the
 other branch permits an outstanding share. Reject an unproved escape
-before execution. Never add an implicit wait or relocate the resource.
+before execution. A required join is already a destruction obligation.
+Placement may rely on that wait where it is guaranteed. The planner cannot
+invent an extra wait or relocate the resource to make placement legal.
 
-The outermost scope of `main` ends with program termination. A detached
-worker may use storage from that scope only if it remains valid until
-the worker releases it or the process terminates. Cleanup must never
-reclaim live bytes in the interval before process termination. This rule
-does not apply to a nested block merely because it appears in `main`.
+The outermost scope of `main` completes its required joins before returning.
+Keep the storage of a shared value valid until its last user releases it,
+including during completion. A nested block inside `main` still has its own
+scope limit.
 See [program termination](ASYNC_RUNTIME.md#approved-decision--program-termination).
 
 ## 5. Ownership trajectory as the optimization input

@@ -392,8 +392,10 @@ component_children!(MethodHeaderDefinition {
     parameters,
     return_scope,
     return_type,
-    return_clauses
+    return_clauses,
+    properties
 });
+component_children!(MethodProperties {});
 component_children!(GenericTypeDeclaration { name, parameters });
 component_children!(ConstantDefinition { header, value });
 component_children!(ConstantHeader {

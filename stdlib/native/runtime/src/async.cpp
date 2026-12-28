@@ -22,7 +22,6 @@ struct Task : std::enable_shared_from_this<Task> {
   bool offloaded = false, offload_next = false;
   // The planner selected the storage before the frame was constructed.
   std::vector<CorboStack *> segments;
-  bool independent = false;
   bool bound = false;
   bool handle = true, running = false, queued = false, notified = false,
        done = false, failed = false, cleaning = false;
@@ -354,7 +353,7 @@ static CorboTask create(CorboRuntime *r, CorboStack *s, CorboAddress frame,
   auto t = std::make_shared<Task>();
   t->id = corbo::identity();
   t->frame_stack = s;
-  if (definition) t->independent = corbo::retain_segment(s, t->segments);
+  if (definition) corbo::retain_segment(s, t->segments);
   t->frame = frame;
   t->runtime = r;
   if (!definition) {
@@ -730,9 +729,11 @@ extern "C" void corbo_task_drop(CorboTask h) noexcept try {
   CorboDropReason reason = CORBO_DROP_UNSTARTED;
   {
     std::unique_lock<std::mutex> guard(r->lock);
-    // Detached tasks own their frames. An offloaded child instead uses
-    // storage in its caller, which must survive until the worker stops.
-    if (t->offloaded || (t->bound && !t->independent)) wait_until(r, guard, [&] { return t->done; });
+    // The built-in consuming join is required for every launched handle.
+    // The scheduler can drive queued work while this worker waits. A lazy
+    // frame that was never launched must still take the unstarted path.
+    if (t->offloaded || t->bound)
+      wait_until(r, guard, [&] { return t->done; });
     if (!t->handle || t->cleaning)
       corbo::fail("task handle dropped twice");
     if (t->mode == Mode::Local && !t->done)
@@ -753,10 +754,8 @@ extern "C" void corbo_task_drop(CorboTask h) noexcept try {
     }
     r->ready.notify_all();
   }
-  if (t->thread.joinable()) {
-    if (dispose) t->thread.join();
-    else t->thread.detach();
-  }
+  if (t->thread.joinable())
+    t->thread.join();
   if (dispose)
     cleanup(r, t, reason);
 } catch (...) {

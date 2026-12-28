@@ -246,6 +246,7 @@ scope, [API replacements](stdlib/MIGRATION.md#public-api-replacements) and [vali
 - [x] Check calls against declared signatures, link each result to its separately validated body and check loop convergence. [Stage 91](docs/stages/91-recursion-and-call-state.md) covers recursive convergence and nonreturning calls.
 - [ ] Express input-dependent lengths and bounds in callable contracts. Arbitrary constructors can still leave sequence lengths unknown.
 - [x] Allow contracts to create fresh invocation-local state entries through shared construction primitives, preserving definitive struct fields, variant payloads, cleanup and original construction evidence. See [Stage 82](docs/stages/82-callable-levels.md).
+- [x] Compile `drops` and synchronous std `required` methods, check explicit arguments, and complete unwaited launches before scope exit. See [Stage 129](docs/stages/129-method-lifecycle.md).
 - [x] Resolve cleanup before C++ emission, including conditional returns, acquired writes and cancellation. Keep ownership tracking out of native operands. See [Stage 128](docs/stages/128-backend-boundary.md).
 - [x] Resolve `inherits input` on constructors, methods and functions. Track guarded masking sets through moves and finalization. See [Stage 127](docs/stages/127-inherits.md).
 - [x] Add `from` clauses for whole-input identity/containment through grammar, CST, AST, saved signatures/callables, ownership conformance and native execution. See [Stage 83](docs/stages/83-return-annotations.md).

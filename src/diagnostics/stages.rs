@@ -132,6 +132,10 @@ impl Diagnostic {
                 E0401,
                 "this value is no longer available to its original owner",
             ),
+            MissingRequired(_) => (
+                E0416,
+                "required method has not been called before destruction",
+            ),
             UninitializedFields(_) => (E0414, "constructor leaves fields uninitialized"),
             UninitializedRead(_) => (E0415, "field read before initialization"),
             Unavailable(_) => (E0402, "this value or a component is unavailable"),
@@ -359,6 +363,7 @@ impl Diagnostic {
                     d.associate(map, p, site, effect);
                 }
                 if kind == ActionKind::Retain {
+                    let mut consumed_receiver = false;
                     for n in ancestors(p, site) {
                         let Some(call) = p.call_types().get(n) else {
                             continue;
@@ -374,7 +379,15 @@ impl Diagnostic {
                                 a.span().start <= p.node(site).unwrap().span().start
                                     && a.span().end >= p.node(site).unwrap().span().end
                             });
-                            if let Some(param) = pos
+                            if sig.drops && pos.is_none() {
+                                consumed_receiver = true;
+                                d.associate(
+                                    map,
+                                    p,
+                                    sig.header,
+                                    "this `drops` method consumes its receiver",
+                                );
+                            } else if let Some(param) = pos
                                 .and_then(|i| sig.parameters.get(i))
                                 .or(sig.receiver.as_ref())
                                 .filter(|x| x.contract.retain)
@@ -389,8 +402,12 @@ impl Diagnostic {
                         }
                         break;
                     }
-                    d.notes
-                        .push("A retain parameter never restitutes its argument.".into());
+                    d.notes.push(if consumed_receiver {
+                        "The receiver becomes unavailable when the consuming method is called."
+                            .into()
+                    } else {
+                        "A retain parameter never restitutes its argument.".into()
+                    });
                 }
             }
         }

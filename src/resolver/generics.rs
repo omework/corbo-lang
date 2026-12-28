@@ -192,6 +192,13 @@ impl Pass {
         if let Some(result) = result {
             self.visit(result.as_component(), scope);
         }
+        if let Some(props) = header
+            .as_any()
+            .downcast_ref::<ast::MethodHeaderDefinition>()
+            .and_then(|method| method.properties.as_ref())
+        {
+            self.mark_only(props, scope);
+        }
         let marker = header
             .as_any()
             .downcast_ref::<ast::FunctionHeaderDefinition>()

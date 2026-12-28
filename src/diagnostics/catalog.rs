@@ -78,6 +78,8 @@ E0412 Ownership "This operation requires an initialized value or a suitable empt
 E0413 Ownership "The compiler could not establish the required ownership relationship. Check acquisition, construction and scope exits at this location.";
 E0414 Ownership "Every successful constructor exit must initialize all fields. Assign each missing field through `self` before returning or reaching the end of `new`, including on conditional paths.";
 E0415 Ownership "A constructor may read a field only after initializing it on every path reaching that read. Move its initialization before the first use.";
+E0416 Ownership "The compiler cannot supply arguments for a required method. Call it explicitly on every path that destroys the receiver.";
+E0417 Ownership "Method properties follow a colon. Use drops to consume self. Only synchronous std or built-in methods may be required, at most one per type.";
 E0501 Permission "A read contract or read-only type prevents this write. Mutate the value before read-only acquisition or use an independently owned mutable value.";
 E0502 Permission "An address binding cannot be reassigned. Keep the original binding throughout its acquisition.";
 E0503 Permission "Native operations and address access require an explicit unchecked block. Verify the safety of the operation before using one.";

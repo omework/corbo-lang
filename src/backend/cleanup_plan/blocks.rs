@@ -127,6 +127,7 @@ pub(super) fn lower_assignments(f: &mut Function) {
 #[derive(Default)]
 pub(super) struct Blocks {
     reads: Vec<BTreeMap<SlotId, usize>>,
+    parameters: Vec<SlotId>,
     ids: BTreeMap<((BlockId, usize), State), BlockId>,
     pub(super) todo: std::collections::VecDeque<((BlockId, usize), State)>,
 }
@@ -247,6 +248,7 @@ impl Blocks {
         }
         Self {
             reads,
+            parameters: f.parameters.clone(),
             ..Default::default()
         }
     }
@@ -257,10 +259,14 @@ impl Blocks {
     pub(super) fn at(&mut self, cursor: (BlockId, usize), state: &State) -> BlockId {
         let (block, index) = cursor;
         let mut incoming = state.clone();
-        incoming.0.retain(|slot, _| {
+        let live = |slot: &SlotId| {
             self.reads[block.0]
                 .get(slot)
                 .is_some_and(|&last| last >= index)
+        };
+        // Returning a temporary parameter also publishes its cleanup changes.
+        incoming.values.retain(|slot, tree| {
+            live(slot) || (self.parameters.contains(slot) && tree.completed_anywhere())
         });
         let key = (cursor, incoming);
         if let Some(id) = self.ids.get(&key) {

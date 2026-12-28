@@ -31,6 +31,11 @@ struct Tree {
     /// This path has no destruction action. Its contents can still be
     /// projected into a different binding with its own cleanup recipe.
     skip: bool,
+    /// Selects the ordinary cleanup entry after an explicit required call.
+    completed: bool,
+    /// Local restitution destination of an acquisition. Keeping this on
+    /// the projection lets a bound method carry its receiver through Compose.
+    receipt: Option<(SlotId, Vec<Field>)>,
     fields: BTreeMap<Field, Tree>,
     /// Compiled future body whose exit numbers an await will resume.
     deferred: Option<usize>,
@@ -56,6 +61,8 @@ impl Tree {
     }
 
     fn prune(&mut self, cleanup_types: &BTreeSet<TypeId>) {
+        // Slot coordinates belong exclusively to this activation.
+        self.receipt = None;
         self.fields.retain(|field, tree| {
             if !cleanup_types.contains(&field.0) {
                 return false;
@@ -65,17 +72,48 @@ impl Tree {
         });
     }
 
+    fn completed_anywhere(&self) -> bool {
+        self.completed || self.fields.values().any(Tree::completed_anywhere)
+    }
+
     fn empty(&self) -> bool {
-        !self.skip && self.fields.is_empty() && self.deferred.is_none()
+        !self.skip
+            && !self.completed
+            && self.receipt.is_none()
+            && self.fields.is_empty()
+            && self.deferred.is_none()
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-struct State(BTreeMap<SlotId, Tree>);
+struct State {
+    values: BTreeMap<SlotId, Tree>,
+}
+
+/// A synchronous return can affect the receiver's next cleanup even when
+/// it returns unit. Keep these changes on the same exit as its result.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Exit {
+    result: Tree,
+    completed: Vec<(usize, Vec<Field>)>,
+}
+
+impl Tree {
+    fn collect(&self, index: usize, path: &mut Vec<Field>, exit: &mut Exit) {
+        if self.completed {
+            exit.completed.push((index, path.clone()));
+        }
+        for (&field, child) in &self.fields {
+            path.push(field);
+            child.collect(index, path, exit);
+            path.pop();
+        }
+    }
+}
 
 impl State {
     fn get(&self, place: &Place) -> Option<&Tree> {
-        self.0.get(&place.slot)?.get(&place.fields)
+        self.values.get(&place.slot)?.get(&place.fields)
     }
 
     fn tree(&self, place: &Place) -> Tree {
@@ -83,10 +121,45 @@ impl State {
     }
 
     fn set(&mut self, place: &Place, value: Tree) {
-        let root = self.0.entry(place.slot).or_default();
+        let root = self.values.entry(place.slot).or_default();
         root.set(&place.fields, value);
         if root.empty() {
-            self.0.remove(&place.slot);
+            self.values.remove(&place.slot);
+        }
+    }
+
+    // A temporary receiver may itself be a projection of another receipt.
+    // These are draft instruction coordinates only, never native addresses.
+    fn finish(&mut self, place: &Place, suffix: &[Field]) {
+        let mut slot = place.slot;
+        let mut path: Vec<_> = place.fields.iter().map(Field::from).collect();
+        path.extend_from_slice(suffix);
+        let mut visited = BTreeSet::new();
+        while visited.insert(slot) {
+            let mut tree = self.values.entry(slot).or_default();
+            let mut destination = tree.receipt.clone().map(|r| (r, 0));
+            for (index, &part) in path.iter().enumerate() {
+                tree = tree.fields.entry(part).or_default();
+                if let Some(receipt) = &tree.receipt {
+                    destination = Some((receipt.clone(), index + 1));
+                }
+            }
+            tree.completed = true;
+            let Some(((source, mut fields), offset)) = destination else {
+                break;
+            };
+            fields.extend_from_slice(&path[offset..]);
+            slot = source;
+            path = fields;
+        }
+    }
+
+    fn resume(&mut self, exit: &Exit, place: &Place, arguments: &[Place]) {
+        self.set(place, exit.result.clone());
+        for (index, path) in &exit.completed {
+            if let Some(input) = arguments.get(*index) {
+                self.finish(input, path);
+            }
         }
     }
 
@@ -183,7 +256,7 @@ impl State {
             | AddressOf { target, .. }
             | ValueOf { output: target, .. }
             | ByteRange { output: target, .. } => {
-                self.0.remove(target);
+                self.values.remove(target);
             }
             AppendSequence {
                 stored, item, copy, ..
@@ -207,6 +280,8 @@ struct Destructors {
     functions: Vec<Finalizer>,
     by_type: BTreeMap<TypeId, usize>,
     next: usize,
+    /// Cleanup function → same ABI, entering after the required prefix.
+    after_required: BTreeMap<usize, usize>,
 }
 
 impl Destructors {
@@ -220,6 +295,7 @@ impl Destructors {
         Self {
             functions,
             by_type,
+            after_required: BTreeMap::new(),
             next,
         }
     }
@@ -229,7 +305,12 @@ impl Destructors {
             return None;
         }
         let mut f = self.functions[*self.by_type.get(&ty)?].clone();
-        if value.fields.is_empty() {
+        if value.completed
+            && let Some(cleanup) = &mut f.cleanup
+            && let Some(&next) = self.after_required.get(&cleanup.function)
+        {
+            cleanup.function = next;
+        } else if value.fields.is_empty() {
             return Some(f.id);
         }
         f.children.clear();
@@ -249,7 +330,10 @@ impl Destructors {
             return None;
         }
         if let Some(existing) = self.functions.iter().find(|other| {
-            other.ty == ty && other.fields == f.fields && other.children == f.children
+            other.ty == ty
+                && other.cleanup == f.cleanup
+                && other.fields == f.fields
+                && other.children == f.children
         }) {
             return Some(existing.id);
         }
@@ -264,7 +348,19 @@ impl Destructors {
     /// operation on the selected physical binding, or no operation at all.
     fn cleanup(&mut self, state: &State, inputs: &[bool], op: &mut Instruction) -> bool {
         let mode = match op {
-            Instruction::Cleanup { disposition, .. } => disposition,
+            Instruction::Cleanup {
+                callee,
+                source,
+                disposition,
+                ..
+            } => {
+                if state.get(source).is_some_and(|t| t.completed)
+                    && let Some(&next) = self.after_required.get(callee)
+                {
+                    *callee = next;
+                }
+                disposition
+            }
             Instruction::Finalize {
                 source,
                 ty,
@@ -302,7 +398,8 @@ struct Planner<'a> {
     destructors: Destructors,
     entries: Vec<Entry>,
     ids: BTreeMap<Entry, usize>,
-    exits: Vec<Vec<Tree>>,
+    exits: Vec<Vec<Exit>>,
+    required: BTreeSet<usize>,
     callers: Vec<BTreeSet<usize>>,
     pending: BTreeSet<usize>,
     compiled: Vec<Option<Function>>,
@@ -321,7 +418,7 @@ impl Planner<'_> {
             }
             tree.prune(&self.cleanup_types);
             if !tree.empty() {
-                arguments.0.insert(*slot, tree);
+                arguments.values.insert(*slot, tree);
             }
         }
         let entry = Entry {
@@ -346,6 +443,7 @@ impl Planner<'_> {
         caller: usize,
         callee: usize,
         output: SlotId,
+        arguments: &[Place],
         state: &mut State,
         blocks: &mut Blocks,
         cursor: (BlockId, usize),
@@ -356,15 +454,17 @@ impl Planner<'_> {
         match exits.as_slice() {
             [] => return Ok(Some(Terminator::Unreachable)),
             [only] => {
-                state.set(&place, only.clone());
+                state.resume(only, &place, arguments);
                 return Ok(None);
             }
             _ => {}
         }
         let mut destinations = Vec::new();
-        for tree in exits {
-            state.set(&place, tree.clone());
-            destinations.push(blocks.at(cursor, state));
+        let before = state.clone();
+        for exit in exits {
+            let mut branch = before.clone();
+            branch.resume(exit, &place, arguments);
+            destinations.push(blocks.at(cursor, &branch));
         }
         // If the result cannot change any subsequent operation, all
         // arms already share a continuation. Do not emit a selector.
@@ -402,6 +502,10 @@ impl Planner<'_> {
         }
         result.blocks.clear();
         let mut blocks = Blocks::new(f, &self.cleanup_types);
+        let lifecycle = !self.destructors.after_required.is_empty();
+        if self.required.contains(&entry.function) {
+            start.finish(&Place::whole(f.parameters[0]), &[]);
+        }
         result.entry = blocks.edge(f.entry, &start);
         // Recursive edges only add possible exits. Never renumber an
         // earlier continuation when a later fixed-point round finds more.
@@ -439,6 +543,7 @@ impl Planner<'_> {
                             id,
                             *callee,
                             *output,
+                            arguments,
                             &mut state,
                             &mut blocks,
                             (original, ii + 1),
@@ -482,10 +587,21 @@ impl Planner<'_> {
                             .get(source)
                             .and_then(|t| t.deferred)
                             .unwrap_or(*callee);
+                        // A joined or awaited body restitutes its temporary
+                        // inputs through the frame's saved capture projections.
+                        let mut arguments = vec![];
+                        if lifecycle && let Some(deferred) = &self.originals[*callee].deferred {
+                            for field in &deferred.captures {
+                                let mut input = source.clone();
+                                input.fields.push(field.clone());
+                                arguments.push(input);
+                            }
+                        }
                         if let Some(exit) = self.successors(
                             id,
                             child,
                             *output,
+                            &arguments,
                             &mut state,
                             &mut blocks,
                             (original, ii + 1),
@@ -512,8 +628,22 @@ impl Planner<'_> {
                     }
                     _ => {
                         state.apply(op, &inputs)?;
+                        if lifecycle
+                            && let Alias {
+                                target,
+                                source,
+                                definitive: Some(false),
+                            } = op
+                            && target.slot != source.slot
+                        {
+                            let mut tree = state.tree(target);
+                            tree.receipt.get_or_insert_with(|| {
+                                (source.slot, source.fields.iter().map(Field::from).collect())
+                            });
+                            state.set(target, tree);
+                        }
                         if matches!(op, Evidence { .. } | Vacant(_)) {
-                            state.0.retain(|slot, _| {
+                            state.values.retain(|slot, _| {
                                 f.types
                                     .get(slot)
                                     .is_some_and(|t| self.cleanup_types.contains(t))
@@ -545,10 +675,24 @@ impl Planner<'_> {
                         _ => Tree::default(),
                     };
                     tree.prune(&self.cleanup_types);
-                    let exit = returns.iter().position(|t| t == &tree).unwrap_or_else(|| {
-                        returns.push(tree);
-                        returns.len() - 1
-                    });
+                    let mut completion = Exit {
+                        result: tree,
+                        ..Default::default()
+                    };
+                    if lifecycle {
+                        for (index, &slot) in f.parameters.iter().enumerate() {
+                            if let Some(input) = state.values.get(&slot) {
+                                input.collect(index, &mut vec![], &mut completion);
+                            }
+                        }
+                    }
+                    let exit = returns
+                        .iter()
+                        .position(|t| t == &completion)
+                        .unwrap_or_else(|| {
+                            returns.push(completion);
+                            returns.len() - 1
+                        });
                     result.exits.insert(BlockId(result.blocks.len()), exit);
                 }
                 Terminator::SelectBinding { branches, fallback } => {
@@ -567,7 +711,7 @@ impl Planner<'_> {
         if let Some(deferred) = &mut result.deferred {
             deferred.abandoned = returns
                 .iter()
-                .map(|tree| self.destructors.select(deferred.return_type, tree))
+                .map(|exit| self.destructors.select(deferred.return_type, &exit.result))
                 .collect();
         }
         if result.deferred.is_none() && returns.len() <= 1 {
@@ -616,10 +760,30 @@ pub(super) fn schedule(
     for function in functions.iter_mut() {
         blocks::lower_assignments(function);
     }
+    let mut destructors = Destructors::new(std::mem::take(finalizers));
+    let mut required = BTreeSet::new();
+    if !effects.required_prefixes.is_empty() {
+        for id in 0..functions.len() {
+            let f = &functions[id];
+            if effects.required_prefixes.values().any(|key| key == &f.key) {
+                required.insert(id);
+            }
+            if effects.required_prefixes.contains_key(&f.key) {
+                let Terminator::Jump(next) = f.blocks[f.entry.0].terminator else {
+                    return Err("required cleanup prefix lost its continuation".into());
+                };
+                let mut ordinary = f.clone();
+                ordinary.entry = next;
+                destructors.after_required.insert(id, functions.len());
+                functions.push(ordinary);
+            }
+        }
+    }
     let mut planner = Planner {
         originals: functions,
         cleanup_types,
-        destructors: Destructors::new(std::mem::take(finalizers)),
+        destructors,
+        required,
         entries: vec![],
         ids: BTreeMap::new(),
         pending: BTreeSet::new(),

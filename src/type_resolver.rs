@@ -19,6 +19,7 @@ pub enum TypeResolutionErrorKind {
     DuplicateConstructor(SymbolId),
     MissingNameBinding,
     InvalidReturnRelationship,
+    InvalidLifecycle(&'static str),
     InvalidInheritance(&'static str),
     ReturnField(crate::types::selection::PartialFieldErrorKind),
     MissingDeclaration,
@@ -51,7 +52,8 @@ impl fmt::Display for TypeResolutionError {
             TypeResolutionErrorKind::NameResolutionRequired => {
                 write!(out, "declaration types require completed name resolution")
             }
-            TypeResolutionErrorKind::InvalidInheritance(reason) => out.write_str(reason),
+            TypeResolutionErrorKind::InvalidLifecycle(reason)
+            | TypeResolutionErrorKind::InvalidInheritance(reason) => out.write_str(reason),
             TypeResolutionErrorKind::InvalidReturnRelationship => write!(
                 out,
                 "return relationship must name distinct formal input paths compatible with the result"
@@ -997,8 +999,72 @@ impl<'a> Pass<'a> {
                 .as_any()
                 .downcast_ref::<ast::MethodHeaderDefinition>()
                 .is_some_and(|h| h.return_scope.is_some());
+        let properties = header
+            .as_any()
+            .downcast_ref::<ast::MethodHeaderDefinition>()
+            .and_then(|method| method.properties.as_ref());
+        let drops = properties.is_some_and(|p| p.drops.is_some());
+        let required = properties.is_some_and(|p| p.required.is_some());
+        let mut receiver = receiver;
+        if let Some(props) = properties {
+            let member = self.program.symbols().symbol(symbol).unwrap();
+            let in_std = self
+                .program
+                .module_id("std")
+                .is_some_and(|std| self.program.module_packages.get(&member.module) == Some(&std));
+            let invalid = if receiver.is_none() {
+                Some("method properties need a self receiver")
+            } else if required && is_async {
+                Some("a required method must be synchronous")
+            } else if required && !in_std {
+                Some("only std and built-in types can declare a required method")
+            } else if member.name == "clean" {
+                Some(
+                    "clean already runs during destruction and cannot trigger another finalization",
+                )
+            } else if drops
+                && receiver
+                    .as_ref()
+                    .is_some_and(|p| matches!(p.ty, SignatureType::Partial(_)))
+            {
+                Some("drops needs the complete receiver")
+            } else if drops
+                && (return_contract.inherits == Some(0)
+                    || return_contract
+                        .alternatives
+                        .iter()
+                        .flatten()
+                        .any(|source| source.parameter == 0))
+            {
+                Some("a drops result cannot keep the destroyed receiver alive")
+            } else if required && !drops && receiver.as_ref().is_some_and(|p| p.contract.retain) {
+                Some("a non-consuming required method must restitute self")
+            } else if required
+                && self
+                    .signatures
+                    .required
+                    .insert(member.scope_id, symbol)
+                    .is_some()
+            {
+                Some("a type can declare only one required method")
+            } else {
+                None
+            };
+            if let Some(reason) = invalid {
+                self.error(props, TypeResolutionErrorKind::InvalidLifecycle(reason));
+                return;
+            }
+            if drops {
+                // At the call boundary the original binding must be consumed.
+                let input = receiver.as_mut().unwrap();
+                input.contract.retain = true;
+                self.signatures.insert_parameter(input.clone());
+            }
+        }
         self.signatures.insert_function(
             FunctionSignature {
+                drops,
+                required,
                 declaration,
                 header: id(header),
                 symbol,
@@ -1336,6 +1402,8 @@ impl<'a> Pass<'a> {
         };
         self.signatures.insert_function(
             FunctionSignature {
+                drops: false,
+                required: false,
                 declaration: id(constructor),
                 header: id(constructor),
                 symbol,

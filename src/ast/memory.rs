@@ -84,6 +84,7 @@ inert!(
     ConditionalPackageSection,
     ReadQualifier,
     NonSendQualifier,
+    MethodProperties,
     ScopedQualifier,
     Identifier,
     Path,

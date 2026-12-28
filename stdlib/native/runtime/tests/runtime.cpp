@@ -418,7 +418,7 @@ static void independent_segments() {
   auto payload = corbo_static_reserve(caller, 8, 8, 0, &result);
   CHECK(!corbo_stack_info(host).committed_bytes && !corbo_stack_info(payload).committed_bytes);
   corbo_cell_set(host, frame, {0, 8, 8, 8}, {payload, result, 0, 0, 1});
-  static const CorboFutureDefinition def{"detached", {
+  static const CorboFutureDefinition def{"required-join", {
     [](void *, CorboContext *ctx) {
       auto data = corbo_cell_get(ctx->frame_stack,ctx->frame,{0,8,8,8});
       *static_cast<uint64_t *>(corbo_address_access(data.stack,data.address,0,8,8)) = 42;
@@ -435,15 +435,19 @@ static void independent_segments() {
   corbo_future_attach(h, payload);
   ReadyQueue q;
   corbo_future_submit(h, &q, enqueue);
-  corbo_task_drop(h);
-  corbo_stack_release(host, frame);
-  corbo_stack_release(payload, result);
-  corbo_stack_close(caller);
+  // This provider owns its queue. Poll independently while the caller
+  // waits in drop, and release the segments only after completion.
   CHECK(corbo_runtime_pending(r));
   auto d = q.front();
   q.pop_front();
-  CHECK(corbo_future_poll(d) == CORBO_READY);
+  std::thread provider([d] { CHECK(corbo_future_poll(d) == CORBO_READY); });
+  corbo_task_drop(h);
   CHECK(!corbo_runtime_pending(r));
+  provider.join();
+  corbo_stack_release(host, frame);
+  corbo_stack_release(payload, result);
+  corbo_stack_close(caller);
+
   corbo_runtime_close(r);
   auto after = corbo_memory_stats();
   CHECK(after.occupied == before.occupied && after.committed == before.committed &&

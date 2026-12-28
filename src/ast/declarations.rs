@@ -277,6 +277,8 @@ pub struct MethodDefinition {
 /// an implicit source self argument.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MethodHeaderDefinition {
+    /// Receiver lifecycle is independent of the result's source clauses.
+    pub properties: Option<MethodProperties>,
     /// Associated declaration name within the containing nominal/feature member scope.
     pub name: Identifier,
     /// Source accessibility request for this member.
@@ -424,6 +426,18 @@ pub struct NonSendQualifier {
     pub scope_id: Option<ScopeId>,
     /// Precise source range for this component, including line/column. A folded component may cover
     /// less than its retained CST production.
+    pub span: Span,
+}
+
+/// The two independent method properties share one colon. Store each
+/// keyword's own span so diagnostics can point at exactly one property.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MethodProperties {
+    pub drops: Option<Span>,
+    pub required: Option<Span>,
+    pub syntax: crate::cst::Node,
+    pub node_id: Option<NodeId>,
+    pub scope_id: Option<ScopeId>,
     pub span: Span,
 }
 
@@ -619,6 +633,7 @@ pub struct ConditionalPackageSection {
 
 component_spans!(
     NonSendQualifier,
+    MethodProperties,
     ScopedQualifier,
     ReadQualifier,
     SourceFile,

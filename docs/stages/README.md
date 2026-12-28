@@ -8,6 +8,7 @@ failure behavior, and relevant tests. Planned work is identified explicitly.
 
 | Component | Input | Output | Documentation |
 | --- | --- | --- | --- |
+| Method lifecycle | Method properties, formal inputs, guarded calls and exits | Consuming calls, explicit obligations and selected finalizers | [129 — Method lifecycle](129-method-lifecycle.md) |
 | Backend execution boundary | Validated placements, calls and cleanup decisions | Compiled cleanup paths and physical operands | [128 — Backend boundary](128-backend-boundary.md) |
 | Constraint inheritance | `inherits` suffix and resolved input | Guarded masking membership and ordinary result placement | [127 — Inheritance](127-inherits.md) |
 | Grammar preparation | EBNF text | `grammar::Grammar` | [01 — Grammar](01-grammar.md) |

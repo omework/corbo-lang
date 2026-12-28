@@ -177,6 +177,7 @@ no_scope_mutation!(
     ConditionalPackageSection,
     ReadQualifier,
     NonSendQualifier,
+    MethodProperties,
     ScopedQualifier,
 );
 

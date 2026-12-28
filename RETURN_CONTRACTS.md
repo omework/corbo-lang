@@ -11,11 +11,11 @@ The [grammar](src/corbo.ebnf) accepts `from`, `leaves` and `inherits` on
 functions, methods and constructors. The old result annotation is rejected.
 [Stage 83](docs/stages/83-return-annotations.md) describes the pipeline.
 
-**Separate lifecycle design.** Method properties are outside this result
-syntax migration. The [launch and wait contract](ASYNC_RUNTIME.md#approved-decision--choosing-execution-and-waiting)
-uses `: drops required` for spawned work and supersedes implicit detachment.
-The [execution backend](docs/stages/121-async-execution.md) still implements
-the earlier behavior.
+**Method lifecycle.** The compiler accepts `drops` and `required` independently
+after the result clauses. [Stage 129](docs/stages/129-method-lifecycle.md)
+describes the shared call and cleanup machinery. The [launch and wait contract](ASYNC_RUNTIME.md#approved-decision--choosing-execution-and-waiting)
+applies required completion to spawned work. The current std representation
+uses generated completion Futures for these handles.
 
 ## Syntax and placement
 
@@ -366,11 +366,15 @@ A `required` method may return any type or omit the result type. An explicit cal
 delivers the result to the caller. An implicit call finalizes its unused
 result exactly once through the ordinary cleanup and restitution rules.
 
-The execution context determines how a required call completes. An
-`async fn finish(self): required` declaration is allowed. Creating its
-lazy Future alone cannot satisfy the obligation. Completion must precede
-receiver destruction. The rules for implicit waits and for methods needing
-additional arguments remain open below.
+For now `required` is restricted to synchronous methods in std and
+compiler-provided built-ins. An async method cannot be `required`.
+Ordinary application types may still use `drops`. There is no
+`required(order)` property. One required method can order its own work.
+
+A required method with arguments must be called explicitly on every path
+that destroys the value. Otherwise compilation fails at the unsatisfied
+obligation. The compiler never invents arguments. A zero-argument method
+can be inserted automatically.
 
 A `drops` method consumes the receiver.
 The method can use it during the call and produce a result. Completing the
@@ -522,12 +526,17 @@ Future, or a worker can finish its synchronous callable, before the caller
 collects the result. The join handle preserves the right to collect that
 result without extending the lifetime of the completed work.
 
-## Separate method-property work
+## Finalization order
 
-Specify how synchronous and asynchronous cleanup
-   complete an outstanding async call, including during cancellation.
-   For `close(self, force: bool): required`, decide whether every path must
-   supply `force` explicitly. Define the order relative to `clean()`.
+1. Complete any outstanding required operation while the receiver is live.
+2. Finalize the unused result of an implicit call, including an error payload.
+3. Run the receiver's `clean()` if present.
+4. Finalize its fields using the ordinary destruction order.
+5. Release the storage when the memory plan permits it.
+
+An explicit consuming call completes its body before this sequence.
+Temporary restitution alone does not start it. A synchronous join can
+complete pending work even when its caller is async.
 
 ## Validation and stages
 
