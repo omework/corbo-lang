@@ -66,7 +66,7 @@ In [the grammar](../../src/corbo.ebnf), `method_definition` accepts
 `method_return_body = COLON, expression, SEMICOLON` wherever it accepts
 a method block. The expression is mandatory and can use parameters, calls,
 projections and operators. The colon follows the complete header, including
-any return annotation. Free functions and constructors keep their block
+any result clause. Free functions and constructors keep their block
 syntax. The storage callback keeps its own signature requirements, so a
 provider returning zero can write `system fn offset(self) usize: 0;`.
 

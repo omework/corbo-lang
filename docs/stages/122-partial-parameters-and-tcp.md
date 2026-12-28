@@ -14,9 +14,9 @@ A joint **return** contract describes what the result can carry. The
 normally and returns two of its fields.
 
 ```corbo
-pub fn split(self) (ReadHalf,WriteHalf)
-#(return: (self.reader,self.writer)) {
-    return (self.reader,self.writer);
+pub fn split(self) (ReadHalf, WriteHalf)
+    leaves self - (.reader, .writer) {
+    return (self.reader, self.writer);
 }
 ```
 

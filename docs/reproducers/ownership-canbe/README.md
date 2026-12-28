@@ -9,7 +9,7 @@ For current syntax run:
 cargo run -- check docs/reproducers/ownership-canbe/expanded-guards-return-contracts.crb
 ```
 
-This version adds only `#(return: a | b)` on choose. Its body, callers, guards and
+This version adds only `from a | b` on choose. Its body, callers, guards and
 assertions are identical. Tests consume the file directly through the normal
 pipeline, without source rewriting in helpers. The evolving proof test checks
 its expanded numeric branches; the package regression builds and runs all four

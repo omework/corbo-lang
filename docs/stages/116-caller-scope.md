@@ -6,7 +6,7 @@ can acquire. The two compose on an ordinary method.
 
 ```corbo
 pub fn get(self, i: read usize) scope A<T>
-#(return: partial self.slots in scope(i: unique)) {
+    leaves self - .slots[i] {
     return A<T>::new(self.slots[i]);
 }
 ```

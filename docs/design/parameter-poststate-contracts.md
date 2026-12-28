@@ -22,12 +22,12 @@ owns an Item, preserving that Item's inner temporary obligation:
 struct Item {
     value: i64;
     new(value: i64)
-    #(return: value) { self.value := value; }
+        from value { self.value := value; }
 }
 struct Holder {
     item: Item;
     new(item: retain Item)
-    #(return: item) { self.item = item; }
+        from item { self.item = item; }
 }
 ```
 
@@ -56,7 +56,7 @@ that the current normal analyzer accepts reading n after A and rejects that same
 read after B. It executes normal parsing, typing and ownership validation. No
 fixture is hand-built to manufacture the distinction.
 
-`#(return: ...)` cannot express it: install returns no value. A signature-only
+`from …` cannot express it: install returns no value. A signature-only
 caller cannot safely choose one post-state by inspecting that header. Reading
 B's body at every call would defeat the approved level architecture.
 

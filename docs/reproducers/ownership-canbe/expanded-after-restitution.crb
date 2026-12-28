@@ -1,6 +1,6 @@
 
 struct Item { value:i64; new(value:read i64){self.value=value;} }
-fn choose(flag:read bool,a:Item,b:Item)Item #(return: a | b) { if flag{return a;}return b; }
+fn choose(flag:read bool,a:Item,b:Item)Item from a | b { if flag{return a;}return b; }
 fn scenario(g:read bool,h:read bool)i64 {
     let a=Item::new(10);let b=Item::new(20);let c=Item::new(30);let d=Item::new(40);
     {

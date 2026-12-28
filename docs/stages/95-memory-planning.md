@@ -54,12 +54,12 @@ Consider an input acquired temporarily through a variant.
 enum Maybe { Some(Item), #(?) None }
 
 fn get(value: Item) Maybe
-#(return: value) {
+    from value {
     return Maybe::Some(value);
 }
 
 fn extract(value: Item) Item
-#(return: value) {
+    from value {
     let result = get(value)?.return(Item::new());
     return result;
 }
@@ -89,7 +89,7 @@ ancestor requires equivalent guarded modes in both directions. A successful
 return from a closed activation with no incoming owners can settle a local
 temporary into a definitive result. The saved definitive predecessor and
 empty birth path justify this for the returned root only. Input-dependent
-and component dispositions keep their runtime evidence.
+and component dispositions become [compiled cleanup paths](128-backend-boundary.md).
 
 ## 3. Supply storage through a chain of helpers
 
@@ -157,7 +157,7 @@ the old leaf's cleanup.
 [Callback lowering](../../src/backend/lower/callbacks.rs) reads the target of
 the saved assignment or replacement. For an acquired target it uses the
 selected predecessor and keeps the receipt comparison. The
-[runtime disposition](../../src/backend/lower/ownership.rs) checks the retiring
+[compiler recipe](../../src/backend/lower/ownership.rs) covers the retiring
 position and every component below it on the path to the callback. The full
 place still supplies the enum tag guards. An unrelated callback or ordinary
 scope exit retains the checks from the slot root.
@@ -294,7 +294,7 @@ that the direct escape still fails.
 
 The two failures at that checkpoint were resolved by
 [partial return contracts](83-return-annotations.md). The recursive selector
-declares `partial data`. The writable variant selector declares `partial self`.
+declares `leaves data - [0]`. The writable variant selector declares `leaves self - .choice`.
 Storage planning uses the saved selected item or active payload at each call,
 including inserted items whose original address predates their containment.
 

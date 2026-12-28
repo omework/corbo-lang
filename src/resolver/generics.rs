@@ -208,15 +208,15 @@ impl Pass {
         let annotation = header
             .as_any()
             .downcast_ref::<ast::FunctionHeaderDefinition>()
-            .and_then(|header| header.return_annotation.as_ref())
+            .and_then(|header| header.return_clauses.as_ref())
             .or_else(|| {
                 header
                     .as_any()
                     .downcast_ref::<ast::MethodHeaderDefinition>()
-                    .and_then(|header| header.return_annotation.as_ref())
+                    .and_then(|header| header.return_clauses.as_ref())
             });
         if let Some(annotation) = annotation {
-            self.return_annotation(annotation, scope);
+            self.return_clauses(annotation, scope);
         }
     }
 }

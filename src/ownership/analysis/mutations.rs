@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn a_whole_return_loan_is_not_reclassified_as_an_owned_container() {
         let mut p = super::super::super::integration_tests::typed(
-            "struct Item{new(){}}fn identity(value:Item)Item #(return:value){return value;}fn keep(value:retain Item){}fn main(){let item=Item::new();keep(identity(item));}",
+            "struct Item{new(){}}fn identity(value:Item)Item from value{return value;}fn keep(value:retain Item){}fn main(){let item=Item::new();keep(identity(item));}",
         );
         let errors = OwnershipAnalyzer::new().resolve(&mut p).unwrap_err();
         assert!(
@@ -484,7 +484,7 @@ mod tests {
     fn a_contained_read_source_cannot_be_mutated_through_a_signature_component() {
         let declarations = concat!(
             "struct Item{value:i64;new(){self.value=1;}}",
-            "struct Pair{left:Item;right:Item;new(item:retain read Item) #(return:item){self.left=item;self.right=Item::new();}}",
+            "struct Pair{left:Item;right:Item;new(item:retain read Item) from item{self.left=item;self.right=Item::new();}}",
         );
         for field in ["left", "right"] {
             // The declaration does not locate item in the result. Both fields
@@ -523,7 +523,7 @@ mod tests {
     fn recursive_exit_cannot_hide_a_swapped_undeclared_return_origin() {
         let mut p = super::super::super::integration_tests::typed(concat!(
             "struct Item{new(){}}",
-            "fn select(again:bool,a:Item,b:Item)Item #(return:a){",
+            "fn select(again:bool,a:Item,b:Item)Item from a{",
             "if again{return select(false,b,a);}return a;}"
         ));
         let errors = OwnershipAnalyzer::new().resolve(&mut p).unwrap_err();
@@ -665,7 +665,7 @@ mod tests {
     #[test]
     fn saved_mutation_run_checks_each_body_once_and_retains_each_call() {
         let result = draft(
-            "fn identity(value:i64)i64 #(return:value){return value;}fn main()i64{let a=1;let b=2;let x=identity(a);let y=identity(b);return x+y;}",
+            "fn identity(value:i64)i64 from value{return value;}fn main()i64{let a=1;let b=2;let x=identity(a);let y=identity(b);return x+y;}",
         );
         assert_eq!(result.bodies.len(), 2);
         assert!(result.levels.all_bodies_checked());
@@ -810,7 +810,7 @@ mod tests {
     #[test]
     fn a_returned_field_leaves_only_its_exact_input_component_acquired() {
         draft(
-            "struct Pair{a:i64;b:i64;new(){self.a=1;self.b=2;}}fn first(value:Pair)i64 #(return:value.a){return value.a;}fn main(){let value=Pair::new();let out=first(value);}",
+            "struct Pair{a:i64;b:i64;new(){self.a=1;self.b=2;}}fn first(value:Pair)i64 from value.a{return value.a;}fn main(){let value=Pair::new();let out=first(value);}",
         );
     }
 
@@ -830,7 +830,7 @@ mod tests {
     #[test]
     fn a_read_constant_input_produces_an_owned_scalar_result() {
         let mut program = super::super::super::integration_tests::typed(
-            "fn identity(value:read usize)usize #(return:value){return value;}fn keep(value:retain usize){}fn main(){keep(identity(u64::SIZE));}",
+            "fn identity(value:read usize)usize from value{return value;}fn keep(value:retain usize){}fn main(){keep(identity(u64::SIZE));}",
         );
         OwnershipAnalyzer::new().resolve(&mut program).unwrap();
         assert!(
@@ -845,7 +845,7 @@ mod tests {
     #[test]
     fn a_uniquely_typed_contained_source_preserves_its_real_input_storage() {
         let mut program = super::super::super::integration_tests::typed(
-            "struct Data{new(){}}struct Item{value:Data;new(value:retain Data)#(return:value){self.value=value;}}fn main(){let n=Data::new();let item=Item::new(n);let again:=item.value;}",
+            "struct Data{new(){}}struct Item{value:Data;new(value:retain Data) from value{self.value=value;}}fn main(){let n=Data::new();let item=Item::new(n);let again:=item.value;}",
         );
         OwnershipAnalyzer::new().resolve(&mut program).unwrap();
         let info = program.ownership().unwrap();
@@ -937,7 +937,7 @@ mod tests {
     #[test]
     fn membership_supports_same_typed_fields_without_choosing_their_locations() {
         let mut program = super::super::super::integration_tests::typed(
-            "struct Item{new(){}}struct Pair{left:Item;right:Item;new(item:retain Item)#(return:item){self.left=item;self.right=Item::new();}}fn main(){let item=Item::new();let pair=Pair::new(item);let again:=pair.left;}",
+            "struct Item{new(){}}struct Pair{left:Item;right:Item;new(item:retain Item) from item{self.left=item;self.right=Item::new();}}fn main(){let item=Item::new();let pair=Pair::new(item);let again:=pair.left;}",
         );
         OwnershipAnalyzer::new().resolve(&mut program).unwrap();
         let info = program.ownership().unwrap();
@@ -957,7 +957,7 @@ mod tests {
     #[test]
     fn joint_memberships_do_not_assign_same_typed_inputs_to_tuple_positions() {
         let mut program = super::super::super::integration_tests::typed(
-            "struct Item{new(){}}fn pair(a:Item,b:Item)(Item,Item)#(return:(a,b)){return (b,a);}fn main(){let a=Item::new();let b=Item::new();{let result=pair(a,b);}let x:=a;let y:=b;}",
+            "struct Item{new(){}}fn pair(a:Item,b:Item)(Item,Item) from (a,b){return (b,a);}fn main(){let a=Item::new();let b=Item::new();{let result=pair(a,b);}let x:=a;let y:=b;}",
         );
         OwnershipAnalyzer::new().resolve(&mut program).unwrap();
         assert!(program.ownership().unwrap().is_complete());

@@ -11,7 +11,7 @@ impl Lowerer<'_> {
         Ok(match mode {
             CallbackMode::Known(mode) => self.metadata_mode(mode)?,
             CallbackMode::Runtime(source) => {
-                self.runtime_cleanup_disposition(source, replacement, types)?
+                self.cleanup_disposition(source, replacement, types)?
             }
             CallbackMode::Selected {
                 base,
@@ -76,6 +76,7 @@ impl Lowerer<'_> {
                     allocation_context: self.allocation_context(point),
                 },
                 CallbackKind::Finalize(ty) => Instruction::Finalize {
+                    plan: ty.index(),
                     source,
                     ty: *ty,
                     disposition,

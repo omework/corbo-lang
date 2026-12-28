@@ -11,9 +11,9 @@ use std::{
     fmt,
     sync::Arc,
 };
+mod interfaces;
 mod mutations;
 mod selection;
-mod interfaces;
 mod state;
 pub use state::StateOwnershipValidation;
 
@@ -67,6 +67,22 @@ fn component_name(program: &Program, mut path: String, components: &[Component])
     path
 }
 
+/// Render the saved clause exactly as written, including subtraction,
+/// grouping and index expressions that normalization no longer spells out.
+fn clause_spelling(node: &crate::cst::Node) -> String {
+    use crate::cst::TokenValue;
+    let mut text = String::new();
+    let mut pending = vec![node];
+    while let Some(node) = pending.pop() {
+        match node.token_value() {
+            Some(TokenValue::Char(c)) => text.push(c),
+            Some(TokenValue::Word(word)) => text.push_str(word),
+            None => pending.extend(node.children().iter().rev()),
+        }
+    }
+    text
+}
+
 /// Format errors from saved semantic identities. All ownership entry points
 /// use this diagnostic; formatting never runs a compiler pass.
 fn ownership_error(
@@ -82,28 +98,29 @@ fn ownership_error(
     } = &error
     {
         program.signature_of(*declaration).map(|signature| {
-                    let names: Vec<_> = signature.receiver.iter().chain(&signature.parameters)
-                        .map(|parameter| program.symbols().symbol(parameter.symbol).unwrap().name.as_str()).collect();
-                    let input_name = |position: usize| names.get(position).copied().unwrap_or("<capture>").to_string();
-                    let origins = possible_inputs.iter().map(|origin| {
-                        component_name(program, input_name(origin.parameter), &origin.path)
-                    }).collect::<Vec<_>>().join(", ");
-                    let name = &program.symbols().symbol(signature.symbol).unwrap().name;
-                    if expected.is_empty() {
-                        format!("{name} returns or contains input storage from [{origins}], but its header declares an independent result; add a return annotation before the body")
-                    } else {
-                        let declared = expected.iter().map(|group| {
-                            let sources = group.iter().map(|source| {
-                                let mut path = input_name(source.parameter);
-                                if source.partial { path.insert_str(0, "partial "); }
-                                for field in &source.fields { path.push('.'); path.push_str(&program.symbols().symbol(*field).unwrap().name); }
-                                path
-                            }).collect::<Vec<_>>().join(", ");
-                            if group.len() == 1 { sources } else { format!("({sources})") }
-                        }).collect::<Vec<_>>().join(" | ");
-                        format!("{name} does not satisfy #(return: {declared}); possible input origins: [{origins}]")
-                    }
-                })
+            let inputs: Vec<_> = signature.receiver.iter().chain(&signature.parameters).collect();
+            let origins = possible_inputs.iter().map(|origin| {
+                let name = inputs.get(origin.parameter)
+                    .and_then(|param| program.symbols().symbol(param.symbol))
+                    .map_or("<capture>", |symbol| symbol.name.as_str());
+                component_name(program, name.to_owned(), &origin.path)
+            }).collect::<Vec<_>>().join(", ");
+            let name = &program.symbols().symbol(signature.symbol).unwrap().name;
+            if expected.is_empty() {
+                format!(
+                    "{name} returns or contains input storage from [{origins}], but its header declares an independent result; declare its source with `from` or `leaves` before the body"
+                )
+            } else {
+                let declared = signature.return_clauses
+                    .and_then(|id| program.node(id))
+                    .map(|clause| clause_spelling(clause.syntax()))
+                    .unwrap_or_else(|| "the forwarded completion contract".into());
+                format!(
+                    "{name} does not satisfy {}; possible input origins: [{origins}]",
+                    declared.trim()
+                )
+            }
+        })
     } else if let ValidationError::InvalidUniqueSelection(reason) = &error {
         Some(format!("cannot verify unique selection: {reason}"))
     } else if let ValidationError::UnprovenDisjointness = &error {
@@ -628,8 +645,12 @@ pub(super) fn prepare(
             key.clone(),
         ) {
             Ok((mut code, mutations, places)) => {
-                effects.places.insert(key.clone(), std::sync::Arc::new(places));
-                if code.return_contract.is_none() && interfaces::independent_scalar_closure(&code, &types) {
+                effects
+                    .places
+                    .insert(key.clone(), std::sync::Arc::new(places));
+                if code.return_contract.is_none()
+                    && interfaces::independent_scalar_closure(&code, &types)
+                {
                     code.return_contract = Some(crate::types::ReturnContract::default());
                 }
                 effects.rhs_mutations.insert(key.clone(), mutations);
@@ -672,7 +693,7 @@ pub(super) fn prepare(
                 // body can populate them, so its result stays opaque here.
                 let default_sequences = constructor.is_some_and(|c| {
                     c.parameters.is_empty()
-                        && c.return_annotation.is_none()
+                        && c.return_clauses.is_none()
                         && c.body.statements.is_empty()
                         && c.body.tail.is_none()
                         && shapes.get(code.return_type).is_some_and(|shape| {
@@ -693,7 +714,10 @@ pub(super) fn prepare(
                 if (default_sequences
                     || stores_binding
                     || declaration.is_some_and(|node| node.is::<crate::ast::EnumVariant>()))
-                    && !code.return_contract.as_ref().is_some_and(|c| c.inherits.is_some())
+                    && !code
+                        .return_contract
+                        .as_ref()
+                        .is_some_and(|c| c.inherits.is_some())
                     && let Some(mapping) = SimpleStateFunction::candidate(&code)
                 {
                     effects.intrinsic_constructions.insert(key.clone(), mapping);
@@ -749,6 +773,7 @@ pub(super) fn prepare(
     if !errors.is_empty() {
         return Err(errors);
     }
+    interfaces::completion_contracts(program, &types, &mut effects);
     if let Err((node, error)) = selection::prepare(program, &types, &shapes, &mut effects) {
         return Err(vec![report(Some(node), Some(node), error)]);
     }

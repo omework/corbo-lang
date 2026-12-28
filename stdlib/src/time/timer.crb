@@ -7,7 +7,7 @@ pub struct Timer {
     deadline:Instant;
 
     pub new(deadline:retain Instant)
-    #(return: deadline) {
+        from deadline {
         self.deadline=deadline;
     }
 
@@ -18,7 +18,7 @@ pub struct Timer {
     }
 
     pub fn at(deadline:retain Instant) Timer
-    #(return: deadline) {
+        from deadline {
         return Timer::new(deadline);
     }
 

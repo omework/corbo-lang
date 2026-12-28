@@ -162,7 +162,7 @@ fn scalar_scopes_restitution_same_owner_effects_and_constant_operands() {
     );
     returns_parts(
         &[
-            "fn next(n:u32)u32 #(return: n) {n=n+1;return n;}",
+            "fn next(n:u32)u32 from n {n=n+1;return n;}",
             "fn main()u32{let n:u32=0;let value:u32=0;value=next(n);value=20;return n+value;}",
         ],
         21,
@@ -177,7 +177,7 @@ fn scalar_scopes_restitution_same_owner_effects_and_constant_operands() {
     returns_parts(
         &[
             "const N:u32=4;",
-            "fn identity(value:read u32)u32 #(return: value) {return value;}",
+            "fn identity(value:read u32)u32 from value {return value;}",
             // The outer read call can carry the inner materialized
             // scalar. Copy it before exporting an unrestricted result.
             "fn main()u32{let copy=identity(identity(N));return copy;}",
@@ -256,7 +256,7 @@ fn virtual_pointers_preserve_bounds_derivation_commitment_and_exception_boundary
 fn generated_acquisition_entry_does_not_commit_unaccessed_pages() {
     let cpp = super::ready_parts(&[
         "fn f(a:read u32,b:read u32){}",
-        "fn g(value:read u32)u32 #(return: value) {return value;}",
+        "fn g(value:read u32)u32 from value {return value;}",
         "fn main(){let a:u32=1;let b:u32=2;f(a,b);g(a);}",
     ])
     .backend()

@@ -44,7 +44,7 @@ pub struct Connection {
     writer: WriteHalf;
 
     pub new(socket: retain tcp::Connection)
-    #(return: socket) {
+        from socket {
         let handle = socket.descriptor();
         self.reader = ReadHalf::new(handle);
         self.writer = WriteHalf::new(handle);
@@ -55,7 +55,7 @@ pub struct Connection {
     pub fn peer(self: read) SocketAddr { return self.inner.peer(); }
 
     pub fn split(self) (ReadHalf, WriteHalf)
-    #(return: (self.reader, self.writer)) {
+        leaves self - (.reader, .writer) {
         return (self.reader, self.writer);
     }
 
@@ -82,7 +82,7 @@ pub struct Listener {
     inner: tcp::Listener;
 
     pub new(socket: retain tcp::Listener)
-    #(return: socket) { self.inner = socket; }
+        from socket { self.inner = socket; }
 
     pub fn addr(self: read) SocketAddr { return self.inner.addr(); }
 

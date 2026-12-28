@@ -751,7 +751,7 @@ fn inserted_constructor_inputs_keep_their_own_storage_through_forwarded_calls() 
         struct Data { n:i64; new(){self.n=42;} }
         struct Entry {
             value:Data;
-            new(value:retain Data) #(return:value) {self.value=value;}
+            new(value:retain Data) from value {self.value=value;}
         }
         struct Store:storage<Entry>(items) {
             items:[Entry];

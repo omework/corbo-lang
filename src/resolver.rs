@@ -528,22 +528,25 @@ impl Pass {
         if let Some(ty) = &function.header.return_type {
             self.visit(ty.as_component(), function_scope);
         }
-        if let Some(annotation) = &function.header.return_annotation {
-            self.return_annotation(annotation, function_scope);
+        if let Some(annotation) = &function.header.return_clauses {
+            self.return_clauses(annotation, function_scope);
         }
         self.visit(&function.body, function_scope);
     }
 
-    pub(super) fn return_annotation(&mut self, annotation: &ast::ReturnAnnotation, scope: ScopeId) {
+    pub(super) fn return_clauses(&mut self, annotation: &ast::ReturnClauses, scope: ScopeId) {
         self.mark(annotation, scope);
-        for source in &annotation.sources {
-            self.mark_only(source, scope);
-            self.return_input_path(&source.path, scope);
-            if let Some(key) = &source.unique {
-                self.visit(key.as_component(), scope);
-            }
-            if let Some(symbol) = self.resolutions.get(id(&source.path)) {
-                self.resolutions.bind(id(source), symbol);
+        for clause in &annotation.clauses {
+            self.mark_only(clause, scope);
+            for source in &clause.sources {
+                self.mark_only(source, scope);
+                self.return_input_path(&source.path, scope);
+                if let Some(key) = &source.unique {
+                    self.visit(key.as_component(), scope);
+                }
+                if let Some(symbol) = self.resolutions.get(id(&source.path)) {
+                    self.resolutions.bind(id(source), symbol);
+                }
             }
         }
     }

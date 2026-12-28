@@ -164,9 +164,9 @@ impl Builder {
         cursor.expect("RIGHT_PARENT")?;
         let (return_scope, return_type) =
             self.return_type(cursor.expect("FUNCTION_RETURN_TYPE")?)?;
-        let return_annotation = cursor
-            .take("return_annotation")
-            .map(|node| self.return_annotation(node))
+        let return_clauses = cursor
+            .take("return_clauses")
+            .map(|node| self.return_clauses(node))
             .transpose()?;
         cursor.finish()?;
         Ok(FunctionHeaderDefinition {
@@ -177,7 +177,7 @@ impl Builder {
             parameters,
             return_scope,
             return_type,
-            return_annotation,
+            return_clauses,
             syntax: node.clone(),
             node_id: None,
             scope_id: None,
@@ -215,9 +215,9 @@ impl Builder {
         cursor.expect("RIGHT_PARENT")?;
         let (return_scope, return_type) =
             self.return_type(cursor.expect("FUNCTION_RETURN_TYPE")?)?;
-        let return_annotation = cursor
-            .take("return_annotation")
-            .map(|node| self.return_annotation(node))
+        let return_clauses = cursor
+            .take("return_clauses")
+            .map(|node| self.return_clauses(node))
             .transpose()?;
         cursor.finish()?;
         Ok(MethodHeaderDefinition {
@@ -229,7 +229,7 @@ impl Builder {
             parameters,
             return_scope,
             return_type,
-            return_annotation,
+            return_clauses,
             syntax: node.clone(),
             node_id: None,
             scope_id: None,
@@ -467,9 +467,9 @@ impl Builder {
                     constructor.expect("LEFT_PARENT")?;
                     let parameters = self.parameters(constructor.expect("FUNCTION_PARAMS")?)?;
                     constructor.expect("RIGHT_PARENT")?;
-                    let return_annotation = constructor
-                        .take("return_annotation")
-                        .map(|node| self.return_annotation(node))
+                    let return_clauses = constructor
+                        .take("return_clauses")
+                        .map(|node| self.return_clauses(node))
                         .transpose()?;
                     let body = self.block(constructor.expect("bloc")?)?;
                     constructor.finish()?;
@@ -477,7 +477,7 @@ impl Builder {
                         name,
                         visibility,
                         parameters,
-                        return_annotation,
+                        return_clauses,
                         body,
                         receiver: WholeSelfParameter {
                             contract: OwnershipContract {

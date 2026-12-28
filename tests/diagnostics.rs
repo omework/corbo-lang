@@ -247,7 +247,7 @@ fn fixed_arrays_cannot_duplicate_owners_or_overlap_live_elements() {
             "E0406",
         );
     }
-    let get = "fn get(a:[i64;2],i:usize)i64 #(return:partial a in scope(i:unique)){return a[i];}";
+    let get = "fn get(a:[i64;2],i:usize)i64 leaves a - [i]{return a[i];}";
     report(
         "check",
         &format!("{get}fn main(){{let a=[1,2];let x:=get(a,0);let y:=get(a,0);}}"),

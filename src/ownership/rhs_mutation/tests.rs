@@ -102,7 +102,7 @@ fn explicit_temporary_and_named_definitive_rhs_have_distinct_updates() {
 #[test]
 fn returned_acquisitions_keep_their_debt_through_produced_rhs_updates() {
     checked(
-        "struct Item{new(){}}fn identity(value:Item)Item #(return:value){return value;}fn inspect(value:read Item){}fn main(){let original=Item::new();{let result=identity(original);inspect(result);}inspect(original);}",
+        "struct Item{new(){}}fn identity(value:Item)Item from value{return value;}fn inspect(value:read Item){}fn main(){let original=Item::new();{let result=identity(original);inspect(result);}inspect(original);}",
     );
     let mut invalid = crate::ownership::integration_tests::typed(
         "struct Item{new(){}}fn main(){let original=Item::new();let temporary:=original;let invalid=temporary;}",
@@ -216,7 +216,7 @@ fn the_normal_dispatcher_actually_consumes_the_prepared_mutation() {
 #[test]
 fn concrete_generic_bodies_resolve_the_same_rhs_to_copy_or_retain_once() {
     let program = checked(
-        "struct Item{new(){}}#(type:T)fn forward(value:retain T)T #(return:value){let result=value;return result;}fn main(){let n=forward<i64>(1);let item=forward<Item>(Item::new());}",
+        "struct Item{new(){}}#(type:T)fn forward(value:retain T)T from value{let result=value;return result;}fn main(){let n=forward<i64>(1);let item=forward<Item>(Item::new());}",
     );
     let plans = plans(&program);
     assert!(plans.iter().any(|plan| matches!(

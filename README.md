@@ -246,13 +246,13 @@ scope, [API replacements](stdlib/MIGRATION.md#public-api-replacements) and [vali
 - [x] Check calls against declared signatures, link each result to its separately validated body and check loop convergence. [Stage 91](docs/stages/91-recursion-and-call-state.md) covers recursive convergence and nonreturning calls.
 - [ ] Express input-dependent lengths and bounds in callable contracts. Arbitrary constructors can still leave sequence lengths unknown.
 - [x] Allow contracts to create fresh invocation-local state entries through shared construction primitives, preserving definitive struct fields, variant payloads, cleanup and original construction evidence. See [Stage 82](docs/stages/82-callable-levels.md).
-- [x] Pass cleanup decisions through existing bindings and omit duplicate validated checks in generated code. See [Stage 128](docs/stages/128-backend-boundary.md).
+- [x] Resolve cleanup before C++ emission, including conditional returns, acquired writes and cancellation. Keep ownership tracking out of native operands. See [Stage 128](docs/stages/128-backend-boundary.md).
 - [x] Resolve `inherits input` on constructors, methods and functions. Track guarded masking sets through moves and finalization. See [Stage 127](docs/stages/127-inherits.md).
-- [x] Add provisional suffix return annotations for whole-input identity/containment through grammar, CST, AST, saved signatures/callables, ownership conformance and native execution. See [Stage 83](docs/stages/83-return-annotations.md).
-- [x] Permit independent annotated paths and preserve exact resolved input field paths, alternatives and together groups.
+- [x] Add `from` clauses for whole-input identity/containment through grammar, CST, AST, saved signatures/callables, ownership conformance and native execution. See [Stage 83](docs/stages/83-return-annotations.md).
+- [x] Permit independent paths under explicit contracts and preserve exact resolved input field paths, alternatives and together groups.
 - [x] Preserve scalar closure results, chained position requirements and exact byte selections across calls. See [Stage 91](docs/stages/91-recursion-and-call-state.md#call-results-across-independent-body-proofs).
 - [x] Follow retained components through forwarding calls and preserve conditional payload and static text dispositions at return. See [Stage 95](docs/stages/95-memory-planning.md#forwarded-components-and-return-evidence).
-- [x] Support `#(return: partial data)` and `in scope(i: unique)` for selected input storage through native execution. [Stage 83](docs/stages/83-return-annotations.md) covers guarded payloads, indexed calls, overlap checks and restitution.
+- [x] Support `leaves data - [i]` and grouped field subtraction for selected input storage through native execution. [Stage 83](docs/stages/83-return-annotations.md) covers guarded payloads, indexed calls, overlap checks and restitution.
 - [x] Keep exact and partial sources, alternatives and joint groups. Reject the removed `when` clauses throughout the shared grammar and parser.
 - [x] Mask the possible input sources in a declared return contract, including alternatives, joint groups and partial paths. Preserve the actual selected storage for restitution. See [Stage 83](docs/stages/83-return-annotations.md) and [Stage 90](docs/stages/90-normal-mutation-cutover.md).
 - [x] Discharge recursive ownership equations, including nonreturning prefixes, through the normal mutation producer. See [Stage 91](docs/stages/91-recursion-and-call-state.md).

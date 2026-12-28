@@ -6,11 +6,11 @@ struct Data {
     h: Handle<i64>;
 
     new(h: retain Handle<i64>)
-    #(return: h) { self.h = h; }
+    from h { self.h = h; }
 }
 
 fn test(h: retain Handle<i64>) Result<Option<Data>,()>
-#(return: h) {
+from h {
     return Result::Ok(Option::Some(Data::new(h)));
 }
 

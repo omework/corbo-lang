@@ -23,7 +23,7 @@ fn run() {
 ```ebnf
 NEW = "new";
 constructor_definition
-    = [ PUB ], NEW, LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, [ return_annotation ], bloc;
+    = [ PUB ], NEW, LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, [ return_clauses ], bloc;
 ```
 
 Constructors occur in struct bodies. They have no `fn`, explicit receiver,

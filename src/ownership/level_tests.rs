@@ -177,7 +177,7 @@ fn a_declared_return_choice_still_needs_general_boundary_application() {
     let (program, mut types, mut shapes, mut effects, keys) = prepared(concat!(
         "struct Item{value:i64;new(){self.value=1;}}",
         "fn choose(flag:read bool,a:Item,b:Item)Item ",
-        "#(return:a|b){if flag{return a;}return b;}",
+        "from a|b{if flag{return a;}return b;}",
         "fn main(){let a=Item::new();let b=Item::new();let result=choose(true,a,b);}"
     ));
     let choose = key(&program, &keys, "choose");
@@ -387,7 +387,7 @@ fn fresh_scalar_tuple_and_empty_sequence_results_keep_construction_evidence() {
 #[test]
 fn constructor_mapping_preserves_retained_field_origin() {
     let (program, mut types, mut shapes, mut effects, keys) = prepared(
-        "struct Holder{value:str;new(value:retain str) #(return: value) {self.value=value;}}fn main(value:retain str){let holder=Holder::new(value);let again:=holder.value;}",
+        "struct Holder{value:str;new(value:retain str) from value {self.value=value;}}fn main(value:retain str){let holder=Holder::new(value);let again:=holder.value;}",
     );
     let draft = LevelDraft::check(
         &program,
@@ -595,7 +595,7 @@ fn a_level_rejects_proofs_from_another_body_or_the_expanding_interpreter() {
 #[test]
 fn a_recursive_contract_hypothesis_is_collected_once_but_does_not_prove_a_return() {
     let (program, mut types, mut shapes, mut effects, keys) = prepared(
-        "fn recur(value:i64)i64 #(return:value){return recur(value);}fn main()i64{let value=1;return recur(value);}",
+        "fn recur(value:i64)i64 from value{return recur(value);}fn main()i64{let value=1;return recur(value);}",
     );
     let recur = key(&program, &keys, "recur");
     let mut hypothesis = effects.entries[&recur].as_ref().clone();
@@ -764,7 +764,7 @@ fn parallel_level_failure_is_stable_and_does_not_import_partial_identity_tables(
 #[test]
 fn per_call_proof_bindings_keep_constants_owned_inputs_and_distinct_invocations() {
     let (program, mut types, mut shapes, mut effects, keys) = prepared(concat!(
-        "const N:i64=7;fn identity(value:read i64)i64 #(return:value){return value;}",
+        "const N:i64=7;fn identity(value:read i64)i64 from value{return value;}",
         "fn main(){let value=1;let a=identity(N);let b=identity(value);let c=identity(value);}"
     ));
     let mut identities = OwnershipIdentities::new();
@@ -1031,7 +1031,7 @@ fn saved_call_requirements_cannot_write_through_read_or_constant_inputs() {
 fn returned_enum_fields_keep_unselected_local_witnesses_without_actual_storage() {
     let (program, mut types, mut shapes, mut effects, keys) = prepared(concat!(
         "enum Choice{A(i64),B(bool)}",
-        "fn identity(value:Choice)Choice #(return:value){return value;}",
+        "fn identity(value:Choice)Choice from value{return value;}",
         "fn main(){let value=identity(Choice::A(7));}"
     ));
     let identity = key(&program, &keys, "identity");

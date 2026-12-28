@@ -2,6 +2,52 @@
 //! outcomes and finite frame layouts. No ownership validation is repeated here.
 use super::*;
 impl Lowerer<'_> {
+    /// Keep cancellation instructions on the exact suspension that owns them.
+    pub(super) fn cancellation(
+        &self,
+        node: NodeId,
+        point: (BlockId, Option<usize>),
+        types: &BTreeMap<SlotId, TypeId>,
+    ) -> Result<Vec<Instruction>, Error> {
+        let suspensions = self
+            .body
+            .proof
+            .suspensions
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.source.node == node);
+        let mut instructions = self.callback_resources(
+            point,
+            types,
+            self.body.proof.cancellation_callbacks.get(&node),
+        )?;
+        for (suspension, _) in suspensions {
+            for cancellation in self
+                .plan
+                .cancellations
+                .iter()
+                .filter(|c| c.suspension == suspension)
+            {
+                for event in &cancellation.events {
+                    let MemoryEvent::Release(id) = event else {
+                        continue;
+                    };
+                    let record = &self.plan.reservations[id.0];
+                    if self.unit_resource(id.0) {
+                        continue;
+                    }
+                    if let crate::memory::StorageBase::Reservation(root) = record.place.base {
+                        let release = Instruction::Release(self.resource(root.0));
+                        if !instructions.contains(&release) {
+                            instructions.push(release);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(instructions)
+    }
+
     pub(super) fn deferred_function(
         &self,
         types: &BTreeMap<SlotId, TypeId>,
@@ -25,54 +71,6 @@ impl Lowerer<'_> {
             .values()
             .map(|f| self.cell(f))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut checkpoints = BTreeMap::new();
-        for (bi, block) in self.body.effects.graph.blocks.iter().enumerate() {
-            for (index, loc) in block.instructions.iter().enumerate() {
-                if !matches!(loc.instruction, F::Suspend) {
-                    continue;
-                }
-                let point = (BlockId(bi), Some(index));
-                let suspensions: Vec<_> = self
-                    .body
-                    .proof
-                    .suspensions
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, s)| s.source.node == loc.node)
-                    .collect();
-                let mut instructions = self.callback_resources(
-                    point,
-                    types,
-                    self.body.proof.cancellation_callbacks.get(&loc.node),
-                )?;
-                for (suspension, _) in &suspensions {
-                    for cancellation in self
-                        .plan
-                        .cancellations
-                        .iter()
-                        .filter(|c| c.suspension == *suspension)
-                    {
-                        for event in &cancellation.events {
-                            let MemoryEvent::Release(id) = event else {
-                                continue;
-                            };
-                            let record = &self.plan.reservations[id.0];
-                            if self.unit_resource(id.0) {
-                                continue;
-                            }
-                            if let crate::memory::StorageBase::Reservation(root) = record.place.base
-                            {
-                                let release = Instruction::Release(self.resource(root.0));
-                                if !instructions.contains(&release) {
-                                    instructions.push(release);
-                                }
-                            }
-                        }
-                    }
-                }
-                checkpoints.insert(loc.node, instructions);
-            }
-        }
         let mut snapshots = BTreeMap::new();
         for instruction in blocks.iter().flat_map(|b| &b.instructions) {
             let Instruction::Snapshot {
@@ -114,6 +112,8 @@ impl Lowerer<'_> {
             snapshots.insert((*register, *index), self.cell(field)?);
         }
         Ok(DeferredFunction {
+            unstarted: vec![],
+            abandoned: vec![],
             is_send: self
                 .program
                 .send_types()
@@ -123,7 +123,6 @@ impl Lowerer<'_> {
             return_type: self.body.effects.return_type,
             frame: frame.layout,
             captures,
-            checkpoints,
             snapshots,
         })
     }

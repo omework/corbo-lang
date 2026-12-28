@@ -96,6 +96,8 @@ pub(crate) type BodyPlaces = HashMap<NodeId, Vec<Place>>;
 
 #[derive(Clone, Debug, Default)]
 pub struct EffectTable {
+    /// A forwarding completion maps an input Future to its generated callable.
+    pub(super) completions: HashMap<BodyKey, (usize, BodyKey)>,
     /// Inline address field paths paired with the input supplying each target.
     pub(super) address_inputs: HashMap<BodyKey, Vec<(Vec<Component>, usize)>>,
     /// The indexed item carried by a caller-scoped address holder.

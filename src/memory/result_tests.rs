@@ -175,7 +175,7 @@ fn conditional_returns_preserve_both_exit_witnesses_and_reclaim_only_the_dead_su
 #[test]
 fn an_input_return_preserves_its_origin_and_never_uses_candidate_release() {
     let p = super::tests::planned(
-        "struct Data{n:i64;new(){self.n=1;}}fn identity(value:Data)Data #(return:value){return value;}fn main(){let x=Data::new();{let y=identity(x);}x.n+=1;}",
+        "struct Data{n:i64;new(){self.n=1;}}fn identity(value:Data)Data from value{return value;}fn main(){let x=Data::new();{let y=identity(x);}x.n+=1;}",
     );
     let body = by_name(&p, "identity");
     assert_eq!(body.candidates.len(), 1);
@@ -278,7 +278,7 @@ fn branch_local_constructions_can_share_the_reserved_destination() {
 fn conditional_input_returns_never_retire_either_callers_reservation() {
     let p = super::tests::planned(concat!(
         "struct Item{n:i64;new(n:i64){self.n=n;}}",
-        "fn choose(flag:read bool,a:Item,b:Item)Item #(return:a|b){if flag{return a;}return b;}",
+        "fn choose(flag:read bool,a:Item,b:Item)Item from a|b{if flag{return a;}return b;}",
         "fn main(){let a=Item::new(1);let b=Item::new(2);{let item=choose(true,a,b);}a.n+=1;b.n+=1;}"
     ));
     let choose = by_name(&p, "choose");
@@ -338,8 +338,8 @@ fn forwarding_preserves_the_outer_slots_through_inner_scope_exit() {
 fn same_signature_different_storage_is_decided_by_the_body() {
     let p = super::tests::planned(concat!(
         "struct Item{n:i64;new(n:i64){self.n=n;}}",
-        "fn existing(flag:read bool,a:Item,b:Item)Item #(return:a|b){if flag{return a;}return b;}",
-        "fn fresh(flag:read bool,a:Item,b:Item)Item #(return:a|b){",
+        "fn existing(flag:read bool,a:Item,b:Item)Item from a|b{if flag{return a;}return b;}",
+        "fn fresh(flag:read bool,a:Item,b:Item)Item from a|b{",
         "let left=Item::new(1);let right=Item::new(2);if flag{return left;}return right;}",
         "fn main(){let a=Item::new(1);let b=Item::new(2);",
         "{let x=existing(true,a,b);}{let y=fresh(false,a,b);}}"

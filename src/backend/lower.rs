@@ -246,7 +246,7 @@ impl Backend {
                 BackendErrorKind::Unsupported(e.to_string()),
             )]
         })?;
-        let finalizers =
+        let mut finalizers =
             super::finalization::build(program, &keys.ids, &functions, &finalizer_types).map_err(
                 |message| {
                     vec![error(
@@ -256,6 +256,13 @@ impl Backend {
                     )]
                 },
             )?;
+        super::cleanup_plan::schedule(program, &mut functions, &mut finalizers).map_err(|why| {
+            vec![error(
+                declaration,
+                None,
+                BackendErrorKind::InconsistentEvidence(why),
+            )]
+        })?;
         program.install_backend(BackendInfo {
             constants,
             target: memory.target,
@@ -1127,7 +1134,7 @@ impl Lowerer<'_> {
                         push(self.native_instruction(n, operands, point, &types)?)
                     }
                     F::Suspend => push(Instruction::Checkpoint {
-                        node: n,
+                        cancel: self.cancellation(n, point, &types)?,
                         yielding: self
                             .program
                             .node(n)
@@ -1502,6 +1509,11 @@ impl Lowerer<'_> {
                                 })
                                 .ok_or_else(|| self.gap("missing awaited capture source"))?;
                             push(Instruction::AwaitDeferred {
+                                cancel: vec![],
+                                callee: *self
+                                    .keys
+                                    .get(callee)
+                                    .ok_or_else(|| self.gap("missing deferred entry"))?,
                                 suspend: block.instructions[..ii]
                                     .iter()
                                     .rev()
@@ -1567,9 +1579,14 @@ impl Lowerer<'_> {
                     && !local_steps.get(&point).into_iter().flatten().any(|r| {
                         r.source.body == effects.key
                             && r.mode == crate::ownership::EvolvingFlowMode::Running
-                            && r.endings.iter().any(|(when, _)|
-                                self.body.proof.resources.guards.compatible(r.when, *when)
-                                    .expect("sealed invocation reach"))
+                            && r.endings.iter().any(|(when, _)| {
+                                self.body
+                                    .proof
+                                    .resources
+                                    .guards
+                                    .compatible(r.when, *when)
+                                    .expect("sealed invocation reach")
+                            })
                     })
                 {
                     diverges = true;
@@ -1667,9 +1684,19 @@ impl Lowerer<'_> {
                     yes: yes.target,
                     no: no.target,
                 },
-                crate::ownership::Terminator::Exit { value: Some(value), .. }
-                    if !matches!(return_kind, ValueKind::Aggregate | ValueKind::Unit | ValueKind::DirectCallable) =>
-                    Terminator::ReturnScalar { value: *value, kind: return_kind, layout: return_layout },
+                crate::ownership::Terminator::Exit {
+                    value: Some(value), ..
+                } if !matches!(
+                    return_kind,
+                    ValueKind::Aggregate | ValueKind::Unit | ValueKind::DirectCallable
+                ) =>
+                {
+                    Terminator::ReturnScalar {
+                        value: *value,
+                        kind: return_kind,
+                        layout: return_layout,
+                    }
+                }
                 crate::ownership::Terminator::Exit { value, .. } => Terminator::Return(*value),
                 crate::ownership::Terminator::Halt => Terminator::Unreachable,
                 _ => return Err(self.unsupported(n, "non-scalar branch selection")),
@@ -1700,6 +1727,8 @@ impl Lowerer<'_> {
             None
         };
         Ok(Function {
+            exits: Default::default(),
+            types: types.clone(),
             entry_metadata: self.entry_metadata(&types)?,
             deferred,
             access: AccessContract { acquisitions },
@@ -1711,11 +1740,22 @@ impl Lowerer<'_> {
                 .iter()
                 .find(|p| p.descriptor)
                 .map(|p| p.slot),
-            cleanup_inputs: self.cleanup_inputs.borrow().iter().map(|input| {
-                let parameter = effects.parameters.get(input.parameter)
-                    .ok_or_else(|| self.gap("missing input for planned cleanup"))?;
-                self.runtime_disposition(&crate::ownership::Place::whole(parameter.slot), &input.path, &types)
-            }).collect::<Result<_, _>>()?,
+            cleanup_inputs: self
+                .cleanup_inputs
+                .borrow()
+                .iter()
+                .map(|input| {
+                    let parameter = effects
+                        .parameters
+                        .get(input.parameter)
+                        .ok_or_else(|| self.gap("missing input for planned cleanup"))?;
+                    self.binding_disposition(
+                        &crate::ownership::Place::whole(parameter.slot),
+                        &input.path,
+                        &types,
+                    )
+                })
+                .collect::<Result<_, _>>()?,
             slots: types.keys().next_back().map(|s| s.0 + 1).unwrap_or(0),
             allocations,
             prologue,

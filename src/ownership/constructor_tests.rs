@@ -96,8 +96,8 @@ fn incomplete_exit_collects_only_required_fields_from_reachable_paths() {
 #[test]
 fn constructors_require_owned_fields_and_enforce_existing_contracts() {
     for source in [
-        "struct Holder{value:str;new(value:str) #(return: value) {self.value=value;}}",
-        "struct Holder{value:str;new(value:str) #(return: value) {self.value:=value;self.value:=value;}}",
+        "struct Holder{value:str;new(value:str) from value {self.value=value;}}",
+        "struct Holder{value:str;new(value:str) from value {self.value:=value;self.value:=value;}}",
         "struct Holder{value:i64;new(value:read i64){value=42;self.value=value;}}",
     ] {
         let mut p = typed(source);
@@ -107,14 +107,14 @@ fn constructors_require_owned_fields_and_enforce_existing_contracts() {
         );
     }
     validate(
-        "struct Holder{value:str;new(value:retain str) #(return: value) {self.value=value;}}fn run(value:retain str){let holder=Holder::new(value);}",
+        "struct Holder{value:str;new(value:retain str) from value {self.value=value;}}fn run(value:retain str){let holder=Holder::new(value);}",
     );
 }
 
 #[test]
 fn constructors_support_nested_and_concrete_generic_construction() {
     validate(
-        "#(type:T)struct Holder{value:T;new(value:retain T) #(return: value) {self.value=value;}}fn run(value:retain str){let holder=Holder<str>::new(value);let again:=holder.value;}",
+        "#(type:T)struct Holder{value:T;new(value:retain T) from value {self.value=value;}}fn run(value:retain str){let holder=Holder<str>::new(value);let again:=holder.value;}",
     );
     validate(
         "struct Inner{number:i64;new(){self.number=1;}}struct Outer{value:Inner;new(){self.value=Inner::new();}}fn run(){let value=Outer::new();}",
@@ -210,24 +210,24 @@ fn constructor_visibility_uses_the_existing_module_rules() {
 #[test]
 fn core07_checks_the_staged_value_before_field_initialization_or_replacement() {
     for source in [
-        "struct Holder{value:str;new(value:str) #(return:value){self.value:=value;}}",
+        "struct Holder{value:str;new(value:str) from value{self.value:=value;}}",
         "struct Holder{value:i64;new(value:i64){self.value:=value;}}",
         concat!(
-            "struct Item{new(){}}fn identity(x:Item)Item #(return:x){return x;}",
-            "struct Holder{value:Item;new(x:Item) #(return:x){self.value=identity(x);}}",
+            "struct Item{new(){}}fn identity(x:Item)Item from x{return x;}",
+            "struct Holder{value:Item;new(x:Item) from x{self.value=identity(x);}}",
         ),
         concat!(
-            "struct Item{new(){}}fn identity(x:Item)Item #(return:x){return x;}",
+            "struct Item{new(){}}fn identity(x:Item)Item from x{return x;}",
             "struct Holder{value:Item;new(){self.value=Item::new();}}",
             "fn replace(h:Holder,x:Item,flag:bool){if flag{h.value=identity(x);}}",
         ),
         concat!(
             "struct Item{new(){}}enum Choice{Value(Item),Empty}",
-            "struct Holder{value:Choice;new(x:Item) #(return:x){self.value=Choice::Value(x);}}",
+            "struct Holder{value:Choice;new(x:Item) from x{self.value=Choice::Value(x);}}",
         ),
         concat!(
-            "struct Item{new(){}}fn pair(a:Item,b:Item)(Item,Item) #(return:(a,b)){return (b,a);}",
-            "struct Holder{value:(Item,Item);new(a:Item,b:Item) #(return:(a,b)){self.value=pair(a,b);}}",
+            "struct Item{new(){}}fn pair(a:Item,b:Item)(Item,Item) from (a,b){return (b,a);}",
+            "struct Holder{value:(Item,Item);new(a:Item,b:Item) from (a,b){self.value=pair(a,b);}}",
         ),
     ] {
         let mut p = typed(source);
@@ -255,7 +255,7 @@ fn core07_checks_the_staged_value_before_field_initialization_or_replacement() {
 fn core07_keeps_temporary_access_from_fields_and_definitive_replacement() {
     let p = validate(concat!(
         "struct Item{new(){}}struct Holder{value:Item;count:i64;",
-        "new(x:retain Item,n:i64) #(return:x){self.value=x;self.count=n;}}",
+        "new(x:retain Item,n:i64) from x{self.value=x;self.count=n;}}",
         "fn use_holder(h:Holder){{let temp:=h.value;h.count=3;}h.value=Item::new();}",
         "fn main(){let item=Item::new();let n=1;let h=Holder::new(item,n);",
         "use_holder(h);let temp:=h.value;let copy=n;}",

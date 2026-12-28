@@ -845,7 +845,7 @@ impl<'a> Pass<'a> {
             || sig.is_async
             || !sig.parameters.is_empty()
             || !sig.generic_parameters.is_empty()
-            || sig.return_annotation.is_some()
+            || sig.return_clauses.is_some()
             || !matches!(
                 sig.return_type.and_then(|ty| self.types.get(ty)),
                 Some(Type::Builtin(ast::BuiltinTypeKind::Usize))
@@ -974,12 +974,12 @@ impl<'a> Pass<'a> {
         let annotation = header
             .as_any()
             .downcast_ref::<ast::FunctionHeaderDefinition>()
-            .and_then(|header| header.return_annotation.as_ref())
+            .and_then(|header| header.return_clauses.as_ref())
             .or_else(|| {
                 header
                     .as_any()
                     .downcast_ref::<ast::MethodHeaderDefinition>()
-                    .and_then(|header| header.return_annotation.as_ref())
+                    .and_then(|header| header.return_clauses.as_ref())
             });
         let mut return_contract = match self.return_contract(
             annotation,
@@ -1007,7 +1007,7 @@ impl<'a> Pass<'a> {
                 parameters,
                 return_type,
                 is_async,
-                return_annotation: annotation.map(id),
+                return_clauses: annotation.map(id),
                 return_contract,
             },
             semantic_return,
@@ -1015,92 +1015,111 @@ impl<'a> Pass<'a> {
     }
     fn return_contract<'b>(
         &mut self,
-        annotation: Option<&ast::ReturnAnnotation>,
+        annotation: Option<&ast::ReturnClauses>,
         parameters: impl Iterator<Item = &'b ParameterSignature>,
         result: TypeId,
     ) -> Option<crate::types::ReturnContract> {
         let Some(annotation) = annotation else {
             return Some(crate::types::ReturnContract::default());
         };
-        if annotation.relationship == ast::ReturnRelationship::Inherits
-            && matches!(self.types.get(result), Some(Type::Unit))
-        {
-            self.error(
-                annotation,
-                TypeResolutionErrorKind::InvalidInheritance(
-                    "a unit result cannot carry constraints declared by `inherits`",
-                ),
-            );
-            return None;
-        }
         let parameters: Vec<_> = parameters.collect();
         let mut positions = HashMap::new();
         for (i, &parameter) in parameters.iter().enumerate() {
             positions.entry(parameter.symbol).or_insert((i, parameter));
         }
-        let mut sources = vec![];
+        let mut alternatives: Vec<Vec<crate::types::ReturnSource>> = vec![vec![]];
+        let mut inherits = None;
         let mut seen = HashSet::new();
-        for source in &annotation.sources {
-            let (mut selected, ty) = self.return_input(&source.path, &positions)?;
-            selected.partial = source.partial;
-            if let Some(key) = &source.unique {
-                let Some(expression) = self.acquisition_key(key, &positions) else {
+        for clause in &annotation.clauses {
+            use ast::ReturnRelationship as Relation;
+            let mut sources = vec![];
+            for source in &clause.sources {
+                let (mut selected, ty) = self.return_input(&source.path, &positions)?;
+                // A named enum field also covers its active payload. A
+                // field returned whole still has its exact source identity.
+                selected.partial = source.partial
+                    || (clause.relationship == Relation::Leaves
+                        && matches!(self.types.get(ty), Some(Type::Enum { .. }))
+                        && ty != result);
+                if clause.relationship == Relation::Inherits
+                    && matches!(self.types.get(result), Some(Type::Unit))
+                {
                     self.error(
-                        key.as_component(),
-                        TypeResolutionErrorKind::InvalidReturnRelationship,
-                    );
-                    return None;
-                };
-                if parameters[selected.parameter].contract.retain {
-                    self.error(source, TypeResolutionErrorKind::InvalidReturnRelationship);
-                    return None;
-                }
-                selected.unique = Some(expression);
-            }
-            self.nodes.insert(id(source), ty);
-            if matches!(self.types.get(result), Some(Type::Unit))
-                && !matches!(
-                    self.types.get(ty),
-                    Some(Type::Unit | Type::Parameter { .. })
-                )
-            {
-                self.error(source, TypeResolutionErrorKind::InvalidReturnRelationship);
-                return None;
-            }
-            if !seen.insert(selected.clone()) {
-                self.error(source, TypeResolutionErrorKind::InvalidReturnRelationship);
-                return None;
-            }
-            sources.push(selected);
-        }
-        let mut alternatives = match annotation.relationship {
-            ast::ReturnRelationship::Inherits => {
-                let input = sources[0].parameter;
-                if parameters[input].contract.retain {
-                    self.error(
-                        annotation,
+                        clause,
                         TypeResolutionErrorKind::InvalidInheritance(
-                            "`inherits` needs a live source, but `retain` consumes this input",
+                            "a unit result cannot carry constraints declared by `inherits`",
                         ),
                     );
                     return None;
                 }
-                return Some(crate::types::ReturnContract {
-                    inherits: Some(input),
-                    ..Default::default()
-                });
+                if let Some(key) = &source.unique {
+                    let Some(expression) = self.acquisition_key(key, &positions) else {
+                        self.error(
+                            key.as_component(),
+                            TypeResolutionErrorKind::InvalidReturnRelationship,
+                        );
+                        return None;
+                    };
+                    if parameters[selected.parameter].contract.retain {
+                        self.error(source, TypeResolutionErrorKind::InvalidReturnRelationship);
+                        return None;
+                    }
+                    selected.unique = Some(expression);
+                }
+                self.nodes.insert(id(source), ty);
+                if matches!(self.types.get(result), Some(Type::Unit))
+                    && !matches!(
+                        self.types.get(ty),
+                        Some(Type::Unit | Type::Parameter { .. })
+                    )
+                {
+                    self.error(source, TypeResolutionErrorKind::InvalidReturnRelationship);
+                    return None;
+                }
+                if !seen.insert(selected.clone()) {
+                    self.error(source, TypeResolutionErrorKind::InvalidReturnRelationship);
+                    return None;
+                }
+                sources.push(selected);
             }
-            ast::ReturnRelationship::OneOf => {
-                sources.into_iter().map(|position| vec![position]).collect()
+            match clause.relationship {
+                Relation::Inherits => {
+                    let input = sources[0].parameter;
+                    if parameters[input].contract.retain || inherits.replace(input).is_some() {
+                        self.error(clause, TypeResolutionErrorKind::InvalidInheritance(
+                            "`inherits` needs one live source and cannot consume it with `retain`",
+                        ));
+                        return None;
+                    }
+                }
+                Relation::OneOf => {
+                    // A top-level comma combines clauses. The alternatives
+                    // within a single `from` stay mutually exclusive.
+                    alternatives = alternatives
+                        .into_iter()
+                        .flat_map(|group| {
+                            sources.iter().map(move |source| {
+                                let mut next = group.clone();
+                                next.push(source.clone());
+                                next
+                            })
+                        })
+                        .collect();
+                }
+                Relation::Together | Relation::Leaves => {
+                    for group in &mut alternatives {
+                        group.extend_from_slice(&sources);
+                    }
+                }
             }
-            ast::ReturnRelationship::Together => {
-                sources.sort_unstable();
-                vec![sources]
-            }
-        };
+        }
+        alternatives.retain(|group| !group.is_empty());
+        for group in &mut alternatives {
+            group.sort_unstable();
+        }
         alternatives.sort();
         Some(crate::types::ReturnContract {
-            inherits: None,
+            inherits,
             caller_scoped: false,
             alternatives,
         })
@@ -1257,6 +1276,7 @@ impl<'a> Pass<'a> {
         Some((
             crate::types::ReturnSource {
                 parameter: position,
+                captures: vec![],
                 fields,
                 partial: false,
                 unique: None,
@@ -1307,7 +1327,7 @@ impl<'a> Pass<'a> {
             }
         }
         let return_contract = match self.return_contract(
-            constructor.return_annotation.as_ref(),
+            constructor.return_clauses.as_ref(),
             parameters.iter(),
             constructed_type,
         ) {
@@ -1324,7 +1344,7 @@ impl<'a> Pass<'a> {
                 parameters,
                 return_type: Some(constructed_type),
                 is_async: false,
-                return_annotation: constructor.return_annotation.as_ref().map(id),
+                return_clauses: constructor.return_clauses.as_ref().map(id),
                 return_contract,
             },
             constructed_type,

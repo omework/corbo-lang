@@ -49,10 +49,8 @@ bounded reservation identities. This is not an unchecked pointer facility.
 
 For inline fields, `component` derives a bounded view from the parent unless
 the existing binding table has a saved operand at that reservation, byte
-position and target key. `bind_cell` clears the entry for a definitive inline
-value. It saves only an existing external binding, a constant operand or a
-temporary disposition. A single operand carries the disposition. The old
-separate disposition table is gone. Clearing an inline binding leaves the
+position and target key. `bind_cell` clears the entry for an exact inline
+value. Only an external binding or an immediate constant needs an entry. Clearing an inline binding leaves the
 payload and any nested descriptor at the same offset untouched. Releasing
 the holder drops all its entries. Every access still checks bounds and liveness.
 An existing address qualifies for direct inline access only when its stack,
@@ -157,7 +155,6 @@ policy remains **provisional, to be challenged**.
 ordered callback plans, cancellation plans, acquired-assignment predecessors and
 partial descriptor identities into saved ownership resources. Executable lowering
 reads these directly, with no FlowStep ownership environments. Formal entry modes
-are installed once, including cleanup's temporary self acquisition. Ordinary
-calls transport the actual binding metadata. Raw scalar sequence cells have no
-ownership-bit storage and receive no metadata update instructions. The executable
-IR and physical calling convention otherwise preserve their existing contracts.
+are resolved by the [cleanup scheduler](128-backend-boundary.md), including
+cleanup's temporary self acquisition. Ordinary calls transport only the actual
+physical operands. No cell or argument carries an ownership bit.

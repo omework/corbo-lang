@@ -5,7 +5,7 @@ async fn fetch() i64 {yield;return 21;}
 // A minimal user provider for yielding jobs. Its local queue can be driven
 // to completion inline because this job never waits for external events.
 fn schedule(job:retain send fetch) fetch
-#(return:job) {
+from job {
     unchecked {
         let frame=addrof(job);
         @c++(includes={"deque"}) {

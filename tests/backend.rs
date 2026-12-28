@@ -32,7 +32,7 @@ fn simple_state_functions_execute_retention_forwarding_cleanup_and_restitution()
             fn clean(self){self.counter+=1;mark(self.counter);}
         }
         fn observe(item:read Item){}
-        fn second(first:retain Item,item:Item)Item #(return:item){return item;}
+        fn second(first:retain Item,item:Item)Item from item{return item;}
         fn consume(item:retain Item){}
         fn main()i64{
             let first=Item::new(0);
@@ -75,7 +75,7 @@ fn simple_state_functions_execute_retention_forwarding_cleanup_and_restitution()
 #[test]
 fn signature_calls_return_owned_scalar_constants_through_saved_local_proofs() {
     let program = ready(
-        "const ANSWER:i64=42;fn carry(value:i64)i64 #(return: value) {return value;}fn main()i64{return carry(ANSWER);}",
+        "const ANSWER:i64=42;fn carry(value:i64)i64 from value {return value;}fn main()i64{return carry(ANSWER);}",
     );
     assert!(program.ownership().unwrap().bodies().any(|body| {
         body.proof
@@ -106,7 +106,7 @@ fn propagated_error_and_rewrapped_success_keep_the_original_result_alive() {
         }
         struct Wrapper {
             inner: Token;
-            new(item: retain Token) #(return: item) { self.inner = item; }
+            new(item: retain Token) from item { self.inner = item; }
         }
         fn make(ok: read bool) Result<Token,i64> {
             if ok { return Result::Ok(Token::new(40)); }
@@ -134,7 +134,7 @@ fn construction_state_functions_execute_fresh_results_and_temporary_field_cleanu
         "struct Leaf{value:i64;new(){self.value=0;}}
         struct Item{
             leaf:Leaf;
-            new(leaf:retain Leaf) #(return:leaf){self.leaf=leaf;}
+            new(leaf:retain Leaf) from leaf{self.leaf=leaf;}
             fn clean(self){self.leaf.value+=1;mark(self.leaf.value);}
         }
         fn pair()(i64,i64){return (20,21);}
@@ -179,7 +179,7 @@ fn provisional_return_annotations_execute_identity_containment_and_alternatives(
             new(value:i64){self.value=value;}
             fn clean(self){self.value+=1;mark(self.value);}
         }
-        fn choose(flag:bool,a:Data,b:Data)Data #(return:a|b){if flag{return a;}return b;}
+        fn choose(flag:bool,a:Data,b:Data)Data from a|b{if flag{return a;}return b;}
         fn main()i64{
             let a=Data::new(20);
             let b=Data::new(40);
@@ -403,6 +403,24 @@ fn returns(source: &str, value: i32) {
     );
 }
 #[test]
+fn combined_result_clauses_restitute_both_inputs() {
+    returns(
+        "struct Item { n:i64; new(n:i64){self.n=n;} }
+         struct Box { item:Item; new(){self.item=Item::new(22);} }
+         fn pair(a:Item,b:Box) (Item,Item) from a, leaves b - .item {
+             return (a,b.item);
+         }
+         fn main() i64 {
+             let a=Item::new(20);
+             let b=Box::new();
+             {let both=pair(a,b);}
+             return a.n+b.item.n;
+         }",
+        42,
+    );
+}
+
+#[test]
 fn scalar_arithmetic_calls_and_temporary_argument_mutation() {
     returns(
         "fn increment(x:i64){x=x+1;}fn main()i64{let n=2;increment(n);return n;}",
@@ -419,7 +437,7 @@ fn scalar_arithmetic_calls_and_temporary_argument_mutation() {
     );
     returns("fn main()i64{let n=2;let copied=n;copied=8;return n;}", 2);
     returns(
-        "fn change(x:i64)i64 #(return: x) {x=5;return x;}fn main()i64{let n=1;return n+change(n);}",
+        "fn change(x:i64)i64 from x {x=5;return x;}fn main()i64{let n=1;return n+change(n);}",
         6,
     );
     returns("fn main()i64{let n=1;while n<5{n=n+1;}return n;}", 5);
@@ -433,11 +451,11 @@ fn scalar_arithmetic_calls_and_temporary_argument_mutation() {
         0,
     );
     returns(
-        "#(type:T)fn identity(x:T)T #(return: x) {return x;}fn main()i64{let n=7;return identity(n);}",
+        "#(type:T)fn identity(x:T)T from x {return x;}fn main()i64{let n=7;return identity(n);}",
         7,
     );
     returns(
-        "fn identity(x:i64)i64 #(return: x) {return x;}fn main()i64{let n=4;return identity(n);}",
+        "fn identity(x:i64)i64 from x {return x;}fn main()i64{let n=4;return identity(n);}",
         4,
     );
 }
@@ -636,7 +654,7 @@ mod asynchronous;
 #[test]
 fn reserved_boolean_literals_pass_the_shared_parser_and_native_pipeline() {
     returns(
-        "fn inspect(value:bool)bool #(return: value) {return value;}fn main()i64{if inspect(true){if !inspect(false){return 7;}}return 0;}",
+        "fn inspect(value:bool)bool from value {return value;}fn main()i64{if inspect(true){if !inspect(false){return 7;}}return 0;}",
         7,
     );
 }
@@ -698,7 +716,7 @@ fn forwarded_result_choices_keep_caller_storage_through_scope_exits() {
 fn unused_default_result_storage_is_not_the_selected_acquisition() {
     for (old, expected) in [(11, 7), (29, 29)] {
         let source = format!(
-            "fn choose(old:i64)i64 #(return: old) {{let fresh=7;if old==11{{return fresh;}}return old;}}fn main()i64{{let old={old};let value=choose(old);return value;}}"
+            "fn choose(old:i64)i64 from old {{let fresh=7;if old==11{{return fresh;}}return old;}}fn main()i64{{let old={old};let value=choose(old);return value;}}"
         );
         let output = run(&source);
         assert_eq!(
@@ -767,7 +785,7 @@ mod native;
 
 #[test]
 fn explicit_unit_values_types_payloads_and_layout_queries_use_existing_resources() {
-    let source = "enum Outcome<T>{Ok(T),#(?)Failure}fn accept(value:())() #(return: value) {return value;}fn make()Outcome<()>{return Outcome::Ok(());}fn main()i64{let empty:()=accept(());if ()::SIZE!=0{return 1;}if ()::ALIGN!=1{return 2;}if let value=make(){return 42;}return 3;}";
+    let source = "enum Outcome<T>{Ok(T),#(?)Failure}fn accept(value:())() from value {return value;}fn make()Outcome<()>{return Outcome::Ok(());}fn main()i64{let empty:()=accept(());if ()::SIZE!=0{return 1;}if ()::ALIGN!=1{return 2;}if let value=make(){return 42;}return 3;}";
     for optimized in [false, true] {
         assert_eq!(
             run_program(ready(source), optimized).status.code(),
@@ -795,9 +813,9 @@ fn evolving_loop_reentry_preserves_runtime_storage_and_does_not_emit_proof_termi
 
 #[test]
 fn provisional_return_field_and_together_contracts_execute_through_native_pipeline() {
-    let source = "struct Data{value:i64;new(value:i64){self.value=value;}fn field(self)i64 #(return:self.value){return self.value;}}
-        fn pair(a:Data,b:Data)(Data,Data) #(return:(a,b)){return (a,b);}
-        fn maybe(flag:bool,value:i64)i64 #(return:value){if flag{return value;}return 42;}
+    let source = "struct Data{value:i64;new(value:i64){self.value=value;}fn field(self)i64 from self.value{return self.value;}}
+        fn pair(a:Data,b:Data)(Data,Data) from (a,b){return (a,b);}
+        fn maybe(flag:bool,value:i64)i64 from value{if flag{return value;}return 42;}
         fn main()i64{
             let left=12;
             let right=30;
@@ -824,7 +842,7 @@ fn return_source_alternatives_reach_native_with_both_runtime_paths() {
     let source = r#"
         struct Item{value:i64;new(value:i64){self.value=value;}}
         fn choose(flag:read bool,a:Item,b:Item)Item
-        #(return:a|b){if flag{return a;}return b;}
+        from a|b{if flag{return a;}return b;}
         fn scenario(flag:read bool)i64{
             let a=Item::new(10);let b=Item::new(20);
             {let selected=choose(flag,a,b);selected.value+=1;}
@@ -872,7 +890,7 @@ fn prepared_rhs_mutations_reach_native_with_named_copies_fields_and_returned_deb
     returns(
         "struct Data{value:i64;new(value:i64){self.value=value;}}\
          fn make()Data{return Data::new(21);}\
-         fn identity(value:Data)Data #(return:value){return value;}\
+         fn identity(value:Data)Data from value{return value;}\
          fn main()i64{let a=21;let b=a;let data=make();\
          {let receipt=identity(data);let field=receipt.value;let destination=0;\
          destination=field;if destination!=b{return 1;}}\
@@ -897,7 +915,7 @@ fn retained_constructor_input_keeps_its_origin_through_a_result_wrapper() {
         }
         struct Timer {
             deadline:Instant;
-            new(deadline:retain Instant) #(return:deadline) { self.deadline=deadline; }
+            new(deadline:retain Instant) from deadline { self.deadline=deadline; }
             fn after(fail:read bool) Outcome<Timer,Failure> {
                 let now=Instant::now(fail)?;
                 let deadline=now.after();
@@ -952,7 +970,7 @@ fn inherits_scoped_members_keep_one_target_masked_until_the_last_cleanup() {
         r#"
         struct Holder:scope {
             p:Address<i64>;
-            new(n:i64) #(return:n) {unchecked{self.p=addrof(n);}}
+            new(n:i64) from n {unchecked{self.p=addrof(n);}}
         }
         struct Ticket:scope {
             code:i64;
@@ -977,7 +995,7 @@ fn inherits_scoped_members_keep_one_target_masked_until_the_last_cleanup() {
 }
 
 #[test]
-fn generated_bindings_carry_cleanup_without_a_second_ownership_abi() {
+fn generated_bindings_have_only_physical_operands_and_preplanned_cleanup() {
     let source = r#"
         struct Item {
             code:i64;
@@ -996,6 +1014,16 @@ fn generated_bindings_carry_cleanup_without_a_second_ownership_abi() {
     let program = traced_program(source);
     let cpp = program.backend().unwrap().emit_cpp();
     for redundant in [
+        "definitive",
+        "set_evidence",
+        "evidence_",
+        "cleanup_input",
+        "bool valid",
+        "selected_binding",
+        "state->taken",
+        "state->started",
+        "snapshot_live",
+        "control->cancellation",
         "supplied_ownership",
         "input_ownership",
         "const bool* ownership",
@@ -1014,6 +1042,15 @@ fn generated_bindings_carry_cleanup_without_a_second_ownership_abi() {
         assert!(!cpp.contains(redundant), "emitted {redundant}");
     }
     assert!(cpp.contains("corbo_address_access"));
+    for f in &program.backend().unwrap().functions {
+        assert!(f.cleanup_inputs.is_empty());
+        assert!(
+            f.blocks
+                .iter()
+                .flat_map(|b| &b.instructions)
+                .all(|loc| !matches!(loc.instruction, backend::Instruction::Evidence { .. }))
+        );
+    }
     let output = run_program(program, true);
     assert_eq!(output.status.code(), Some(65), "{output:?}");
     assert_eq!(output.stdout, b"A");
@@ -1040,4 +1077,45 @@ fn inherits_generic_async_method_forwards_the_formal_across_yield() {
         }
     "#);
     assert_eq!(output.status.code(), Some(42), "{output:?}");
+}
+
+#[test]
+fn empty_transitive_finalizers_are_absent_from_native_output() {
+    let program = ready(
+        "
+        struct Leaf{n:i64;new(){self.n=42;}}
+        struct Outer{leaf:Leaf;new(){self.leaf=Leaf::new();}}
+        fn main()i64{let value=Outer::new();let out=value.leaf.n;return out;}
+    ",
+    );
+    let ir = program.backend().unwrap();
+    assert!(ir.finalizers.is_empty());
+    assert!(!ir.emit_cpp().contains("finalize_"));
+    assert_eq!(run_program(program, false).status.code(), Some(42));
+}
+
+#[test]
+fn one_helper_has_distinct_compiled_cleanup_for_owned_and_restituted_payloads() {
+    let program = traced_program(
+        "
+        struct Item{n:i64;new(n:i64){self.n=n;}fn clean(self){mark(self.n);}}
+        enum Choice{Value(Item),Empty}
+        fn consume(x:retain Choice){}
+        fn forward(x:retain Choice){consume(x);}
+        fn main()i64{
+            let original=Item::new(1);
+            let held=Choice::Value(original);
+            forward(held);
+            mark(2);
+            let fresh=Choice::Value(Item::new(3));
+            forward(fresh);
+            mark(4);
+            return 42;
+        }",
+    );
+    let cpp = program.backend().unwrap().emit_cpp();
+    assert!(!cpp.contains("definitive"));
+    let out = run_program(program, true);
+    assert_eq!(out.status.code(), Some(42), "{out:?}");
+    assert_eq!(out.stdout, [2, 3, 4, 1]);
 }

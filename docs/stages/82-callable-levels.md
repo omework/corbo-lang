@@ -239,7 +239,7 @@ regressions; no full-hex level-cutover timing has been produced.
 Definition-level return clauses may overapproximate actual body paths. With a
 public a | b contract, both sources remain potentially masked while the result
 lives; unconditional access must hold for every permitted possibility. Conditional
-`when` clauses have been removed from return annotations; a known flag alone
+`when` clauses have been removed from result clauses; a known flag alone
 cannot refine the declared source set. The current syntax and local source-set
 conformance are in Stage 83. The interim
 producer's expanded body facts can still expose more than a broad interface;

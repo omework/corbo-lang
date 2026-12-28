@@ -322,7 +322,7 @@ process responsible for creating them.
 
 The compiler implements `new(...) { ... }` as an explicit struct constructor,
 invoked through `Type::new(...)`. `new` is reserved; `fn new` is rejected.
-There is no explicit receiver or result type. A `#(return: ...)` relationship
+There is no explicit receiver or result type. A `from …` relationship
 may describe the implicit result. The body completes self implicitly. An early
 `return;` must satisfy the same initialization invariant. Constructor parameters use ordinary acquisition contracts.
 Struct generic parameters and overloads are supported. Independent constructor

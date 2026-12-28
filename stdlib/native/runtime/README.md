@@ -54,7 +54,7 @@ Rebuild all native consumers for the new record sizes.
 [ABI 4](../../../docs/stages/56-composite-backend.md) removes the extra address
 word from ordinary components. Rebuild generated C++ and the runtime together.
 `corbo_cell_get` and `corbo_cell_set` use the existing bounded operand table for
-exceptions to direct inline storage. The table also carries temporary disposition.
+exceptions to direct inline storage. An exact inline binding needs no entry.
 Only actual address descriptors export words. Binding and clearing an inline
 position leave its payload bytes and page commitment untouched.
 
@@ -67,10 +67,9 @@ commitment. Their backing must remain valid for the program's lifetime.
 Component bindings carry their source stack and bounded capability as native
 metadata. This permits a descriptor in one workspace to designate validated
 storage in another without making arbitrary foreign capabilities importable.
-Disposition bits transport saved definitive/temporary facts. Clear/release removes
-the corresponding metadata; these operations do not perform language cleanup
-or extend a source stack's lifetime. See the
-[completion ledger](../../../docs/stages/61-backend-completion.md).
+Clear and release remove physical bindings. They never decide cleanup or
+extend the lifetime of another stack. See the
+[backend boundary](../../../docs/stages/128-backend-boundary.md).
 
 ABI 3 adds CorboPositionBinding: initialized current bounds and optional original
 growth authority in compiler-managed native metadata. Empty initialization keeps
@@ -101,13 +100,14 @@ The caller reserves result storage before invocation or future creation. The
 output payload is separate from the future state: only its compiler binding is
 stored there. Taking a result selects existing storage, without a partial
 definitive move from the future or a replacement buffer supplied by an executor.
-ABI 2 also preserves existing immediate operands and root disposition in native
-metadata. **The whole constant model remains provisional and to be challenged.**
+The runtime preserves immediate operands. The former `definitive` member
+of `CorboOperand` is now a reserved word of the same size. Cleanup is
+compiled into the control flow and the runtime ignores that word. **The whole constant model remains provisional and to be challenged.**
 
 Component cells also preserve immediate immutable operands using `CorboOperand`,
 the same bounded-or-immediate native record used by task results.
 `CorboTaskResult` is an alias for the current native operand record. Constants have no
-ownership address, definitive disposition or payload reservation. Ordinary
+ownership address or payload reservation. Ordinary
 bindings retain their exact source capability; replacement/clear/release removes
 old metadata. See [Stage 62](../../../docs/stages/62-backend-execution-gaps.md).
 The whole constant model remains **provisional and to be challenged**.

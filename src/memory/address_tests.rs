@@ -614,7 +614,7 @@ fn owner_creation_context_and_body_local_overrides_configure_ordinary_async_rese
 #[test]
 fn moving_into_a_later_owner_keeps_existing_storage_bounds_and_capacity() {
     let p = super::tests::planned(
-        "#(datastack:region_size=1K)struct Bytes{data:[u8];new(){}}struct Holder{bytes:Bytes;new(value:retain Bytes) #(return: value) {self.bytes=value;}}fn run(){let first=Bytes::new();#(stack_region:max_size=8K){let held=Holder::new(first);}}",
+        "#(datastack:region_size=1K)struct Bytes{data:[u8];new(){}}struct Holder{bytes:Bytes;new(value:retain Bytes) from value {self.bytes=value;}}fn run(){let first=Bytes::new();#(stack_region:max_size=8K){let held=Holder::new(first);}}",
     );
     let memory = p.memory().unwrap();
     let run = memory
@@ -658,7 +658,7 @@ fn independent_datastacks_and_divergent_snapshots_cannot_reuse_address_tokens() 
 #[test]
 fn memory_locations_keep_calls_exits_and_specializations_separate() {
     let program = super::tests::planned(concat!(
-        "#(type:T)fn id(value:T)T #(return:value){return value;}",
+        "#(type:T)fn id(value:T)T from value{return value;}",
         "fn main(){let a=id<i64>(1);let b=id<i64>(2);let c=id<u8>(3);}"
     ));
     let memory = program.memory().unwrap();

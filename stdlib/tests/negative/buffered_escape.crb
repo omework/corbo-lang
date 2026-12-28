@@ -16,7 +16,7 @@ struct Source {
 }
 
 fn escape(source: Source) BufReader<Fault,Source>
-#(return: source) {
+from source {
     return BufReader<Fault,Source>::new(Handle::new(source));
 }
 

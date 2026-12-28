@@ -6,14 +6,14 @@ pub struct Handle: scope !send {
     address: Address<T>;
 
     pub new(value: T)
-    #(return: value) {
+        from value {
         unchecked {
             self.address = addrof(value);
         }
     }
 
     pub fn deref(self) T
-    #(return: self) {
+        from self {
         unchecked {
             return valueof<T>(self.address);
         }

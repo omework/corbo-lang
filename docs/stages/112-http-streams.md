@@ -13,7 +13,7 @@ the next message must finish the current body first.
 The private constructor establishes all fields. A single call to
 `read_head` distinguishes clean EOF before any input, a complete validated
 head and a parse failure. Only the complete head permits field access.
-The public factories take a retained Handle and declare `#(return: stream)`.
+The public factories take a retained Handle and declare `from stream`.
 For a source T with read error E, `http::request<E,T>` returns
 `Result<Option<Request<E,T>>,ParseError<Result<usize,E>>>`.
 `http::response<E,T>` uses Response in the same position.
@@ -63,7 +63,7 @@ The memory regression uses ordinary nested enums without a stream or Handle.
 | Headers.value(i) | Option of read [u8] | Bytes after the colon, trimmed of surrounding spaces and tabs |
 | body | Option of BodyReader | Present for an explicit length including zero, or chunked transfer |
 
-A range narrows the source field at runtime. The return annotation names
+A range narrows the source field at runtime. The result clause names
 that field, so the caller ends the acquisition before asking for another
 part of it. The compiler rejects a write through the range and rejects
 returning it as independent storage. End each access in its own block or

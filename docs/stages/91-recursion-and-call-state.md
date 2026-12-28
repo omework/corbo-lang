@@ -107,7 +107,7 @@ configure the backing space. A default sequence starts with zero initialized
 items in either region. Reading index 0 before the first push is out of bounds.
 
 During [ownership preparation](../../src/ownership/analysis.rs), an empty
-parameterless `new() {}` with direct sequence fields and no return annotation
+parameterless `new() {}` with direct sequence fields and no result clause
 uses the same saved construction mapping as compiler-generated variants.
 [Signature application](../../src/ownership/evolving_flow/signatures.rs) applies
 the mapping through the ordinary initialization primitives. Each direct field
@@ -148,7 +148,7 @@ replacing a nested enum field passes. [Stage 95](95-memory-planning.md)
 covers the storage links for input replacement and finite helper insertions.
 An indexed return such as `return data[0];` cannot be advertised as an
 independent result. A recursive forwarding call can declare
-`#(return: partial data)`. The callee and caller have different local
+`leaves data - [0]`. The callee and caller have different local
 selection identities. [Stage 83](83-return-annotations.md) connects them
 through the guarded receipt of each invocation.
 This change leaves the field-placement question open.

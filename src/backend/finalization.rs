@@ -110,12 +110,48 @@ pub(super) fn build(
             None
         };
         result.push(Finalizer {
+            id: ty.index(),
+            children: vec![],
             deferred: matches!(p.types().get(ty), Some(Type::Future(_))),
             ty,
             cleanup,
             fields,
             sequence,
         });
+    }
+    // A recursive cycle of fields with no cleanup work has no effect.
+    // Compute the least fixed point so a sequence can still reach a clean
+    // method through a recursive element type.
+    let mut live: BTreeSet<_> = result
+        .iter()
+        .filter(|f| f.deferred || f.cleanup.is_some())
+        .map(|f| f.ty)
+        .collect();
+    loop {
+        let start = live.len();
+        for f in &result {
+            if f.fields.iter().any(|(field, _)| live.contains(&field.ty))
+                || f.sequence
+                    .as_ref()
+                    .is_some_and(|s| live.contains(&s.element))
+            {
+                live.insert(f.ty);
+            }
+        }
+        if live.len() == start {
+            break;
+        }
+    }
+    result.retain(|f| live.contains(&f.ty));
+    for f in &mut result {
+        f.fields.retain(|(field, _)| live.contains(&field.ty));
+        f.children = f.fields.iter().map(|(child, _)| child.ty.index()).collect();
+        if f.sequence
+            .as_ref()
+            .is_some_and(|s| !live.contains(&s.element))
+        {
+            f.sequence = None;
+        }
     }
     Ok(result)
 }

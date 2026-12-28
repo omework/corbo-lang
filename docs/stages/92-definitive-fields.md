@@ -13,7 +13,7 @@ struct Holder {
     count: i64;
 
     new(item: retain Item, count: i64)
-    #(return: item) {
+        from item {
         self.value = item;
         self.count = count;
     }
@@ -50,7 +50,7 @@ can also use a Field component, so the component spelling alone is insufficient.
 2. The check uses `temporary_when` from finalization. Any outstanding predecessor
    on a reachable incoming position rejects installation. Traversal follows the
    same active children and result-resource memberships as return conformance.
-   A tuple returned with `#(return: (a, b))` can carry both inputs without fixing
+   A tuple returned with `from (a, b)` can carry both inputs without fixing
    their physical order. Neither obligation disappears on assignment.
 3. Rejection precedes the prior occupant's cleanup. The primitive transaction
    rolls back staged transfers, bindings and temporary identities. The diagnostic

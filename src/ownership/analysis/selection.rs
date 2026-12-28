@@ -136,6 +136,43 @@ fn verify(
         return Err(Invalid("no matching indexed selection"));
     }
 
+    // Forwarding to the same checked projection preserves its footprint
+    // when the sequence and all key inputs occupy the very same formals.
+    // Exempt only those individual names, never the rest of the call.
+    for step in code.graph.blocks.iter().flat_map(|b| &b.instructions) {
+        let FlowInstruction::Invoke { callee, .. } = &step.instruction else {
+            continue;
+        };
+        if callee != &code.key {
+            continue;
+        }
+        let Some(call) = program
+            .node(step.node)
+            .and_then(|n| n.as_any().downcast_ref::<ast::CallExpression>())
+        else {
+            continue;
+        };
+        if call.arguments.len() != code.parameters.len() {
+            continue;
+        }
+        let mut names = Vec::new();
+        for (formal, actual) in code.parameters.iter().zip(&call.arguments) {
+            let LabelOrigin::Binding(name) = formal.origin else {
+                continue;
+            };
+            if inputs.contains(&name)
+                && matches!(actual.value, E::Name(_))
+                && let Some(id) = actual.value.node_id()
+                && program.resolutions().get(id) == Some(name)
+            {
+                names.push(id);
+            }
+        }
+        if names.len() == inputs.len() {
+            verified.extend(names);
+        }
+    }
+
     // A second use outside a verified projection could mutate an input
     // before selection or observe a different, currently masked element.
     let decl = program
@@ -278,6 +315,9 @@ pub(super) fn prepare(
             .iter()
             .flat_map(|c| c.alternatives.iter().flatten())
         {
+            if !source.captures.is_empty() {
+                continue;
+            }
             if let Some(key) = &source.unique {
                 let fixed = verify(
                     program,

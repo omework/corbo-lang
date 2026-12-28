@@ -1893,16 +1893,23 @@ fn explicit_unit_components_keep_their_cst_and_source_locations() {
 /// each input source/range. The builder records the declaration without executing
 /// the body or interpreting a source name as a resolved parameter identity.
 #[test]
-fn provisional_return_annotation_preserves_suffix_syntax_and_locations() {
+fn return_clauses_preserves_suffix_syntax_and_locations() {
     let source =
-        "fn choose(flag:bool,a:Data,b:Data) Data\n#(return: a | b) {if flag{return a;}return b;}";
+        "fn choose(flag:bool,a:Data,b:Data) Data\nfrom a | b {if flag{return a;}return b;}";
     let Item::Function(function) = Builder::new()
         .item(&cst("function_definition", source))
         .unwrap()
     else {
         panic!()
     };
-    let annotation = function.header.return_annotation.as_ref().unwrap();
+    let annotation = function
+        .header
+        .return_clauses
+        .as_ref()
+        .unwrap()
+        .clauses
+        .first()
+        .unwrap();
     assert_eq!(annotation.relationship, ReturnRelationship::OneOf);
     assert_eq!(
         annotation
@@ -1913,21 +1920,35 @@ fn provisional_return_annotation_preserves_suffix_syntax_and_locations() {
         vec!["a", "b"]
     );
     assert_eq!(annotation.span.line, 2);
-    assert_eq!(annotation.syntax.production_name(), "return_annotation");
+    assert_eq!(annotation.syntax.production_name(), "return_clause");
     let method = cst(
         "method_definition",
-        "fn pair(self,b:Data)(Data,Data) #(return: (self,b)){return (self,b);}",
+        "fn pair(self,b:Data)(Data,Data) from (self,b){return (self,b);}",
     );
     let mut cursor = Cursor::new(&method);
     let header = Builder::new()
         .method_header(cursor.expect("method_header_definition").unwrap())
         .unwrap();
     assert_eq!(
-        header.return_annotation.as_ref().unwrap().relationship,
+        header
+            .return_clauses
+            .as_ref()
+            .unwrap()
+            .clauses
+            .first()
+            .unwrap()
+            .relationship,
         ReturnRelationship::Together
     );
     assert_eq!(
-        header.return_annotation.as_ref().unwrap().sources[0]
+        header
+            .return_clauses
+            .as_ref()
+            .unwrap()
+            .clauses
+            .first()
+            .unwrap()
+            .sources[0]
             .path
             .segments[0]
             .text,
@@ -1944,15 +1965,12 @@ fn provisional_return_self_has_unique_shared_productions() {
         ("TYPE", "Self"),
         ("source_file", "struct Item{const VALUE:usize=Self::SIZE;}"),
         ("return_source", "self"),
-        ("return_annotation", "#(return:self)"),
+        ("return_clauses", "from self"),
         ("expression", "self"),
-        (
-            "method_header_definition",
-            "fn keep(self)Self #(return:self)",
-        ),
+        ("method_header_definition", "fn keep(self)Self from self"),
         (
             "method_definition",
-            "fn keep(self)Self #(return:self){return self;}",
+            "fn keep(self)Self from self{return self;}",
         ),
     ] {
         cst(root, source);
@@ -1964,14 +1982,21 @@ fn provisional_return_self_has_unique_shared_productions() {
 /// and siblings using saved resolution, not parse a joined path string again.
 #[test]
 fn provisional_return_field_paths_keep_segment_and_source_locations() {
-    let source = "fn pair(a:Left,b:Right)(Item,Item)\n#(return:(a.left,b.right.deep)){return (a.left,b.right.deep);}";
+    let source = "fn pair(a:Left,b:Right)(Item,Item)\nfrom (a.left,b.right.deep){return (a.left,b.right.deep);}";
     let Item::Function(function) = Builder::new()
         .item(&cst("function_definition", source))
         .unwrap()
     else {
         panic!()
     };
-    let annotation = function.header.return_annotation.as_ref().unwrap();
+    let annotation = function
+        .header
+        .return_clauses
+        .as_ref()
+        .unwrap()
+        .clauses
+        .first()
+        .unwrap();
     assert_eq!(annotation.relationship, ReturnRelationship::Together);
     for (path, expected) in annotation.sources.iter().zip(["a.left", "b.right.deep"]) {
         assert_eq!(&source[path.span.start..path.span.end], expected);
@@ -1996,25 +2021,25 @@ fn provisional_return_field_paths_keep_segment_and_source_locations() {
 /// fields, joint groups and callable headers. It must not survive as ignored AST
 /// metadata or be accepted only by one declaration form.
 #[test]
-fn return_annotations_reject_removed_when_clauses() {
+fn return_clauses_reject_removed_when_clauses() {
     let mut grammar = crate::grammar::Parser::new(include_str!("../../corbo.ebnf"));
     grammar.parse().unwrap();
     for (root, input) in [
-        ("return_annotation", "#(return:a when flag)"),
-        ("return_annotation", "#(return:a when flag|b when !flag)"),
-        ("return_annotation", "#(return:self.left when self.flag)"),
-        ("return_annotation", "#(return:(a when flag,b))"),
+        ("return_clauses", "from a when flag"),
+        ("return_clauses", "from a when flag|b when !flag"),
+        ("return_clauses", "from self.left when self.flag"),
+        ("return_clauses", "from (a when flag,b)"),
         (
             "function_header_definition",
-            "fn choose(flag:bool,a:Data)Data #(return:a when flag)",
+            "fn choose(flag:bool,a:Data)Data from a when flag",
         ),
         (
             "method_header_definition",
-            "fn choose(self)Self #(return:self when self.flag)",
+            "fn choose(self)Self from self when self.flag",
         ),
         (
             "source_file",
-            "struct Item{new(flag:bool,value:i64) #(return:value when flag){}}",
+            "struct Item{new(flag:bool,value:i64) from value when flag{}}",
         ),
     ] {
         let mut source = crate::cst::consumer::Source::new(input);
@@ -2030,15 +2055,22 @@ fn return_annotations_reject_removed_when_clauses() {
 /// Removing the guard spelling must leave ordinary input names intact, with the
 /// same source provenance and path representation as any other return source.
 #[test]
-fn return_annotations_accept_when_as_an_ordinary_source_name() {
-    let source = "fn identity(when:Data)Data\n#(return:when){return when;}";
+fn return_clauses_accept_when_as_an_ordinary_source_name() {
+    let source = "fn identity(when:Data)Data\nfrom when{return when;}";
     let Item::Function(function) = Builder::new()
         .item(&cst("function_definition", source))
         .unwrap()
     else {
         panic!()
     };
-    let annotation = function.header.return_annotation.as_ref().unwrap();
+    let annotation = function
+        .header
+        .return_clauses
+        .as_ref()
+        .unwrap()
+        .clauses
+        .first()
+        .unwrap();
     assert_eq!(annotation.sources.len(), 1);
     let input = &annotation.sources[0].path;
     assert_eq!(input.segments[0].text, "when");
@@ -2047,15 +2079,71 @@ fn return_annotations_accept_when_as_an_ordinary_source_name() {
 }
 
 #[test]
-fn scoped_selection_preserves_the_key_and_requires_a_partial_path() {
-    let source = "fn get(data:[i64],i:usize)i64\n#(return: partial data in scope(i%2: unique)){return data[i%2];}";
+fn old_result_annotations_are_rejected_on_every_header() {
+    let mut grammar = crate::grammar::Parser::new(include_str!("../../corbo.ebnf"));
+    grammar.parse().unwrap();
+    for (production, invalid) in [
+        ("function_definition", "fn get(x:T)T #(return:x){return x;}"),
+        (
+            "method_definition",
+            "fn get(self)T #(return:self.x){return self.x;}",
+        ),
+        ("constructor_definition", "new(x:T) #(return:x){self.x=x;}"),
+    ] {
+        let mut source = crate::cst::consumer::Source::new(invalid);
+        assert!(
+            crate::cst::consumer::Parser::new(grammar.grammar.clone(), &mut source)
+                .parse_production(production)
+                .is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn return_clause_words_are_contextual_and_keep_group_boundaries() {
+    let source = "fn get(from:T,leaves:T,data:Box)(T,T,T) from from|leaves, leaves data - (.a,.b){return (from,data.a,data.b);}";
     let Item::Function(function) = Builder::new()
         .item(&cst("function_definition", source))
         .unwrap()
     else {
         panic!()
     };
-    let annotation = function.header.return_annotation.as_ref().unwrap();
+    let suffix = function.header.return_clauses.unwrap();
+    let [one, both] = suffix.clauses.as_slice() else {
+        panic!()
+    };
+    assert_eq!(one.relationship, ReturnRelationship::OneOf);
+    assert_eq!(one.sources.len(), 2);
+    assert_eq!(both.relationship, ReturnRelationship::Leaves);
+    assert_eq!(both.sources.len(), 2);
+    for (selected, name) in both.sources.iter().zip(["a", "b"]) {
+        assert_eq!(selected.path.segments[0].text, "data");
+        assert_eq!(selected.path.segments[1].text, name);
+    }
+    assert_eq!(
+        raw_syntax(&suffix.syntax).trim(),
+        "from from|leaves, leaves data - (.a,.b)"
+    );
+}
+
+#[test]
+fn scoped_selection_preserves_the_key_and_requires_a_partial_path() {
+    let source = "fn get(data:[i64],i:usize)i64\nleaves data - [i%2]{return data[i%2];}";
+    let Item::Function(function) = Builder::new()
+        .item(&cst("function_definition", source))
+        .unwrap()
+    else {
+        panic!()
+    };
+    let annotation = function
+        .header
+        .return_clauses
+        .as_ref()
+        .unwrap()
+        .clauses
+        .first()
+        .unwrap();
     let input = &annotation.sources[0];
     assert!(input.partial);
     assert_eq!(input.path.segments[0].text, "data");
@@ -2064,19 +2152,22 @@ fn scoped_selection_preserves_the_key_and_requires_a_partial_path() {
     };
     assert_eq!(key.operator.kind, BinaryOperatorKind::Remainder);
     assert_eq!(key.span.line, 2);
-    assert_eq!(input.syntax.production_name(), "return_source");
+    assert_eq!(input.syntax.production_name(), "return_selection");
 
     let mut grammar = crate::grammar::Parser::new(include_str!("../../corbo.ebnf"));
     grammar.parse().unwrap();
     for invalid in [
-        "#(return:data in scope(i:unique))",
-        "#(return:partial data in scope(unique:i))",
-        "#(return:partial data in scope(i))",
+        "#(return:data)",
+        "leaves data - [i: unique]",
+        "leaves data - []",
     ] {
         let mut source = crate::cst::consumer::Source::new(invalid);
-        assert!(crate::cst::consumer::Parser::new(grammar.grammar.clone(), &mut source)
-            .parse_production("return_annotation")
-            .is_err(), "{invalid}");
+        assert!(
+            crate::cst::consumer::Parser::new(grammar.grammar.clone(), &mut source)
+                .parse_production("return_clauses")
+                .is_err(),
+            "{invalid}"
+        );
     }
 }
 
@@ -2145,7 +2236,13 @@ fn inherits_suffix_preserves_the_receiver_and_source_location() {
     let header = Builder::new()
         .method_header(cursor.expect("method_header_definition").unwrap())
         .unwrap();
-    let clause = header.return_annotation.as_ref().unwrap();
+    let clause = header
+        .return_clauses
+        .as_ref()
+        .unwrap()
+        .clauses
+        .first()
+        .unwrap();
     assert_eq!(clause.relationship, ReturnRelationship::Inherits);
     assert_eq!(clause.sources.len(), 1);
     assert_eq!(clause.sources[0].path.segments[0].text, "self");

@@ -4,7 +4,7 @@ use super::*;
 use crate::ownership::Component;
 
 impl Lowerer<'_> {
-    pub(super) fn runtime_disposition(
+    pub(super) fn binding_disposition(
         &self,
         source: &crate::ownership::Place,
         path: &[Component],
@@ -18,7 +18,7 @@ impl Lowerer<'_> {
         Ok(Disposition::Value { source, guards })
     }
 
-    pub(super) fn runtime_cleanup_disposition(
+    pub(super) fn cleanup_disposition(
         &self,
         source: &crate::ownership::Place,
         replacement: Option<&crate::ownership::Place>,
@@ -31,10 +31,10 @@ impl Lowerer<'_> {
             .filter(|root| root.slot == source.slot && source.path.starts_with(&root.path))
             .cloned()
             .unwrap_or_else(|| crate::ownership::Place::whole(source.slot));
-        let mut values = vec![self.runtime_disposition(&current, &[], types)?];
+        let mut values = vec![self.binding_disposition(&current, &[], types)?];
         for projection in &source.path[current.path.len()..] {
             current.path.push(projection.clone());
-            values.push(self.runtime_disposition(&current, &[], types)?);
+            values.push(self.binding_disposition(&current, &[], types)?);
         }
         Ok(Disposition::All(values))
     }

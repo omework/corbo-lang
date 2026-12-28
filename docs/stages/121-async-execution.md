@@ -40,7 +40,7 @@ continue. The application chooses a provider at each call site.
    stored acquisitions throughout its capture tree. A temporary hidden inside
    that tree is rejected even if the caller immediately waits. Both std launch
    adapters check the result's send status using an ordinary typed parameter.
-   Babi's completion adapter declares `#(return: partial future)`. The checker
+   Babi's completion adapter forwards the awaited result without a frame source clause. The checker
    opens the consumed Future's input slots and applies its saved result contract.
    A job that returns an owned capture transfers that value to the waiter.
 4. Memory planning matches the concrete signature including the input and result

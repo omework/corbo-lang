@@ -120,7 +120,7 @@ entière. Ses champs restent sa propriété définitive.
 
 ### Résultats composites et itérateurs
 
-Une annotation `#(return: ...)` décrit les origines permises du résultat.
+Une clause `from …` décrit les origines permises du résultat.
 Elle ne permet pas à un constructeur de stocker dans un champ une valeur
 à restituer à l’appelant.
 
@@ -128,7 +128,7 @@ Le suivi par composant reste nécessaire pour un résultat comme ce tuple.
 
 ```corbo
 fn pack(a: Item, b: Item) (Item, Item, Item)
-#(return: (a, b)) {
+    from (a, b) {
     return (a, b, Item::new());
 }
 

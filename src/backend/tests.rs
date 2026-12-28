@@ -340,26 +340,25 @@ fn replacement_cleanup_checks_the_retiring_field_without_requiring_owned_self() 
                 == "reset"
         })
         .unwrap();
-    let (field, checks) = reset
+    let field = reset
         .blocks
         .iter()
         .flat_map(|b| &b.instructions)
         .find_map(|i| match &i.instruction {
             Instruction::Cleanup {
                 source,
-                disposition: Disposition::All(checks),
+                disposition: Disposition::Definitive(true),
                 ..
             }
             | Instruction::Finalize {
                 source,
-                disposition: Disposition::All(checks),
+                disposition: Disposition::Definitive(true),
                 ..
-            } if source.fields.len() == 1 => Some((source, checks)),
+            } if source.fields.len() == 1 => Some(source),
             _ => None,
         })
         .expect("replacement must retire the original leaf");
     assert_eq!(field.slot, reset.parameters[0]);
-    assert!(matches!(checks.as_slice(), [Disposition::Value { source, .. }] if source == field));
 }
 
 #[test]

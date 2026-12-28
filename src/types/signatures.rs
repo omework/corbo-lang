@@ -63,6 +63,9 @@ pub enum AcquisitionKey {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ReturnSource {
     pub parameter: usize,
+    /// Input positions of opened Futures, from the outer formal to the
+    /// underlying async callable. Empty for written Corbo source paths.
+    pub captures: Vec<usize>,
     /// Declaration identities, never lexical spellings or byte offsets.
     pub fields: Vec<SymbolId>,
     pub partial: bool,
@@ -72,6 +75,7 @@ impl ReturnSource {
     pub fn input(parameter: usize) -> Self {
         Self {
             parameter,
+            captures: vec![],
             fields: vec![],
             partial: false,
             unique: None,
@@ -99,7 +103,7 @@ pub struct FunctionSignature {
     /// None preserves source omission, which semantically denotes Unit.
     pub return_type: Option<TypeId>,
     pub is_async: bool,
-    pub return_annotation: Option<NodeId>,
+    pub return_clauses: Option<NodeId>,
     pub return_contract: ReturnContract,
 }
 

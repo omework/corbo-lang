@@ -25,7 +25,7 @@ struct Entry {
     previous: usize;
 
     new(key: retain K, item: retain V, previous: read usize)
-    #(return: key) {
+        from key {
         self.key = key;
         self.item = item;
         self.previous = previous;

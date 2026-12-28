@@ -39,7 +39,7 @@ pub struct Connection {
     pub fn descriptor(self: read) u64 { return socket_descriptor(self.inner); }
 
     new(inner: retain PlatformSocket, local: retain SocketAddr, remote: retain SocketAddr)
-    #(return: (inner,local,remote)) {
+        from (inner, local, remote) {
         let descriptor = socket_descriptor(inner);
         self.writer = WriteHalf::new(descriptor);
         self.reader = ReadHalf::new(descriptor);
@@ -50,7 +50,7 @@ pub struct Connection {
 
     /// Both acquisitions end with their holders. The socket stays in place.
     pub fn split(self) (ReadHalf,WriteHalf)
-    #(return: (self.reader,self.writer)) {
+        leaves self - (.reader, .writer) {
         return (self.reader,self.writer);
     }
 
@@ -85,7 +85,7 @@ pub struct Listener {
     local: SocketAddr;
 
     new(inner: retain PlatformSocket, local: retain SocketAddr)
-    #(return: (inner,local)) {
+        from (inner, local) {
         self.inner = inner;
         self.local = local;
     }

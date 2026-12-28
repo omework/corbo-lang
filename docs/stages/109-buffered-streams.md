@@ -28,7 +28,7 @@ use std::io::buffered::BufReader;
 ```
 
 The caller creates the handle. Both `new` and the compatibility spelling
-`from_tcp` take `stream: retain Handle<T>` and declare `#(return: stream)`.
+`from_tcp` take `stream: retain Handle<T>` and declare `from stream`.
 The adapter owns the handle and the window definitively under CORE-07.
 The handle acquires the original stream temporarily. Its scope limit and
 `!send` propagate to the adapter. A call such as `self.stream.read(...)`

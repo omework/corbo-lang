@@ -1,7 +1,7 @@
 //! Normalize recognized annotation payloads into located AST components.
 //! This module checks shape, delimiters and supported spellings but performs no
 //! configuration evaluation, type lookup or ownership execution. In particular
-//! return annotations preserve declared relationships without inspecting bodies,
+//! result clauses preserve declared relationships without inspecting bodies,
 //! and recognized lock syntax remains subject to explicit later support checks.
 
 use super::*;
@@ -9,86 +9,108 @@ use super::*;
 /// Build structured annotation payloads; leave target selection, signature registration and policy
 /// support to later passes.
 impl Builder {
-    /// Preserve a single inheritance input or the provisional suffix's grouped
-    /// formal/self field paths. Source relationships contain no conditional clauses.
-    /// The builder neither resolves sources to parameters nor infers relationships
-    /// from the implementation body; later conformance checks the declared promise.
-    pub(super) fn return_annotation(&self, node: &cst::Node) -> Result<ReturnAnnotation> {
-        let mut suffix = Cursor::new(node);
-        if suffix.take("INHERITS").is_some() {
-            let input = suffix.expect("inherited_input")?;
-            suffix.finish()?;
-            return Ok(ReturnAnnotation {
-                relationship: ReturnRelationship::Inherits,
-                sources: vec![ReturnSource {
-                    path: self.return_path(input)?,
-                    partial: false,
-                    unique: None,
-                    syntax: input.clone(),
-                    node_id: None,
-                    scope_id: None,
-                    span: input.span(),
-                }],
-                syntax: node.clone(),
-                node_id: None,
-                scope_id: None,
-                span: node.span(),
-            });
-        }
-        let mut cursor = prefix(node, "return", true)?;
-        let relation = cursor.expect("return_relationship")?;
-        let mut parts = Cursor::new(relation);
-        let relationship = if parts.take("LEFT_PARENT").is_some() {
-            ReturnRelationship::Together
-        } else {
-            ReturnRelationship::OneOf
-        };
-        let mut sources = vec![];
+    /// Keep clause boundaries so a comma inside a group cannot change which
+    /// sources are alternatives. All operands come from the recognized CST.
+    pub(super) fn return_clauses(&self, node: &cst::Node) -> Result<ReturnClauses> {
+        let mut cursor = Cursor::new(node);
+        let mut clauses = vec![];
         loop {
-            let source = parts.expect("return_source")?;
-            let mut item = Cursor::new(source);
-            let partial = item.take("RETURN_PARTIAL").is_some();
-            let path = self.return_path(item.expect("return_path")?)?;
-            let unique = if let Some(scope) = item.take("return_scope") {
-                let mut key = Cursor::new(scope);
-                key.expect("IN")?;
-                key.expect("SCOPE")?;
-                key.expect("LEFT_PARENT")?;
-                let expression = self.expression(key.expect("expression")?)?;
-                key.expect("COLON")?;
-                key.expect("RETURN_UNIQUE")?;
-                key.expect("RIGHT_PARENT")?;
-                key.finish()?;
-                Some(expression)
-            } else {
-                None
-            };
-            item.finish()?;
-            sources.push(ReturnSource {
-                path,
-                partial,
-                unique,
-                syntax: source.clone(),
-                node_id: None,
-                scope_id: None,
-                span: source.span(),
-            });
-            let separator = if relationship == ReturnRelationship::Together {
-                "COMMA"
-            } else {
-                "PIPE"
-            };
-            if parts.take(separator).is_none() {
+            let item = cursor.expect("return_clause")?;
+            clauses.push(self.return_clause(item)?);
+            if cursor.take("COMMA").is_none() {
                 break;
             }
         }
-        if relationship == ReturnRelationship::Together {
-            parts.expect("RIGHT_PARENT")?;
+        cursor.finish()?;
+        Ok(ReturnClauses {
+            clauses,
+            syntax: node.clone(),
+            node_id: None,
+            scope_id: None,
+            span: node.span(),
+        })
+    }
+
+    fn return_clause(&self, node: &cst::Node) -> Result<ReturnClause> {
+        let mut suffix = Cursor::new(node);
+        let mut sources = Vec::new();
+        let kind;
+        let mut add = |item: &cst::Node, path, unique: Option<Expression>| {
+            sources.push(ReturnSource {
+                path,
+                partial: unique.is_some(),
+                unique,
+                syntax: item.clone(),
+                node_id: None,
+                scope_id: None,
+                span: item.span(),
+            });
+        };
+        if suffix.take("INHERITS").is_some() {
+            kind = ReturnRelationship::Inherits;
+            let input = suffix.expect("return_input")?;
+            add(input, self.return_path(input)?, None);
+        } else if suffix.take("LEAVES").is_some() {
+            kind = ReturnRelationship::Leaves;
+            let input = suffix.expect("return_input")?;
+            suffix.expect("MINUS")?;
+            let mut parts = Cursor::new(suffix.expect("return_subtraction")?);
+            let grouped = parts.take("LEFT_PARENT").is_some();
+            loop {
+                let item = parts.expect("return_selection")?;
+                let mut selection = Cursor::new(item);
+                // Resolve the root and every field exactly as for `from a.b`.
+                let mut path = self.return_path(input)?;
+                while selection.take("DOT").is_some() {
+                    path.segments
+                        .push(self.identifier(selection.expect("NAME")?)?);
+                }
+                let key = if let Some(index) = selection.take("index_access") {
+                    let mut index = Cursor::new(index);
+                    index.expect("LEFT_BRACKET")?;
+                    let key = self.expression(index.expect("expression")?)?;
+                    index.expect("RIGHT_BRACKET")?;
+                    index.finish()?;
+                    Some(key)
+                } else {
+                    None
+                };
+                selection.finish()?;
+                add(item, path, key);
+                if parts.take("COMMA").is_none() {
+                    break;
+                }
+            }
+            if grouped {
+                parts.expect("RIGHT_PARENT")?;
+            }
+            parts.finish()?;
+        } else {
+            suffix.expect("FROM")?;
+            let mut parts = Cursor::new(suffix.expect("return_relationship")?);
+            let grouped = parts.take("LEFT_PARENT").is_some();
+            kind = if grouped {
+                ReturnRelationship::Together
+            } else {
+                ReturnRelationship::OneOf
+            };
+            loop {
+                let item = parts.expect("return_source")?;
+                let mut part = Cursor::new(item);
+                add(item, self.return_path(part.expect("return_path")?)?, None);
+                part.finish()?;
+                if parts.take(if grouped { "COMMA" } else { "PIPE" }).is_none() {
+                    break;
+                }
+            }
+            if grouped {
+                parts.expect("RIGHT_PARENT")?;
+            }
+            parts.finish()?;
         }
-        parts.finish()?;
-        end(cursor)?;
-        Ok(ReturnAnnotation {
-            relationship,
+        suffix.finish()?;
+        Ok(ReturnClause {
+            relationship: kind,
             sources,
             syntax: node.clone(),
             node_id: None,

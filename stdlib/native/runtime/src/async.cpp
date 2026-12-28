@@ -652,7 +652,7 @@ extern "C" uint32_t corbo_task_take(CorboTask h, CorboTaskResult *result) noexce
     auto ctx = context(r, t);
     try {
       t->definition->callbacks.take(pointer(t->frame_stack, t->frame), &ctx, result);
-      if (result->is_constant > 1 || result->definitive > 1 || (result->is_constant && result->stack))
+      if (result->is_constant > 1 || (result->is_constant && result->stack))
         corbo::fail("invalid constant result metadata");
       if (result->stack) {
         auto binding=corbo_address_binding(result->stack,result->address);

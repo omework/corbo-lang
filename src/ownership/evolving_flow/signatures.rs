@@ -69,6 +69,14 @@ where
                         .and_then(|table| table.get(parameter.ty))
                         .ok_or_else(|| gap("missing saved formal input shape"))?;
                     let mut place = Place::whole(parameter.slot);
+                    for &index in &source.captures {
+                        let part = Component::Index(index as u64);
+                        place = place.component(part);
+                        shape = shape
+                            .children
+                            .get(&part)
+                            .ok_or_else(|| gap("missing forwarded capture"))?;
+                    }
                     // The owner can itself be a field. In w.data.bytes the
                     // caller acquires that entire path, but only .bytes is
                     // relative to a returned Data descriptor.
@@ -277,39 +285,6 @@ where
                     .iter()
                     .map(|p| engine.operand_evolving(state, &Place::whole(p.slot)))
                     .collect::<Result<Vec<_>, _>>()?;
-                // A consumed executable can return one of its owned captures.
-                // Its public partial source is the Future. Open it exactly as
-                // for an ordinary wait and apply its saved output interface to
-                // the capture slots. Projecting a temporary receipt here
-                // would incorrectly owe restitution to a consumed descriptor.
-                let owned_future = match contract.alternatives.as_slice() {
-                    [group]
-                        if group.len() == 1
-                            && group[0].partial
-                            && group[0].fields.is_empty()
-                            && group[0].unique.is_none() =>
-                    {
-                        let input = &code.parameters[group[0].parameter];
-                        match engine.types.get(input.ty) {
-                            Some(crate::types::Type::Future(future))
-                                if input.contract.retain
-                                    && input.contract.send
-                                    && future.return_type == code.return_type =>
-                            {
-                                let key = BodyKey {
-                                    declaration: future.declaration,
-                                    arguments: future.arguments.clone(),
-                                };
-                                self.effects
-                                    .entries
-                                    .get(&key)
-                                    .map(|child| (input.slot, child.clone()))
-                            }
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                };
                 let mut next = code
                     .parameters
                     .iter()
@@ -318,7 +293,19 @@ where
                     .map_or(0, |v| v + 1);
                 let mut effective = contract;
                 let mut operands = formal;
-                if let Some((input, ref child)) = owned_future {
+                let mut forwarded = key;
+                let mut slots = Vec::new();
+                while let Some((formal, child_key)) = self.effects.completions.get(forwarded) {
+                    let input = if forwarded == key {
+                        code.parameters[*formal].slot
+                    } else {
+                        slots[*formal]
+                    };
+                    let child = self
+                        .effects
+                        .entries
+                        .get(child_key)
+                        .ok_or_else(|| gap("missing completed Future body"))?;
                     let child_contract = child
                         .return_contract
                         .as_ref()
@@ -347,11 +334,16 @@ where
                         .map(|&s| engine.operand_evolving(state, &Place::whole(s)))
                         .collect::<Result<Vec<_>, _>>()?;
                     effective = child_contract;
+                    forwarded = child_key;
+                    slots = outputs;
+                    if self.effects.completions.contains_key(forwarded) {
+                        continue;
+                    }
                     sources.clear();
                     for group in &effective.alternatives {
                         let mut mapped = vec![];
                         for source in group {
-                            let mut place = Place::whole(outputs[source.parameter]);
+                            let mut place = Place::whole(slots[source.parameter]);
                             let mut ty = child.parameters[source.parameter].ty;
                             for &symbol in &source.fields {
                                 let field = Component::Field(symbol);

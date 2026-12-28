@@ -305,7 +305,7 @@ impl Diagnostic {
                     d.associate(
                         map,
                         p,
-                        sig.return_annotation.unwrap_or(sig.header),
+                        sig.return_clauses.unwrap_or(sig.header),
                         "return contract declared here",
                     )
                 }

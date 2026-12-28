@@ -11,7 +11,7 @@ pub struct PublicKey {
     point: Point;
 
     new(point: retain Point)
-    #(return: point) {
+        from point {
         self.point = point;
     }
 

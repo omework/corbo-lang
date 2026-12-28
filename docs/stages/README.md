@@ -8,7 +8,7 @@ failure behavior, and relevant tests. Planned work is identified explicitly.
 
 | Component | Input | Output | Documentation |
 | --- | --- | --- | --- |
-| Backend execution boundary | Validated placements, calls and cleanup decisions | Single binding interface for generated calls | [128 — Backend boundary](128-backend-boundary.md) |
+| Backend execution boundary | Validated placements, calls and cleanup decisions | Compiled cleanup paths and physical operands | [128 — Backend boundary](128-backend-boundary.md) |
 | Constraint inheritance | `inherits` suffix and resolved input | Guarded masking membership and ordinary result placement | [127 — Inheritance](127-inherits.md) |
 | Grammar preparation | EBNF text | `grammar::Grammar` | [01 — Grammar](01-grammar.md) |
 | Source reader | Source text | Located, buffered `cst::Char` values | [02 — Source](02-source.md) |
@@ -242,7 +242,7 @@ defines the validation architecture; state storage alone is not a proof.
 | Evolving scope state | Existing ownership identities, value predicates and validated primitive contracts | Normal evolving flow, conditional stacks, recursive field equations, saved proof consumers and touched-entry rollback; no production case enumeration or instruction snapshots | [80 — Evolving scope state](80-evolving-scope-state.md) |
 | Callable state functions | Saved typed primitive graphs and formal parameter positions | Initial restitution/retain/direct-forwarding maps, separate body proofs, saved call receipts and dependency-first checking; general mappings deferred | [81 — Callable state functions](81-callable-state-functions.md) |
 | Callable level analysis | Saved boundary candidates and typed callable graphs | Main-first frontiers, deferred proof dependencies, fresh invocation-local construction entries and strict no-callee-walk draft; production cutover blocked on general proof composition | [82 — Callable levels](82-callable-levels.md) |
-| Provisional return relationships | Signature/annotation and saved guarded body proof | Resolved input relationships through callable/call types, common conformance certificates and native execution; field and independent-path details pending | [83 — Return annotations](83-return-annotations.md) |
+| Result clauses | Resolved signatures and guarded body proofs | `from`, `leaves`, `inherits`, exact selections, forwarded completions and native execution | [83 — Result clauses](83-return-annotations.md) |
 
 - [84 — Semantic ownership and physical consumer preparation](84-semantic-ownership-boundary.md)
 

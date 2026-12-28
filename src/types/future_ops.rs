@@ -84,12 +84,8 @@ pub(crate) fn forwarded_join(
         || !param.contract.retain
         || param.contract.read
         || param.contract.send
+        || sig.return_clauses.is_some()
         || sig.return_contract.caller_scoped
-        || sig.return_contract.alternatives
-            != [vec![ReturnSource {
-                partial: true,
-                ..ReturnSource::input(0)
-            }]]
     {
         return None;
     }

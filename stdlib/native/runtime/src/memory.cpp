@@ -23,7 +23,7 @@ struct CorboStack {
   };
   std::map<uint64_t, Lease> leases;
   // Reservation, absolute byte position and concrete target. Ordinary
-  // definitive inline values never allocate a record here.
+  // inline values never allocate a record here.
   std::map<std::tuple<uint64_t,uint64_t,uint64_t>,CorboOperand> bindings;
   // Current bounds use the ordinary binding table; only original growth
   // authority is additional metadata, never another mutable copy of current.
@@ -303,7 +303,7 @@ static uint64_t cell_position(CorboStack* s,CorboAddress a,CorboCell cell) {
 
 extern "C" void corbo_cell_set(CorboStack* s,CorboAddress a,CorboCell cell,CorboOperand source) noexcept try {
   if(source.is_constant) {
-    if(source.stack || !corbo::empty_address(source.address) || source.definitive)
+    if(source.stack || !corbo::empty_address(source.address))
       corbo::fail("invalid constant operand");
   } else if(source.stack || source.address.stack) {
     source.stack=storage(source.stack,source.address);
@@ -325,7 +325,8 @@ extern "C" void corbo_cell_set(CorboStack* s,CorboAddress a,CorboCell cell,Corbo
     }
   }
   const auto key=std::make_tuple(a.slot,at,cell.key);
-  if(!source.stack && !source.is_constant && source.definitive)
+  source.reserved=0;
+  if(!source.stack && !source.is_constant)
     s->bindings.erase(key);
   else
     s->bindings[key]=source;
@@ -334,7 +335,7 @@ extern "C" void corbo_cell_set(CorboStack* s,CorboAddress a,CorboCell cell,Corbo
 
 extern "C" CorboOperand corbo_cell_get(CorboStack* s,CorboAddress a,CorboCell cell) noexcept try {
   s=storage(s,a);
-  CorboOperand result{nullptr,{},0,0,1};
+  CorboOperand result{};
   {
     std::lock_guard<std::mutex> guard(s->lock);
     auto at=cell_position(s,a,cell);

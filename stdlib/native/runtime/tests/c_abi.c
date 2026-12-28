@@ -24,21 +24,21 @@ int main(void) {
   CorboOperand temporary = {stack, holder, 0, 0, 0};
   corbo_cell_set(stack, holder, field, temporary);
   CorboOperand saved = corbo_cell_get(stack, holder, field);
-  if (saved.stack || saved.definitive || saved.is_constant)
+  if (saved.stack || saved.is_constant)
     return 3;
-  temporary.definitive = 1;
+  temporary = (CorboOperand){0};
   corbo_cell_set(stack, holder, field, temporary);
   saved = corbo_cell_get(stack, holder, field);
-  if (saved.stack || !saved.definitive ||
+  if (saved.stack || saved.is_constant ||
       corbo_position_binding(stack, holder, 0).growth_limit.address.slot != value.slot)
     return 4;
   /* A one-byte position has room for only the value. */
   CorboAddress byte = corbo_stack_reserve(stack, 1, 1, 0);
   CorboCell tiny = {2, 0, 1, 1};
-  CorboOperand remote = {stack, byte, 0, 0, 1};
+  CorboOperand remote = {stack, byte, 0, 0, 0};
   corbo_cell_set(stack, holder, tiny, remote);
   saved = corbo_cell_get(stack, holder, tiny);
-  if (saved.address.slot != byte.slot || !saved.definitive)
+  if (saved.address.slot != byte.slot || saved.stack != stack)
     return 5;
   corbo_cell_set(stack, byte, tiny, remote);
   if (corbo_cell_get(stack, byte, tiny).stack)

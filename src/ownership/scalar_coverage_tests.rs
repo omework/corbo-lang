@@ -94,8 +94,8 @@ fn scalar_prefix_coverage_declines_writes_borrowed_inputs_calls_loops_and_aggreg
     let mut p = typed(concat!(
         "fn pure(x:read i64)i64{return x+1;}",
         "fn write(x:i64)i64{x+=1;return x+1;}",
-        "fn borrowed(x:i64)i64 #(return: x) {return x;}",
-        "fn retained(x:retain i64)i64 #(return: x) {return x;}",
+        "fn borrowed(x:i64)i64 from x {return x;}",
+        "fn retained(x:retain i64)i64 from x {return x;}",
         "fn call(x:i64)i64{return pure(x);}",
         "fn cycle(x:read i64)i64{while x<0{}return x+1;}",
         "fn pair(x:i64)(i64,i64){return(x,1);}",
@@ -305,7 +305,7 @@ fn scalar_prefix_coverage_preserves_complete_witnesses_in_an_ordinary_caller() {
 fn scalar_prefix_coverage_is_saved_per_concrete_generic_body() {
     let mut p = typed(concat!(
         "struct Data{value:i64;new(){self.value=1;}}",
-        "#(type:T)fn own(value:retain T)T #(return:value){let result=value;return result;}",
+        "#(type:T)fn own(value:retain T)T from value{let result=value;return result;}",
         "fn run(){let n=1;let a=own<i64>(n);let d=Data::new();let b=own<Data>(d);}"
     ));
     OwnershipAnalyzer::new().resolve(&mut p).unwrap();

@@ -65,6 +65,11 @@ from their current bits on each call. There is no language owner or datastack
 allocation fabricated for constants. The ownership constant policy remains
 provisional, to be challenged.
 
+[Stage 128](128-backend-boundary.md) resolves cleanup before emission.
+Removing ownership metadata leaves the placement, restricted access and
+non-null guarantees unchanged. Conditional return paths use the existing
+bounded binding or the completed continuation of a future.
+
 Corboc retains evaluation, construction, finalization, restitution, control flow
 and checked arithmetic operations. It does not implement a machine-level load or
 store elimination pass. GCC/Clang optimize the exposed accesses. A restriction is

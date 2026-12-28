@@ -458,8 +458,7 @@ fn nested_holders_keep_each_predecessor_masked_until_its_own_restitution() {
 
 #[test]
 fn narrow_reserves_a_result_descriptor_without_a_new_backing_region() {
-    let p =
-        planned("struct D{b:[u8];}fn part(d:read D)D #(return:d.b){return narrow(d,d.b[0..2]);}");
+    let p = planned("struct D{b:[u8];}fn part(d:read D)D from d.b{return narrow(d,d.b[0..2]);}");
     let plan = p.memory().unwrap().bodies().next().unwrap();
     assert!(plan.regions.is_empty());
     assert!(

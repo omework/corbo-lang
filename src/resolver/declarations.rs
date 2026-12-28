@@ -291,8 +291,8 @@ impl Pass {
         for parameter in &constructor.parameters {
             self.parameter(parameter, scope);
         }
-        if let Some(annotation) = &constructor.return_annotation {
-            self.return_annotation(annotation, scope);
+        if let Some(annotation) = &constructor.return_clauses {
+            self.return_clauses(annotation, scope);
         }
         self.visit(&constructor.body, scope);
         self.current_receiver = previous_receiver;
@@ -326,8 +326,8 @@ impl Pass {
         if let Some(ty) = &method.header.return_type {
             self.visit(ty.as_component(), scope);
         }
-        if let Some(annotation) = &method.header.return_annotation {
-            self.return_annotation(annotation, scope);
+        if let Some(annotation) = &method.header.return_clauses {
+            self.return_clauses(annotation, scope);
         }
         self.visit(&method.body, scope);
         self.current_receiver = previous_receiver;

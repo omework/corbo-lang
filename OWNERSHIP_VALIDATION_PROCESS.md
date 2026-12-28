@@ -1030,7 +1030,7 @@ Do not infer that every returned value is a permanent transfer.
 
 ```corbo
 fn wrap(value: str) (str, i64)
-#(return: value) {
+    from value {
     return (value, 1);
 }
 ```
@@ -1412,17 +1412,17 @@ is harmless.
 
 ### 10.0 Provisional declared return relationships
 
-[RETURN_CONTRACTS.md](RETURN_CONTRACTS.md) records the approved provisional
-`#(return: ...)` suffix. Its inputs describe identity/containment relationships
-available to callers from the interface. An omitted annotation describes an
+[RETURN_CONTRACTS.md](RETURN_CONTRACTS.md) records the `from`, `leaves` and
+`inherits` clauses. Their inputs describe ownership relationships
+available to callers from the interface. An omitted clause on an ordinary named callable describes an
 independent result. Body analysis verifies the declaration; it does not infer a
-richer public contract as a substitute for the annotation.
+richer public contract as a substitute for the signature.
 
 This definition-level contract may conservatively permit more paths than the
 body actually uses. Validate actual returns against the permitted alternatives;
 do not require all alternatives to occur. `a | b` is complete without specifying
 which flag chooses either source. Conditional `when` clauses have been removed:
-return annotations contain source paths and grouping only. A known input Boolean
+return clauses name possible sources, selections and groups. A known input Boolean
 does not identify the selected source from this declaration. Caller checks retain
 all permitted possibilities: while the result lives, neither potentially masked input can be
 accessed unconditionally. This conservative policy encourages clear ownership

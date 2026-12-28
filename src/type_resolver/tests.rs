@@ -561,9 +561,9 @@ fn absent_annotations_and_inferred_locals_are_preserved_without_body_inference()
 }
 
 #[test]
-fn provisional_return_annotations_resolve_to_declaration_parameter_positions() {
+fn return_clauses_resolve_to_declaration_parameter_positions() {
     let program = resolve(
-        "struct Data{new(){}}fn choose(flag:bool,a:Data,b:Data)Data #(return:a|b){if flag{return a;}return b;}",
+        "struct Data{new(){}}fn choose(flag:bool,a:Data,b:Data)Data from a|b{if flag{return a;}return b;}",
     );
     let signature = program.signature(root(&program, "choose")).unwrap();
     assert_eq!(
@@ -574,12 +574,16 @@ fn provisional_return_annotations_resolve_to_declaration_parameter_positions() {
         ]
     );
     let annotation = program
-        .node(signature.return_annotation.unwrap())
+        .node(signature.return_clauses.unwrap())
         .unwrap()
         .as_any()
-        .downcast_ref::<ast::ReturnAnnotation>()
+        .downcast_ref::<ast::ReturnClauses>()
         .unwrap();
-    for (source, parameter) in annotation.sources.iter().zip(&signature.parameters[1..]) {
+    for (source, parameter) in annotation.clauses[0]
+        .sources
+        .iter()
+        .zip(&signature.parameters[1..])
+    {
         assert_eq!(
             program.resolutions().get(id(source)),
             Some(parameter.symbol)
@@ -589,7 +593,7 @@ fn provisional_return_annotations_resolve_to_declaration_parameter_positions() {
             Some(parameter.declaration).and_then(|node| program.node_scopes().get(&node).copied())
         );
     }
-    let program = resolve("struct Data{new(){}fn keep(self)Self #(return:self){return self;}}");
+    let program = resolve("struct Data{new(){}fn keep(self)Self from self{return self;}}");
     let signature = program
         .signatures()
         .functions()
@@ -602,10 +606,10 @@ fn provisional_return_annotations_resolve_to_declaration_parameter_positions() {
 }
 
 #[test]
-fn provisional_return_annotation_rejects_unknown_outer_duplicate_and_unit_sources() {
+fn return_clauses_rejects_unknown_outer_duplicate_and_unit_sources() {
     for source in [
-        "fn f(value:i64)i64 #(return:missing){return value;}",
-        "fn outer()i64{return 1;}fn f()i64 #(return:outer){return 1;}",
+        "fn f(value:i64)i64 from missing{return value;}",
+        "fn outer()i64{return 1;}fn f()i64 from outer{return 1;}",
     ] {
         let mut program = Program::new(file(source));
         let errors = Resolver::new().resolve(&mut program).unwrap_err();
@@ -616,8 +620,8 @@ fn provisional_return_annotation_rejects_unknown_outer_duplicate_and_unit_source
         assert!(!program.is_resolved());
     }
     for source in [
-        "fn f(value:i64)i64 #(return:value|value){return value;}",
-        "fn f(value:i64) #(return:value){}",
+        "fn f(value:i64)i64 from value|value{return value;}",
+        "fn f(value:i64) from value{}",
     ] {
         let mut program = named(Program::new(file(source)));
         let errors = TypeResolver::new().resolve(&mut program).unwrap_err();
@@ -632,7 +636,7 @@ fn provisional_return_annotation_rejects_unknown_outer_duplicate_and_unit_source
 
 #[test]
 fn provisional_return_contract_is_saved_in_calls_and_checked_in_feature_signatures() {
-    let source = "#(type:T with {fn stay(self)Self #(return:self);})fn call(value:T)T #(return:value){return value.stay();}struct Data{new(){}fn stay(self)Self #(return:self){return self;}}fn main(){let item=Data::new();let result=call<Data>(item);}";
+    let source = "#(type:T with {fn stay(self)Self from self;})fn call(value:T)T from value{return value.stay();}struct Data{new(){}fn stay(self)Self from self{return self;}}fn main(){let item=Data::new();let result=call<Data>(item);}";
     let mut program = Program::new(file(source));
     Resolver::new().resolve(&mut program).unwrap();
     crate::type_analysis::TypeAnalyzer::new()
@@ -644,7 +648,7 @@ fn provisional_return_contract_is_saved_in_calls_and_checked_in_feature_signatur
         })
     }));
     let source = source.replace(
-        "struct Data{new(){}fn stay(self)Self #(return:self)",
+        "struct Data{new(){}fn stay(self)Self from self",
         "struct Data{new(){}fn stay(self)Self",
     );
     let mut program = Program::new(file(&source));
@@ -660,7 +664,7 @@ fn provisional_return_contract_is_saved_in_calls_and_checked_in_feature_signatur
 #[test]
 fn provisional_return_field_sources_save_exact_declaration_identities() {
     let program = resolve(
-        "struct Inner{left:i64;right:i64;}struct Outer{inner:Inner;}fn get(value:Outer)i64 #(return:value.inner.left|value.inner.right){return value.inner.left;}",
+        "struct Inner{left:i64;right:i64;}struct Outer{inner:Inner;}fn get(value:Outer)i64 from value.inner.left|value.inner.right{return value.inner.left;}",
     );
     let signature = program.signature(root(&program, "get")).unwrap();
     let alternatives = &signature.return_contract.alternatives;
@@ -683,9 +687,9 @@ fn provisional_return_field_sources_save_exact_declaration_identities() {
 #[test]
 fn provisional_return_field_sources_reject_unknown_nonfield_and_duplicate_paths() {
     for source in [
-        "struct Data{value:i64;}fn get(value:Data)i64 #(return:value.missing){return value.value;}",
-        "struct Data{value:i64;fn other()i64{return 1;}}fn get(value:Data)i64 #(return:value.other){return value.value;}",
-        "struct Data{value:i64;}fn get(value:Data)i64 #(return:value.value|value.value){return value.value;}",
+        "struct Data{value:i64;}fn get(value:Data)i64 from value.missing{return value.value;}",
+        "struct Data{value:i64;fn other()i64{return 1;}}fn get(value:Data)i64 from value.other{return value.value;}",
+        "struct Data{value:i64;}fn get(value:Data)i64 from value.value|value.value{return value.value;}",
     ] {
         let mut program = Program::new(file(source));
         Resolver::new().resolve(&mut program).unwrap();
@@ -705,7 +709,7 @@ fn provisional_return_field_sources_reject_unknown_nonfield_and_duplicate_paths(
 #[test]
 fn return_sources_save_canonical_positions_without_a_condition_mapping() {
     let program =
-        resolve("fn choose(flag:bool,a:i64,b:i64)i64 #(return:a|b){if flag{return a;}return b;}");
+        resolve("fn choose(flag:bool,a:i64,b:i64)i64 from a|b{if flag{return a;}return b;}");
     let signature = program.signature(root(&program, "choose")).unwrap();
     assert_eq!(
         signature.return_contract.alternatives,
@@ -718,7 +722,7 @@ fn return_sources_save_canonical_positions_without_a_condition_mapping() {
 
 #[test]
 fn return_sources_survive_generic_specialization_and_bound_method_calls() {
-    let source = "struct Data{flag:bool;left:i64;right:i64;new(){self.flag=true;self.left=1;self.right=2;}fn pick(self)i64 #(return:self.left|self.right){if self.flag{return self.left;}return self.right;}}#(type:T)fn choose(flag:read bool,a:T,b:T)T #(return:a|b){if flag{return a;}return b;}fn main()i64{let data=Data::new();{let method=data.pick;let n=method();}return choose(true,1,2);}";
+    let source = "struct Data{flag:bool;left:i64;right:i64;new(){self.flag=true;self.left=1;self.right=2;}fn pick(self)i64 from self.left|self.right{if self.flag{return self.left;}return self.right;}}#(type:T)fn choose(flag:read bool,a:T,b:T)T from a|b{if flag{return a;}return b;}fn main()i64{let data=Data::new();{let method=data.pick;let n=method();}return choose(true,1,2);}";
     let mut program = Program::new(file(source));
     Resolver::new().resolve(&mut program).unwrap();
     crate::type_analysis::TypeAnalyzer::new()
@@ -746,7 +750,7 @@ fn return_sources_survive_generic_specialization_and_bound_method_calls() {
 
 #[test]
 fn return_source_named_when_remains_an_ordinary_identifier() {
-    let program = resolve("fn identity(when:i64)i64 #(return:when){return when;}");
+    let program = resolve("fn identity(when:i64)i64 from when{return when;}");
     assert_eq!(
         program
             .signature(root(&program, "identity"))
@@ -764,7 +768,7 @@ fn partial_unique_signatures_keep_fields_positions_and_arithmetic() {
     let program = resolve(concat!(
         "struct Store{items:[i64];}",
         "fn at(store:Store,i:usize)i64\n",
-        "#(return: partial store.items in scope(i%2: unique)){return store.items[i%2];}"
+        "leaves store - .items[i%2]{return store.items[i%2];}"
     ));
     let signature = program.signature(root(&program, "at")).unwrap();
     let source = &signature.return_contract.alternatives[0][0];
@@ -784,9 +788,9 @@ fn partial_unique_signatures_keep_fields_positions_and_arithmetic() {
         ))
     );
     for source in [
-        "fn at(xs:[i64],flag:bool)i64 #(return:partial xs in scope(flag:unique)){return xs[0];}",
-        "fn at(xs:retain [i64],i:usize)i64 #(return:partial xs in scope(i:unique)){return xs[i];}",
-        "fn at(xs:[i64],i:usize)i64 #(return:partial xs in scope(i==0:unique)){return xs[i];}",
+        "fn at(xs:[i64],flag:bool)i64 leaves xs - [flag]{return xs[0];}",
+        "fn at(xs:retain [i64],i:usize)i64 leaves xs - [i]{return xs[i];}",
+        "fn at(xs:[i64],i:usize)i64 leaves xs - [i==0]{return xs[i];}",
     ] {
         let mut program = named(Program::new(file(source)));
         let errors = TypeResolver::new().resolve(&mut program).unwrap_err();

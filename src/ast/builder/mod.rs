@@ -14,7 +14,7 @@ use super::*;
 use crate::cst::{self, TokenValue};
 use std::fmt;
 
-/// Conversions for recognized configuration, generic and provisional return annotations.
+/// Conversions for recognized configuration, generic and result clauses.
 mod annotations;
 /// File/member conversion, retaining header/body boundaries and dedicated constructor syntax.
 mod declarations;

@@ -79,7 +79,7 @@ pub(super) fn check(
     Ok(())
 }
 
-/// Ordinary return annotations allow independent paths. Dereference promises
+/// Ordinary result clauses allow independent paths. Dereference promises
 /// the actual bound storage, so every reachable result must prove that identity.
 pub(super) fn verify_target(
     proof: &GuardedBodyProof,

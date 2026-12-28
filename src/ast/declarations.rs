@@ -195,7 +195,7 @@ pub struct FunctionHeaderDefinition {
     /// A fresh result is created in the immediate caller’s scope.
     pub return_scope: Option<ScopedQualifier>,
     /// Optional provisional suffix describing which input possessions the result may carry.
-    pub return_annotation: Option<ReturnAnnotation>,
+    pub return_clauses: Option<ReturnClauses>,
     /// Owned CST provenance for diagnostics and tools; inspecting this component never needs the
     /// parser or source input again.
     pub syntax: crate::cst::Node,
@@ -228,7 +228,7 @@ pub struct ConstructorDefinition {
     pub parameters: Vec<Parameter>,
     /// Optional relationship between inputs and the completed instance, using the normal
     /// return-contract syntax.
-    pub return_annotation: Option<ReturnAnnotation>,
+    pub return_clauses: Option<ReturnClauses>,
     /// Initialization instructions. Successful completion must establish a complete self value.
     pub body: Block,
     /// Owned CST provenance for diagnostics and tools; inspecting this component never needs the
@@ -294,7 +294,7 @@ pub struct MethodHeaderDefinition {
     /// A fresh result is created in the immediate caller’s scope.
     pub return_scope: Option<ScopedQualifier>,
     /// Provisional suffix linking permitted result sources to receiver/parameter paths.
-    pub return_annotation: Option<ReturnAnnotation>,
+    pub return_clauses: Option<ReturnClauses>,
     /// Owned CST provenance for diagnostics and tools; inspecting this component never needs the
     /// parser or source input again.
     pub syntax: crate::cst::Node,

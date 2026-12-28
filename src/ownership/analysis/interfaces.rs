@@ -236,6 +236,155 @@ pub(super) fn propagate_positions(
     }
 }
 
+/// A consumed Future supplies the contract of the operation that produced
+/// it. Follow the actual wait result through whole-value bindings only.
+/// In particular, neither calling an ordinary method named join nor returning
+/// another value of the same type makes the result a forwarded wait.
+fn forwarded_wait(code: &CallableEffects, types: &TypeTable) -> Option<(usize, BodyKey)> {
+    let mut inputs = HashMap::new();
+    for (i, p) in code.parameters.iter().enumerate() {
+        if p.contract.retain && matches!(types.get(p.ty), Some(Type::Future(_))) {
+            inputs.insert(p.slot, i);
+        }
+    }
+    if inputs.is_empty() {
+        return None;
+    }
+    // Follow single-definition, whole-value edges backwards. A block's
+    // position in the graph is not a guarantee of its execution order.
+    let mut aliases = HashMap::<SlotId, Option<SlotId>>::new();
+    let mut waits = HashMap::new();
+    for block in &code.graph.blocks {
+        for step in &block.instructions {
+            let (slot, source) = match &step.instruction {
+                FlowInstruction::Bind {
+                    slot,
+                    value: ValueInit::Acquire { source, .. } | ValueInit::Move(source),
+                    ..
+                } => (*slot, Some(source)),
+                FlowInstruction::Assign {
+                    target,
+                    source,
+                    effect,
+                    ..
+                } if target.path.is_empty() => (
+                    target.slot,
+                    (*effect == AssignmentEffect::Produced).then_some(source),
+                ),
+                FlowInstruction::Bind { slot, .. } | FlowInstruction::Rebind { slot, .. } => {
+                    (*slot, None)
+                }
+                FlowInstruction::Replace { target, .. } | FlowInstruction::Write { target, .. }
+                    if target.path.is_empty() =>
+                {
+                    (target.slot, None)
+                }
+                _ => continue,
+            };
+            let origin = source.filter(|p| p.path.is_empty()).map(|p| p.slot);
+            aliases
+                .entry(slot)
+                .and_modify(|previous| *previous = None)
+                .or_insert(origin);
+        }
+        // Lowering emits this pair for both await and consuming join.
+        for pair in block.instructions.windows(2) {
+            if let FlowInstruction::OpenCapture {
+                source, outputs, ..
+            } = &pair[0].instruction
+                && source.path.is_empty()
+                && let FlowInstruction::Invoke {
+                    arguments,
+                    callee,
+                    output,
+                    descriptor: None,
+                    ..
+                } = &pair[1].instruction
+                && arguments
+                    .iter()
+                    .cloned()
+                    .eq(outputs.iter().copied().map(Place::whole))
+            {
+                waits.insert(*output, (source.slot, callee));
+            }
+        }
+    }
+    let origin = |mut slot| {
+        for _ in 0..=aliases.len() {
+            match aliases.get(&slot) {
+                None => return Some(slot),
+                Some(Some(previous)) => slot = *previous,
+                Some(None) => return None,
+            }
+        }
+        None
+    };
+    let mut result = None;
+    for block in &code.graph.blocks {
+        if let Terminator::Exit {
+            value: Some(slot), ..
+        } = block.terminator
+        {
+            let &(future, callee) = waits.get(&origin(slot)?)?;
+            let wait = (*inputs.get(&origin(future)?)?, callee.clone());
+            if result.as_ref().is_some_and(|earlier| earlier != &wait) {
+                return None;
+            }
+            result = Some(wait);
+        }
+    }
+    result
+}
+
+/// Preserve capture indices for local conformance. Caller application opens
+/// the consumed frames and applies the same saved contract to the real inputs.
+pub(super) fn completion_contracts(
+    program: &Program,
+    types: &TypeTable,
+    effects: &mut EffectTable,
+) {
+    let mut pending = HashMap::new();
+    for (key, code) in &effects.entries {
+        if program
+            .signature_of(key.declaration)
+            .is_some_and(|sig| sig.return_clauses.is_none())
+            && let Some(wait) = forwarded_wait(code, types)
+        {
+            pending.insert(key.clone(), wait);
+        }
+    }
+    while !pending.is_empty() {
+        let ready: Vec<_> = pending
+            .iter()
+            .filter(|(_, (_, child))| !pending.contains_key(child))
+            .map(|(key, _)| key.clone())
+            .collect();
+        if ready.is_empty() {
+            break;
+        }
+        for key in ready {
+            let (input, child) = pending.remove(&key).unwrap();
+            let Some(original) = effects
+                .entries
+                .get(&child)
+                .and_then(|c| c.return_contract.as_ref())
+            else {
+                continue;
+            };
+            let mut alternatives = original.alternatives.clone();
+            for source in alternatives.iter_mut().flatten() {
+                source.captures.insert(0, source.parameter);
+                source.parameter = input;
+            }
+            let code = Arc::make_mut(effects.entries.get_mut(&key).unwrap());
+            if let Some(contract) = code.return_contract.as_mut() {
+                contract.alternatives = alternatives;
+                effects.completions.insert(key, (input, child));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,8 +426,8 @@ mod tests {
     fn a_chain_requires_every_forwarding_call_to_supply_a_position() {
         let code = concat!(
             "struct Item{new(){}}",
-            "fn first(x:Item)Item #(return:x){return x;}",
-            "fn pass(x:Item)Item #(return:x){return x;}",
+            "fn first(x:Item)Item from x{return x;}",
+            "fn pass(x:Item)Item from x{return x;}",
             "fn main(){let item=Item::new();{let part:=pass(pass(first(item)));}let restored:=item;}"
         );
         let program = resolved(code);
@@ -306,7 +455,7 @@ mod tests {
     fn byte_selection_keeps_the_exact_projection_and_originating_field() {
         let p = resolved(concat!(
             "struct Bytes{first:[u8];second:[u8];new(){}",
-            "fn part(self)[u8] #(return:self.second){return self.second[0..0];}}",
+            "fn part(self)[u8] from self.second{return self.second[0..0];}}",
             "fn main(){let bytes=Bytes::new();let part:=bytes.part();}"
         ));
         let info = p.ownership().unwrap();
@@ -341,8 +490,8 @@ mod tests {
     fn forwarded_member_keeps_its_guarded_holder_and_own_construction() {
         let p = resolved(concat!(
             "struct Leaf{new(){}}struct Box{leaf:Leaf;",
-            "new(x:retain Leaf)#(return:x){self.leaf=x;}}",
-            "fn wrap(x:retain Leaf)Box #(return:x){return Box::new(x);}",
+            "new(x:retain Leaf) from x{self.leaf=x;}}",
+            "fn wrap(x:retain Leaf)Box from x{return Box::new(x);}",
             "fn make()Box{return wrap(Leaf::new());}fn main(){let b=make();}"
         ));
         let info = p.ownership().unwrap();
@@ -365,7 +514,7 @@ mod tests {
     #[test]
     fn scalar_copy_preserves_the_read_result_boundary() {
         let source = concat!(
-            "fn identity(x:read usize)usize #(return:x){return x;}",
+            "fn identity(x:read usize)usize from x{return x;}",
             "fn main()usize{return identity(identity(u64::SIZE));}"
         );
         let mut p = typed(source);

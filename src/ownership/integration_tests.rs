@@ -3,12 +3,12 @@ use super::*;
 mod asynchronous;
 #[path = "constructor_tests.rs"]
 mod constructors;
-#[path = "inheritance_tests.rs"]
-mod inheritance;
 #[path = "guarded_source_tests.rs"]
 mod guarded_flow;
 #[path = "history_tests.rs"]
 mod histories;
+#[path = "inheritance_tests.rs"]
+mod inheritance;
 #[path = "read_type_tests.rs"]
 mod read_types;
 #[path = "resource_tests.rs"]
@@ -44,7 +44,7 @@ pub(super) fn typed(text: &str) -> Program {
 
 #[test]
 fn simple_state_function_conformance_rejects_missing_returns_and_wrong_input_storage() {
-    let mut program = typed("fn second(a:i64,b:i64)i64 #(return: b) {return b;}");
+    let mut program = typed("fn second(a:i64,b:i64)i64 from b {return b;}");
     OwnershipAnalyzer::new().resolve(&mut program).unwrap();
     let info = program.ownership().unwrap();
     let body = info.bodies().next().unwrap();
@@ -255,7 +255,7 @@ fn source_push_preserves_owned_items_through_return_and_cleanup() {
     let mut p = typed(concat!(
         "struct Item{counter:i64;new(counter:i64){self.counter=counter;}fn clean(self){self.counter+=1;}}",
         "struct Store{items:[Item];new(){}}",
-        "fn pack(item:retain Item)Store #(return:item){let store=Store::new();store.items.push(item);return store;}",
+        "fn pack(item:retain Item)Store from item{let store=Store::new();store.items.push(item);return store;}",
         "fn main(){let counter=0;let item=Item::new(counter);{let store=pack(item);}let restored=counter;}"
     ));
     OwnershipAnalyzer::new().resolve(&mut p).unwrap();
@@ -1295,7 +1295,7 @@ fn temporary_initialization_rejects_fresh_expressions_without_a_restitution_orig
 #[test]
 fn permanent_binding_from_a_returned_acquisition_preserves_its_obligation() {
     let mut p = typed(
-        "fn identity(value:str)str #(return: value) {return value;}fn run(value:str){let result=identity(value);}",
+        "fn identity(value:str)str from value {return value;}fn run(value:str){let result=identity(value);}",
     );
     OwnershipAnalyzer::new().resolve(&mut p).unwrap();
     let run = p.symbols().symbol(symbol(&p, "run")).unwrap().declaration;
@@ -1316,7 +1316,7 @@ fn permanent_binding_from_a_returned_acquisition_preserves_its_obligation() {
             .all(|exit| proof.restitution_facts_at(exit.point).unwrap().is_empty())
     );
     let mut masked = typed(
-        "fn identity(value:str)str #(return: value) {return value;}fn run(value:str){let result=identity(value);let other:=value;}",
+        "fn identity(value:str)str from value {return value;}fn run(value:str){let result=identity(value);let other:=value;}",
     );
     assert!(
         OwnershipAnalyzer::new()
@@ -1371,7 +1371,7 @@ fn indexed_assignment_program(operator: ast::AssignmentOperatorKind, computed: b
     // Compose parsed components to keep this test independent of the existing
     // self-field expression grammar ambiguity. Resolver/type analysis still run.
     let mut file = parsed(
-        "struct Items{data:str;fn index(self,position:usize)str #(return:self.data){return \"old\";}}fn run(items:Items){items[0]=\"new\";}",
+        "struct Items{data:str;fn index(self,position:usize)str from self.data{return \"old\";}}fn run(items:Items){items[0]=\"new\";}",
     );
     let ast::Item::Struct(s) = &mut file.items[0] else {
         unreachable!()
@@ -1520,7 +1520,7 @@ fn a_stored_capture_remains_an_existing_origin_for_temporary_assignment() {
 fn constant_operands_remain_read_only_across_calls_and_returns() {
     for source in [
         "const TEXT:str=\"text\";fn inspect(x:str){let equal=x==\"text\";}fn run(){inspect(TEXT);inspect(TEXT);}",
-        "const TEXT:str=\"text\";fn identity(x:str)str #(return: x) {return x;}fn run(){let equal=identity(TEXT)==\"text\";}",
+        "const TEXT:str=\"text\";fn identity(x:str)str from x {return x;}fn run(){let equal=identity(TEXT)==\"text\";}",
         "const COUNT:i64=1;fn run(){let n=COUNT;let next=COUNT+1;}",
         "const TEXT:str=\"text\";fn materialize(data: read str)str{return \"owned\";}fn run(){let owned=materialize(TEXT);}",
         "const COUNT:i64=1;fn get()i64{return COUNT;}fn run(){let n=get();}",
@@ -1531,7 +1531,7 @@ fn constant_operands_remain_read_only_across_calls_and_returns() {
     }
     for source in [
         "const TEXT:str=\"text\";fn run(){let text=TEXT;}",
-        "const TEXT:str=\"text\";fn identity(x:str)str #(return: x) {return x;}fn run(){let text=identity(TEXT);}",
+        "const TEXT:str=\"text\";fn identity(x:str)str from x {return x;}fn run(){let text=identity(TEXT);}",
         "const TEXT:str=\"text\";fn mutate(x:str){x=\"changed\";}fn run(){mutate(TEXT);}",
         "const TEXT:str=\"text\";fn consume(x: retain str){}fn run(){consume(TEXT);}",
         "const COUNT:i64=1;fn mutate(x:i64){x=2;}fn run(){mutate(COUNT);}",
@@ -1573,7 +1573,7 @@ fn typed_constant_fixture(source: &str) -> Program {
 }
 
 fn recursive_file(swapped: bool) -> ast::SourceFile {
-    let mut file = parsed("fn choose(a:str)str #(return: a | b) {return a;}");
+    let mut file = parsed("fn choose(a:str)str from a | b {return a;}");
     let mut branch = parsed("fn f(flag:bool){if flag {}}");
     let ast::Item::Function(branch_fn) = &mut branch.items[0] else {
         panic!()
@@ -1938,21 +1938,21 @@ fn unsupported_effect_checks_follow_the_saved_target_selection() {
 
 #[test]
 fn bracket_range_calls_reuse_acquisition_order_read_and_restitution_contracts() {
-    let source = "struct Data{value:i64;fn range(self,start:i64,end:i64)i64 #(return:self.value){return self.value;}}fn read(data:Data) {let value=data[0..1];let again=data[1..2];}";
+    let source = "struct Data{value:i64;fn range(self,start:i64,end:i64)i64 from self.value{return self.value;}}fn read(data:Data) {let value=data[0..1];let again=data[1..2];}";
     let mut p = typed(source);
     OwnershipAnalyzer::new().resolve(&mut p).unwrap();
     for pieces in [
         vec![
-            "struct Data{value:i64;fn range(self,start:i64,end:i64)i64 #(return:self.value){return self.value;}}",
+            "struct Data{value:i64;fn range(self,start:i64,end:i64)i64 from self.value{return self.value;}}",
             "fn inspect(data:Data)i64{return 1;}",
             "fn read(data:Data){let value=data[0..inspect(data)];}",
         ],
         vec![
-            "struct Data{value:i64;fn range(self,start:i64,end:i64)i64 #(return:self.value){self.value+=1;return self.value;}}",
+            "struct Data{value:i64;fn range(self,start:i64,end:i64)i64 from self.value{self.value+=1;return self.value;}}",
             "fn read(data:read Data){let value=data[0..1];}",
         ],
         vec![
-            "struct Data{value:i64;fn range(self,start:i64,end:i64)i64 #(return:self.value){return self.value;}}",
+            "struct Data{value:i64;fn range(self,start:i64,end:i64)i64 from self.value{return self.value;}}",
             "fn read(data:Data){let n=1;let value=data[n..n];}",
         ],
     ] {
@@ -1972,7 +1972,7 @@ fn bracket_range_calls_reuse_acquisition_order_read_and_restitution_contracts() 
 
 #[test]
 fn byte_range_intrinsic_uses_shared_selection_and_restitution_operations() {
-    let mut p = typed("fn slice(bytes:[u8])[u8] #(return:bytes){return bytes[1..3];}");
+    let mut p = typed("fn slice(bytes:[u8])[u8] from bytes{return bytes[1..3];}");
     OwnershipAnalyzer::new().resolve(&mut p).unwrap();
     let effects = p.ownership().unwrap().bodies().next().unwrap();
     assert!(
@@ -2109,7 +2109,7 @@ fn returned_input_origins(proof: &GuardedBodyProof) -> std::collections::BTreeSe
 fn production_sequential_validation_preserves_call_proofs_effects_and_restitution() {
     let source = concat!(
         "fn observe(value:read i64){}",
-        "fn identity(value:i64)i64 #(return:value){return value;}",
+        "fn identity(value:i64)i64 from value{return value;}",
         "fn update(value:i64){value+=1;}",
         "fn main()i64{let n=1;observe(n);{let selected:=identity(n);update(selected);}return n;}"
     );
@@ -2218,7 +2218,7 @@ fn native_access_requirements_remain_semantic_without_memory_preparation() {
 fn unique_key_checks_the_body_and_every_live_selection() {
     fn check(key: &str, body: &str, uses: &str) -> Result<(), ValidationError> {
         let source = format!(
-            "fn get(data:[i64],i:usize)i64 #(return: partial data in scope({key}: unique)){{{body}}}
+            "fn get(data:[i64],i:usize)i64 leaves data - [{key}]{{{body}}}
              fn run(items:[i64],j:usize){{let a:=get(items,0);{uses}}}"
         );
         let mut program = typed_array(&source);
@@ -2270,7 +2270,7 @@ fn unique_key_checks_the_body_and_every_live_selection() {
 fn partial_returns_require_a_proper_descendant_and_preserve_unrelated_fields() {
     let source = concat!(
         "struct Pair{a:i64;b:bool;}",
-        "fn first(data:Pair)i64 #(return: partial data){return data.a;}",
+        "fn first(data:Pair)i64 leaves data - .a{return data.a;}",
         "fn run(pair:Pair){let value:=first(pair);let flag=pair.b;}"
     );
     let mut program = typed_array(source);
@@ -2278,8 +2278,8 @@ fn partial_returns_require_a_proper_descendant_and_preserve_unrelated_fields() {
     for invalid in [
         source.replace("let flag=pair.b;", "let second:=first(pair);"),
         source.replace("let flag=pair.b;", "let other:=pair.a;"),
-        "struct Pair{a:i64;}fn wrong(data:Pair)Pair #(return:partial data){return data;}".into(),
-        "fn wrong(data:[i64])i64 #(return:data){return data[0];}".into(),
+        "struct Pair{a:i64;}fn wrong(data:Pair)Pair leaves data - .a{return data;}".into(),
+        "fn wrong(data:[i64])i64 from data{return data[0];}".into(),
     ] {
         let mut program = typed_array(&invalid);
         assert!(
@@ -2293,7 +2293,7 @@ fn partial_returns_require_a_proper_descendant_and_preserve_unrelated_fields() {
 #[test]
 fn unique_coordinates_belong_to_storage_and_end_on_restitution() {
     let source = concat!(
-        "fn get(items:[i64],i:usize)i64 #(return: partial items in scope(i:unique)){return items[i];}",
+        "fn get(items:[i64],i:usize)i64 leaves items - [i]{return items[i];}",
         "fn run(left:[i64],right:[i64],i:usize,j:usize){",
         "let a:=get(left,0);let b:=get(right,0);",
         "{let c:=get(left,1);}let d:=get(left,1);}"
@@ -2302,8 +2302,10 @@ fn unique_coordinates_belong_to_storage_and_end_on_restitution() {
     OwnershipAnalyzer::new().resolve(&mut program).unwrap();
     for invalid in [
         source.replace("get(right,0)", "get(left,0)"),
-        source.replace("get(left,0)", "get(left,i)").replace("get(right,0)", "get(left,j)"),
-        source.replace(" in scope(i:unique)", ""),
+        source
+            .replace("get(left,0)", "get(left,i)")
+            .replace("get(right,0)", "get(left,j)"),
+        source.replace("leaves items - [i]", "from items"),
     ] {
         let mut program = typed_array(&invalid);
         assert!(OwnershipAnalyzer::new().resolve(&mut program).is_err(), "{invalid}");
@@ -2340,7 +2342,7 @@ fn narrow_uses_disjoint_intervals_and_restores_the_original_on_scope_exit() {
 fn narrow_temporary_requires_a_real_acquisition_on_every_exit() {
     let mut p = typed(concat!(
         "struct D{b:[u8];new(){}}",
-        "fn part(d:read D, flag:read bool)D #(return:d.b){",
+        "fn part(d:read D, flag:read bool)D from d.b{",
         "if flag{return narrow(d,d.b[0..0]);}return D::new();}",
         "fn main(){let d=D::new();let a:=part(d,false);}"
     ));

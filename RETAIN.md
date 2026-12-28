@@ -92,7 +92,7 @@ The existing two-pass, scope-based ownership validation remains the foundation.
 
 The callable analysis context can contain the signature, call and body. Existing ownership mutations and scope-state rules remain applicable.
 
-Return propagation annotations, such as `#(return: a | b)`, remain part of the callable contract. They describe possible origins of returned ownership, independently of the call-site decision to retain an argument.
+Result clauses, such as `from a | b`, remain part of the callable contract. They describe possible origins of returned ownership, independently of the call-site decision to retain an argument.
 
 ## Scope finalization
 

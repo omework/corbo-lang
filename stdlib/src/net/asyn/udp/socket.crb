@@ -9,7 +9,7 @@ pub struct Connection {
     inner: udp::Connection;
 
     pub new(socket: retain udp::Connection)
-    #(return: socket) { self.inner = socket; }
+        from socket { self.inner = socket; }
 
     pub fn addr(self: read) SocketAddr { return self.inner.addr(); }
     pub fn peer(self: read) SocketAddr { return self.inner.peer(); }
@@ -37,7 +37,7 @@ pub struct Listener {
     inner: udp::Listener;
 
     pub new(socket: retain udp::Listener)
-    #(return: socket) { self.inner = socket; }
+        from socket { self.inner = socket; }
 
     pub fn addr(self: read) SocketAddr { return self.inner.addr(); }
 

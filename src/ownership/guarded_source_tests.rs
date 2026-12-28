@@ -74,7 +74,7 @@ fn proof(
 #[test]
 fn source_calls_publish_both_selected_return_origins_without_argument_copies() {
     let (body, _) = proof(
-        "fn choose(flag:bool,a:i64,b:i64)i64 #(return: a | b) {if flag{return a;}return b;}fn run(flag:bool)i64{let a=1;let b=2;return choose(flag,a,b);}",
+        "fn choose(flag:bool,a:i64,b:i64)i64 from a | b {if flag{return a;}return b;}fn run(flag:bool)i64{let a=1;let b=2;return choose(flag,a,b);}",
         "run",
     ).unwrap();
     assert!(body.resources.guards.is_true(body.continuing).unwrap());
@@ -122,8 +122,9 @@ fn source_invalid_guard_rejects_instead_of_publishing_only_successful_branches()
 
 #[test]
 fn twelve_independent_source_calls_keep_conditional_resources_instead_of_4096_worlds() {
-    let mut source =
-        String::from("fn choose(flag:bool,a:i64,b:i64)i64 #(return: a | b) {if flag{return a;}return b;}fn run(");
+    let mut source = String::from(
+        "fn choose(flag:bool,a:i64,b:i64)i64 from a | b {if flag{return a;}return b;}fn run(",
+    );
     for index in 0..12 {
         if index != 0 {
             source.push(',');
@@ -229,7 +230,7 @@ fn twelve_independent_source_calls_keep_conditional_resources_instead_of_4096_wo
 #[test]
 fn an_await_keeps_its_opened_descriptor_until_the_saved_call_finishes() {
     let (body, _) = proof(
-        "async fn value(a:i64)i64 #(return: a) {yield;return a;}async fn run()i64{let base=41;let future=value(base);return future.await;}",
+        "async fn value(a:i64)i64 from a {yield;return a;}async fn run()i64{let base=41;let future=value(base);return future.await;}",
         "run",
     )
     .unwrap();

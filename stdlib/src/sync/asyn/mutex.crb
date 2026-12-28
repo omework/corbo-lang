@@ -12,7 +12,7 @@ pub struct Mutex {
     }
 
     new(inner: retain sync::Mutex<T>)
-    #(return: inner) { self.inner = inner; }
+        from inner { self.inner = inner; }
 
     pub fn create(initial: read T) Mutex<T> {
         return Mutex<T>::new(initial);

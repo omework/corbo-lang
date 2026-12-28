@@ -277,7 +277,8 @@ no_scope_mutation!(
 
 // Annotation payloads describe interfaces/policy, not executable state changes.
 no_scope_mutation!(
-    ReturnAnnotation,
+    ReturnClauses,
+    ReturnClause,
     ReturnSource,
     ReturnRelationship,
     DataStackAnnotation,

@@ -160,7 +160,7 @@ pub struct Vector: storage<T>(data) {
     }
 
     pub fn index(self, i: read usize) T
-    #(return: partial self.data in scope(i: unique)) {
+        leaves self - .data[i] {
         return self.data[i];
     }
 }

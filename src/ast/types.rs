@@ -229,7 +229,7 @@ pub struct PartialFields {
 }
 
 /// Identifier segments selecting a nested declaration path. Used by partial
-/// contracts and provisional return annotations. Segments remain source occurrences,
+/// contracts and result clauses. Segments remain source occurrences,
 /// not SymbolIds; the responsible resolver saves declaration identities separately.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldPath {

@@ -59,22 +59,13 @@ place and its ordered variant-tag guards. It matches owner ID, scope, label and
 storage identity; an unrelated label with the same spelling/storage is not a
 predecessor.
 
-`AssignSelected` snapshots the already evaluated getter result. At execution it
-compares that result's stable storage identity with the guarded candidates and
-chooses the original binding cell. Root binding positions and structural field
-positions have distinct native identities. Repeated witnesses for one cell are
-harmless; different matching cells or a missing candidate are internal consistency
-failures. Selection neither evaluates the getter again nor copies aggregate
-payload. The selected case uses the ordinary Alias/Write instruction and saved
-replacement cleanup. Ordinary parameter rebinding keeps its established contract;
-it does not become an assignment into its caller's binding.
-
-Cleanup presence can itself depend on which predecessor was selected. Lowering
-accepts a `Disposition::Selected` witness only when callback presence agrees with
-the receipt/predecessor relationship on every saved path. It combines that witness
-with the existing definitive/temporary disposition, before ordinary cleanup.
-Disposition updates retain ordered tag guards on their target paths, so an
-inactive enum payload is never interpreted using another variant's layout.
+[Stage 128](128-backend-boundary.md) expands `AssignSelected` in the
+compiler. A single destination has a direct write. For multiple destinations
+the getter executes once, then a guarded comparison of exact bounded cells
+branches to the corresponding retirement and ordinary Alias/Write instruction.
+An unmatched target cannot write to a default location. Each branch has
+the same planned cleanup order. Ordinary parameter rebinding keeps its
+established contract. There is no runtime owner lookup or selection table.
 
 The shared boundary resolver also retargets incoming child obligations when it
 rebases an ending partial owner. Exact links to positions in that owner follow
@@ -144,7 +135,7 @@ no ownership address, definitive disposition or payload reservation. `component`
 returns that immediate operand before consulting an inline payload cell. Forwarding,
 return and await therefore preserve constant identity/read semantics instead of
 creating a pointer into an ending state frame. Ordinary bounded components still
-retain exact source stack, bounds, alignment and disposition. Static text keeps
+retain exact source stack, bounds and alignment. Static text keeps
 its immutable program-lifetime bounded descriptor/bytes.
 
 Setting, replacing, clearing and releasing components use the same metadata

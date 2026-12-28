@@ -5,12 +5,12 @@ struct Parts: scope !send {
     source: Handle<[u8]>;
 
     new(source: retain Handle<[u8]>)
-    #(return: source) {
+    from source {
         self.source = source;
     }
 
     fn first(self) [u8]
-    #(return: self.source) {
+    from self.source {
         let bytes := *self.source;
         return bytes[0..1];
     }
@@ -21,7 +21,7 @@ struct Data {
     new() { self.bytes.push(42); }
 
     fn split(self: read) scope Parts
-    #(return: self.bytes) {
+    from self.bytes {
         return Parts::new(Handle<[u8]>::new(self.bytes));
     }
 }

@@ -8,7 +8,7 @@ pub struct File {
     inner: io::File;
 
     pub new(file: retain io::File)
-    #(return: file) { self.inner = file; }
+        from file { self.inner = file; }
 
     pub async fn open(path: read str, mode: read i64) Result<File,FileError> {
         unchecked { @c++ { corbo_offload_next(control->current); } }

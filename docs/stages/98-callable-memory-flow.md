@@ -6,7 +6,7 @@ Two functions with the same header can have different storage requirements.
 
 ```corbo
 fn choose(flag: read bool, a: Item, b: Item) Item
-#(return: a | b) {
+    from a | b {
     if flag { return a; }
     return b;
 }

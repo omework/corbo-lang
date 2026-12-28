@@ -8,7 +8,7 @@ struct Text {
     buffer: Buffer;
     new() {self.buffer = Buffer::new();}
     fn range(self:read, start:read usize, end:read usize) Text
-    #(return: self.buffer.bytes) {
+    from self.buffer.bytes {
         let part=Text::new();
         part.buffer.bytes = self.buffer.bytes[start..end];
         return part;

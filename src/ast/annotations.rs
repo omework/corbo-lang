@@ -4,7 +4,7 @@
 //! and values before publishing success. In particular lock syntax does not itself
 //! establish a synchronization contract.
 //!
-//! Return annotations are dedicated callable suffix components, separate from the
+//! Result clauses are dedicated callable suffix components, separate from the
 //! prefix Annotation enum. Their paths describe permitted input identity/containment,
 //! not physical layout, a source reference, or a duplicate implementation body.
 
@@ -43,12 +43,23 @@ pub enum Annotation {
     QuestionVariant(QuestionVariantAnnotation),
 }
 
-/// Provisional callable suffix declaring permitted input possessions in its result.
+/// Callable suffix declaring permitted input possessions in its result.
 /// Sources mean identity/containment, not equal copied contents. The declared set
 /// may overapproximate actual body paths, and an independent return is also allowed.
 /// Body conformance and caller masking use saved resolved paths, not source re-parsing.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReturnAnnotation {
+pub struct ReturnClauses {
+    /// Top-level clauses stay distinct from alternatives and joint input groups.
+    pub clauses: Vec<ReturnClause>,
+    pub syntax: crate::cst::Node,
+    pub node_id: Option<NodeId>,
+    pub scope_id: Option<ScopeId>,
+    pub span: Span,
+}
+
+/// A single relationship with its own source range and resolved child occurrences.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReturnClause {
     /// Whether listed sources are alternatives or must be carried together on an input-carrying
     /// path.
     pub relationship: ReturnRelationship,
@@ -68,7 +79,7 @@ pub struct ReturnAnnotation {
     /// less than its retained CST production.
     pub span: Span,
 }
-/// One permitted input origin in a provisional return annotation. The first path
+/// One permitted input origin in a result clause. The first path
 /// segment names a formal input/self and remaining segments select fields. Resolution
 /// saves parameter positions and field declarations; an unresolved name is not an
 /// invitation to scan the function body for another source.
@@ -98,6 +109,8 @@ pub struct ReturnSource {
 /// constraints on every successful exit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReturnRelationship {
+    /// Select a field, grouped fields, or an indexed element relative to an input.
+    Leaves,
     /// A distinct result shares the formal's existing masks, leaving the formal usable.
     Inherits,
     /// Each source is an alternative, as in a | b; caller facts must account for all remaining
@@ -686,5 +699,6 @@ variant_spans!(SystemCondition {
     Or
 });
 
-component_spans!(ReturnAnnotation);
+component_spans!(ReturnClauses);
+component_spans!(ReturnClause);
 component_spans!(ReturnSource);

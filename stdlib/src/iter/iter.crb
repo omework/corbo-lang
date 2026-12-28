@@ -9,7 +9,7 @@ pub struct Iter {
     source: Handle<T>;
 
     pub new(source: retain Handle<T>)
-    #(return: source) {
+        from source {
         self.source = source;
     }
 
@@ -19,27 +19,27 @@ pub struct Iter {
 
     #(type:G)
     pub fn filter(self: retain, action: retain G) Filter<V,Iter<V,T>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Filter<V,Iter<V,T>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
     pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Iter<V,T>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return ScopedMap<V,U,Iter<V,T>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
     pub fn map(self: retain, action: retain G) Map<V,U,Iter<V,T>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Map<V,U,Iter<V,T>,G>::new(self,action);
     }
 
     #(type:G)
     pub fn reduce(self: retain, action: retain G) Reduce<V,Iter<V,T>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Reduce<V,Iter<V,T>,G>::new(self,action);
     }
 
@@ -56,7 +56,7 @@ pub struct Iter {
 #(type:V)
 #(type:T with { fn next(self) Option<V>; })
 pub fn iter(source: retain Handle<T>) Iter<V,T>
-#(return: source) {
+    from source {
     return Iter<V,T>::new(source);
 }
 
@@ -69,7 +69,7 @@ pub struct Filter {
     predicate: F;
 
     pub new(previous: retain T, predicate: retain F)
-    #(return: (previous,predicate)) {
+        from (previous, predicate) {
         self.previous = previous;
         self.predicate = predicate;
     }
@@ -83,27 +83,27 @@ pub struct Filter {
 
     #(type:G)
     pub fn filter(self: retain, action: retain G) Filter<V,Filter<V,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Filter<V,Filter<V,T,F>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
     pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Filter<V,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return ScopedMap<V,U,Filter<V,T,F>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
     pub fn map(self: retain, action: retain G) Map<V,U,Filter<V,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Map<V,U,Filter<V,T,F>,G>::new(self,action);
     }
 
     #(type:G)
     pub fn reduce(self: retain, action: retain G) Reduce<V,Filter<V,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Reduce<V,Filter<V,T,F>,G>::new(self,action);
     }
 
@@ -127,7 +127,7 @@ pub struct Map {
     mapper: F;
 
     pub new(previous: retain T, mapper: retain F)
-    #(return: (previous,mapper)) {
+        from (previous, mapper) {
         self.previous = previous;
         self.mapper = mapper;
     }
@@ -140,27 +140,27 @@ pub struct Map {
 
     #(type:G)
     pub fn filter(self: retain, action: retain G) Filter<X,Map<V,X,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Filter<X,Map<V,X,T,F>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
     pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<X,U,Map<V,X,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return ScopedMap<X,U,Map<V,X,T,F>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
     pub fn map(self: retain, action: retain G) Map<X,U,Map<V,X,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Map<X,U,Map<V,X,T,F>,G>::new(self,action);
     }
 
     #(type:G)
     pub fn reduce(self: retain, action: retain G) Reduce<X,Map<V,X,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Reduce<X,Map<V,X,T,F>,G>::new(self,action);
     }
 
@@ -183,7 +183,7 @@ pub struct Reduce {
     finished: bool;
 
     pub new(previous: retain T, combine: retain F)
-    #(return: (previous,combine)) {
+        from (previous, combine) {
         self.previous = previous;
         self.combine = combine;
         self.finished = false;
@@ -203,27 +203,27 @@ pub struct Reduce {
 
     #(type:G)
     pub fn filter(self: retain, action: retain G) Filter<V,Reduce<V,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Filter<V,Reduce<V,T,F>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
     pub fn map_scoped(self: retain, action: retain Handle<G>) ScopedMap<V,U,Reduce<V,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return ScopedMap<V,U,Reduce<V,T,F>,G>::new(self,action);
     }
 
     #(type:U)
     #(type:G)
     pub fn map(self: retain, action: retain G) Map<V,U,Reduce<V,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Map<V,U,Reduce<V,T,F>,G>::new(self,action);
     }
 
     #(type:G)
     pub fn reduce(self: retain, action: retain G) Reduce<V,Reduce<V,T,F>,G>
-    #(return: (self,action)) {
+        from (self, action) {
         return Reduce<V,Reduce<V,T,F>,G>::new(self,action);
     }
 
@@ -248,7 +248,7 @@ pub struct ScopedMap {
     action:Handle<F>;
 
     pub new(source:retain T, action:retain Handle<F>)
-    #(return: (source,action)) {
+        from (source, action) {
         self.source=source;
         self.action=action;
     }

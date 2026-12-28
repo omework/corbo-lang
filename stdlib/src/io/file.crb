@@ -12,7 +12,7 @@ pub struct File {
     mode: i64;
 
     new(inner: retain unix::File, mode: read i64)
-    #(return: inner) {
+        from inner {
         self.inner = inner;
         self.mode = mode;
     }
@@ -98,7 +98,7 @@ pub struct File {
     mode: i64;
 
     new(inner: retain win::File, mode: read i64)
-    #(return: inner) {
+        from inner {
         self.inner = inner;
         self.mode = mode;
     }

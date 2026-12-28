@@ -103,7 +103,7 @@ static void component_operands() {
   auto payload=corbo_stack_reserve(s,8,8,0);
   corbo_component_operand_set(s,cell,0,CorboOperand{nullptr,{},UINT64_MAX,1,0});
   auto constant=corbo_component_operand(s,cell,0,8,8);
-  CHECK(constant.is_constant && constant.constant==UINT64_MAX && !constant.stack && !constant.definitive);
+  CHECK(constant.is_constant && constant.constant==UINT64_MAX && !constant.stack);
   CHECK(corbo_stack_info(s).committed_bytes==0);
   corbo_component_binding_set(s,cell,0,CorboBinding{s,payload});
   auto owned=corbo_component_operand(s,cell,0,8,8);

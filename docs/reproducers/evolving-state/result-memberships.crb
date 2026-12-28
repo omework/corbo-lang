@@ -7,7 +7,7 @@ struct Pair {
     left: Item;
     right: Item;
     new(item: Item)
-    #(return: item) {
+    from item {
         self.left := item;
         self.right = Item::new();
     }

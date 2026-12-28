@@ -717,32 +717,35 @@ const_definition
 return_path
     = ( ( NAME - ( RESERVED_NAME | "self" ) ) | SELF ), { DOT, (NAME - RESERVED_NAME) };
 
-RETURN_PARTIAL
-    = "partial";
-
-RETURN_UNIQUE
-    = "unique";
-
-return_scope
-    = IN, SCOPE, LEFT_PARENT, expression, COLON, RETURN_UNIQUE, RIGHT_PARENT;
+FROM = "from";
+LEAVES = "leaves";
+INHERITS = "inherits";
 
 return_source
-    = return_path
-    | RETURN_PARTIAL, return_path, [ return_scope ];
+    = return_path;
 
 return_relationship
     = return_source, { PIPE, return_source }
     | LEFT_PARENT, return_source, COMMA, return_source, { COMMA, return_source }, RIGHT_PARENT;
 
-INHERITS
-    = "inherits";
-
-inherited_input
+return_input
     = ( NAME - ( RESERVED_NAME | "self" ) ) | SELF;
 
-return_annotation
-    = SHARP, LEFT_PARENT, RETURN, COLON, return_relationship, RIGHT_PARENT
-    | INHERITS, inherited_input;
+return_selection
+    = index_access
+    | DOT, (NAME - RESERVED_NAME), { DOT, (NAME - RESERVED_NAME) }, [ index_access ];
+
+return_subtraction
+    = return_selection
+    | LEFT_PARENT, return_selection, COMMA, return_selection, { COMMA, return_selection }, RIGHT_PARENT;
+
+return_clause
+    = FROM, return_relationship
+    | LEAVES, return_input, MINUS, return_subtraction
+    | INHERITS, return_input;
+
+return_clauses
+    = return_clause, { COMMA, return_clause };
 
 function_annotation
     = TYPE_ANNOTATION
@@ -753,7 +756,7 @@ function_definition
 
 
 function_header_definition
-    = { function_annotation }, [ PUB ], [ ASYNC ], FN, (NAME - RESERVED_NAME), LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, FUNCTION_RETURN_TYPE, [ return_annotation ];
+    = { function_annotation }, [ PUB ], [ ASYNC ], FN, (NAME - RESERVED_NAME), LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, FUNCTION_RETURN_TYPE, [ return_clauses ];
 
 method_annotation
     = TYPE_ANNOTATION
@@ -761,7 +764,7 @@ method_annotation
     | LOCK_ON_ANNOTATION;
 
 method_header_definition
-    = { method_annotation }, [ PUB ], [ ASYNC ], FN, (NAME - RESERVED_NAME), LEFT_PARENT, METHOD_PARAMS, RIGHT_PARENT, FUNCTION_RETURN_TYPE, [ return_annotation ];
+    = { method_annotation }, [ PUB ], [ ASYNC ], FN, (NAME - RESERVED_NAME), LEFT_PARENT, METHOD_PARAMS, RIGHT_PARENT, FUNCTION_RETURN_TYPE, [ return_clauses ];
 
 SYSTEM = "system";
 STORAGE = "storage";
@@ -781,7 +784,7 @@ method_return_body
     = COLON, expression, SEMICOLON;
 
 constructor_definition
-    = [ PUB ], NEW, LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, [ return_annotation ], bloc;
+    = [ PUB ], NEW, LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, [ return_clauses ], bloc;
 
 
 call_arguments

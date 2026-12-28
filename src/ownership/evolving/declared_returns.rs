@@ -33,11 +33,12 @@ impl Engine<'_> {
         self.evolving_transaction(state, |_, state| {
             let incoming = state.reachable();
             // Validate the interface before changing any resource/predicate.
-            if contract.inherits.is_some_and(|i| i >= inputs.len() || !contract.alternatives.is_empty()) || contract
-                .alternatives
-                .iter()
-                .flatten()
-                .any(|source| source.parameter >= inputs.len())
+            if contract.inherits.is_some_and(|i| i >= inputs.len())
+                || contract
+                    .alternatives
+                    .iter()
+                    .flatten()
+                    .any(|source| source.parameter >= inputs.len())
             {
                 return Err(ValidationError::ImplementationGap(
                     "declared return source outside formal interface".into(),

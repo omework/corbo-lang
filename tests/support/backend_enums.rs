@@ -222,8 +222,8 @@ fn question_failure_payloads_and_success_loans_survive_returns() {
         &[
             "struct Item{n:i64;new(){self.n=2;}}",
             "enum Maybe{Some(Item),#(?)None}",
-            "fn get(value:Item)Maybe #(return:value){return Maybe::Some(value);}",
-            "fn extract(value:Item)Item #(return:value){let result=get(value)?.return(Item::new());return result;}",
+            "fn get(value:Item)Maybe from value{return Maybe::Some(value);}",
+            "fn extract(value:Item)Item from value{let result=get(value)?.return(Item::new());return result;}",
             "fn main()i64{let item=Item::new();{let temporary=extract(item);temporary.n+=5;}let result=item.n;return result;}",
         ],
         7,
@@ -306,7 +306,7 @@ fn annotated_enum_constraints_reuse_concrete_layouts_and_execution() {
         42,
     );
     returns(
-        "struct Item{value:i64;new(value:i64){self.value=value;}fn get(self: read)i64 #(return:self.value){return self.value;}}#(type:T is Item with {fn get(self: read)i64 #(return:self.value);})enum Box{Value(T),Empty}fn main()i64{let item=Item::new(17);let box=Box<Item>::Value(item);let n=0;match box{Box::Value(value)=>{n=value.get();},_=>{n=1;}}return n;}",
+        "struct Item{value:i64;new(value:i64){self.value=value;}fn get(self: read)i64 from self.value{return self.value;}}#(type:T is Item with {fn get(self: read)i64 from self.value;})enum Box{Value(T),Empty}fn main()i64{let item=Item::new(17);let box=Box<Item>::Value(item);let n=0;match box{Box::Value(value)=>{n=value.get();},_=>{n=1;}}return n;}",
         17,
     );
 }
@@ -376,8 +376,8 @@ fn explicit_error_mapping_preserves_nested_restitution_and_cleanup() {
         }
         struct OuterError{
             inner:InnerError;
-            new(inner:retain InnerError) #(return:inner){self.inner=inner;}
-            pub fn from(inner:retain InnerError)OuterError #(return:inner){
+            new(inner:retain InnerError) from inner{self.inner=inner;}
+            pub fn from(inner:retain InnerError)OuterError from inner{
                 return OuterError::new(inner);
             }
         }

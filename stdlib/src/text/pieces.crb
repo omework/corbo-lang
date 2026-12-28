@@ -43,13 +43,13 @@ pub struct StringSplit: scope !send {
     scan: SplitState;
 
     pub new(source: retain Handle<[u8]>, scan: retain SplitState)
-    #(return: (source, scan)) {
+        from (source, scan) {
         self.source = source;
         self.scan = scan;
     }
 
     pub fn next(self) Option<[u8]>
-    #(return: self.source) {
+        from self.source {
         let bytes := *self.source;
         let (found,start,end) = self.scan.step(bytes);
         if !found { return Option::None; }
@@ -69,7 +69,7 @@ pub struct Split {
     }
 
     pub fn next(self) Option<[u8]>
-    #(return: self.text.data) {
+        from self.text.data {
         let (found,start,end) = self.scan.step(self.text.data);
         if !found {return Option::None;}
         return Option::Some(self.text.data[start..end]);

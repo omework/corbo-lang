@@ -375,13 +375,13 @@ component_children!(FunctionHeaderDefinition {
     parameters,
     return_scope,
     return_type,
-    return_annotation
+    return_clauses
 });
 component_children!(ConstructorDefinition {
     name,
     receiver,
     parameters,
-    return_annotation,
+    return_clauses,
     body
 });
 component_children!(MethodDefinition { header, body });
@@ -392,7 +392,7 @@ component_children!(MethodHeaderDefinition {
     parameters,
     return_scope,
     return_type,
-    return_annotation
+    return_clauses
 });
 component_children!(GenericTypeDeclaration { name, parameters });
 component_children!(ConstantDefinition { header, value });
@@ -523,6 +523,7 @@ component_children!(ValueOfExpression { ty, address });
 component_children!(UnitType {});
 component_children!(UnitExpression {});
 
-component_children!(ReturnAnnotation { sources });
+component_children!(ReturnClauses { clauses });
+component_children!(ReturnClause { sources });
 
 component_children!(ReturnSource { path, unique });

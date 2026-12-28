@@ -8,7 +8,7 @@ pub struct PlatformSocket {
     inner: net::PlatformSocket;
 
     pub new(socket: retain net::PlatformSocket)
-    #(return: socket) { self.inner = socket; }
+        from socket { self.inner = socket; }
 
     pub async fn receive(self, buffer: [u8]) Result<usize,SocketError> {
         unchecked { @c++ { corbo_offload_next(control->current); } }

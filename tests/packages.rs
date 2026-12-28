@@ -198,7 +198,7 @@ fn stage_inspection_persists_actual_outputs_without_changing_cpp_or_publishing_f
 fn ownership_checks_each_body_once_before_the_single_memory_walk() {
     let t = Temp::new();
     for carry in [
-        "fn carry(value:i64)i64 #(return: value) {return value;}",
+        "fn carry(value:i64)i64 from value {return value;}",
         "fn carry(value:i64)i64{return value+1;}",
     ] {
         t.write(
@@ -822,7 +822,7 @@ fn closure_source_passes_the_shared_pipeline_and_runs_as_native_binary() {
 #[test]
 fn generic_alias_specializations_pass_the_shared_pipeline_and_run() {
     let t = Temp::new();
-    t.write("generic.corbo", "#(type:T)fn identity(value:T)T #(return: value) {return value;}fn main()i64{let f=identity;let a=f(4);let b=f<u8>(3);if b==3{a+=1;}return a;}");
+    t.write("generic.corbo", "#(type:T)fn identity(value:T)T from value {return value;}fn main()i64{let f=identity;let a=f(4);let b=f<u8>(3);if b==3{a+=1;}return a;}");
     success(t.run(&["check", "generic.corbo"]));
     success(t.run(&["build", "generic.corbo", "-o", "generic"]));
     assert_eq!(
@@ -1718,7 +1718,7 @@ fn conditional_acquisitions_preserve_all_four_native_source_choices_and_restitut
         "choices.crb",
         r#"
 struct Item { value:i64; new(value:read i64){self.value=value;} }
-fn choose(flag:read bool,a:Item,b:Item)Item  #(return: a | b) { if flag{return a;}return b; }
+fn choose(flag:read bool,a:Item,b:Item)Item  from a | b { if flag{return a;}return b; }
 fn scenario(g:read bool,h:read bool)i64 {
     let a=Item::new(10);let b=Item::new(20);let c=Item::new(30);let d=Item::new(40);
     {
@@ -1884,12 +1884,12 @@ mod scoped_handles {
             struct Holder {
                 counter: Handle<Counter>;
                 new(counter: retain Handle<Counter>)
-                #(return: counter) { self.counter = counter; }
+                from counter { self.counter = counter; }
                 pub fn use_counter(self) { self.counter.increment(); }
             }
 
             fn choose(mode: read i64, counter: retain Handle<Counter>) Result<Option<Holder>,i64>
-            #(return: counter) {
+            from counter {
                 if mode == 0 { return Result::Ok(Option::None); }
                 if mode == 1 { return Result::Err(1); }
                 return Result::Ok(Option::Some(Holder::new(counter)));
@@ -1944,7 +1944,7 @@ mod scoped_handles {
                 pub fn bump(self) { self.n+=1; }
             }
             fn get(h:Handle<File>,calls:i64) Handle<File>
-            #(return:h) { calls+=1; return h; }
+            from h { calls+=1; return h; }
 
             fn recurse(h:Handle<File>,i:i64) {
                 if i>0 { h.bump(); recurse(h,i-1); }
@@ -2052,7 +2052,7 @@ mod scoped_handles {
             fn make() scope Token {return Token::new();}
             fn status() scope Status {return Status::Ready;}
             fn wrap(n:i64) scope Handle<i64>
-            #(return:n) {return Handle::new(n);}
+            from n {return Handle::new(n);}
             fn main()i64 {
                 let factory=make;
                 let token=factory();
@@ -2077,7 +2077,7 @@ mod scoped_handles {
                 n:i64;
                 new(){self.n=41;}
                 fn get(self) scope Handle<i64>
-                #(return:self.n) {return Handle::new(self.n);}
+                from self.n {return Handle::new(self.n);}
             }
             fn main()i64 {
                 let data=Data::new();
@@ -2111,7 +2111,7 @@ mod scoped_handles {
             "E0408",
         );
         let other = source.replace(direct, "return Parts::new(wrap(self.bytes));")
-            + "fn wrap(v:read [u8]) scope Handle<[u8]> #(return:v){return Handle<[u8]>::new(v);}";
+            + "fn wrap(v:read [u8]) scope Handle<[u8]> from v{return Handle<[u8]>::new(v);}";
         reject(&other, "E0403");
         reject(&source.replace(") scope Parts", ") Parts"), "E0403");
         reject(
@@ -2127,14 +2127,14 @@ mod scoped_handles {
             use std::Handle;
             struct Middle: scope {
                 h: Handle<i64>;
-                new(h: retain Handle<i64>) #(return:h) { self.h = h; }
+                new(h: retain Handle<i64>) from h { self.h = h; }
             }
             struct Outer: scope {
                 m: Middle;
-                new(m: retain Middle) #(return:m) { self.m = m; }
+                new(m: retain Middle) from m { self.m = m; }
             }
             fn wrap(n:i64) scope Outer
-            #(return:n) {
+            from n {
                 return Outer::new(Middle::new(Handle::new(n)));
             }
             fn main()i64 {
@@ -2192,7 +2192,7 @@ mod scoped_handles {
         }
         reject(
             &format!(
-                "{prelude}fn leak(p:Pool<i64>)collections::A<i64> #(return:partial p){{return p.get(0);}}fn main(){{let p=Pool<i64>::new();p.insert(1);let a=leak(p);}}"
+                "{prelude}fn leak(p:Pool<i64>)collections::A<i64> from p{{return p.get(0);}}fn main(){{let p=Pool<i64>::new();p.insert(1);let a=leak(p);}}"
             ),
             "E0403",
         );
@@ -2220,8 +2220,7 @@ mod scoped_handles {
 
     #[test]
     fn activation_limits_apply_to_holders_and_assignments() {
-        let prelude =
-            "struct X:scope{new(){}} struct R{x:X;new(x:retain X) #(return:x){self.x=x;}}";
+        let prelude = "struct X:scope{new(){}} struct R{x:X;new(x:retain X) from x{self.x=x;}}";
         for invalid in [
             "fn fail()X{return X::new();}fn main(){let x=fail();}",
             "fn fail()R{return R::new(X::new());}fn main(){let x=fail();}",
@@ -2234,7 +2233,7 @@ mod scoped_handles {
         }
         let (_, result) = compile(
             &format!(
-                "{prelude}fn forward(x:retain X)X #(return:x){{return x;}}fn main(){{let x=X::new();let y=forward(x);}}"
+                "{prelude}fn forward(x:retain X)X from x{{return x;}}fn main(){{let x=X::new();let y=forward(x);}}"
             ),
             false,
         );
@@ -2286,13 +2285,13 @@ mod scoped_handles {
             }
             struct Wrapper: !send {
                 p:Address<File>;
-                new(value:File) #(return:value) {unchecked{self.p=addrof(value);}}
-                pub fn deref(self) File #(return:self) {unchecked{return valueof<File>(self.p);}}
+                new(value:File) from value {unchecked{self.p=addrof(value);}}
+                pub fn deref(self) File from self {unchecked{return valueof<File>(self.p);}}
                 fn score(self)i64 {return 1;}
             }
             struct Reader {
                 h:Wrapper;
-                new(h:retain Wrapper) #(return:h) {self.h=h;}
+                new(h:retain Wrapper) from h {self.h=h;}
             }
             fn main()i64 {
                 let file=File::new();
@@ -2343,9 +2342,9 @@ mod scoped_handles {
             r#"
             struct Cell {
                 p:Address<i64>;
-                new(n:i64) #(return:n) {unchecked{self.p=addrof(n);}}
+                new(n:i64) from n {unchecked{self.p=addrof(n);}}
             }
-            fn bad(n:i64) Cell #(return:n) {return Cell::new(n);}
+            fn bad(n:i64) Cell from n {return Cell::new(n);}
             fn main(){let x=42;let p=bad(x);}
         "#,
             "E0403",
@@ -2355,7 +2354,7 @@ mod scoped_handles {
             "enclosing unchecked",
         );
         reject(
-            "fn bad(value:i64) Address<i64> #(return:value) {unchecked{return addrof(value);}}fn main(){let x=1;unchecked{let p=bad(x);}}",
+            "fn bad(value:i64) Address<i64> from value {unchecked{return addrof(value);}}fn main(){let x=1;unchecked{let p=bad(x);}}",
             "E0403",
         );
         reject(
@@ -2372,7 +2371,7 @@ mod scoped_handles {
             struct File {new(){}}
             struct Reader {
                 h:Handle<File>;
-                new(h:retain Handle<File>) #(return:h) {self.h=h;}
+                new(h:retain Handle<File>) from h {self.h=h;}
             }
             fn send_it(x:send Reader){}
             fn main(){let f=File::new();let h=Handle::new(f);let r=Reader::new(h);send_it(r);}
@@ -2433,8 +2432,8 @@ mod scoped_handles {
             r#"
             struct Cycle:scope {
                 p:Address<Cycle>;
-                new(x:Cycle) #(return:x){unchecked{self.p=addrof(x);}}
-                fn deref(self) Cycle #(return:self){unchecked{return valueof<Cycle>(self.p);}}
+                new(x:Cycle) from x{unchecked{self.p=addrof(x);}}
+                fn deref(self) Cycle from self{unchecked{return valueof<Cycle>(self.p);}}
             }
             fn probe(x:Cycle){x.absent();}
             fn main(){}
@@ -2455,7 +2454,7 @@ mod scoped_handles {
                 "E0502",
             ),
             (
-                "struct H:scope{a:Address<i64>;new(n:i64,m:i64) #(return:n){unchecked{self.a=addrof(m);}}}fn main(){let a=1;let b=2;let h=H::new(a,b);}",
+                "struct H:scope{a:Address<i64>;new(n:i64,m:i64) from n{unchecked{self.a=addrof(m);}}}fn main(){let a=1;let b=2;let h=H::new(a,b);}",
                 "E0411",
             ),
             (
@@ -2463,7 +2462,7 @@ mod scoped_handles {
                 "expected deref",
             ),
             (
-                "struct H:scope{a:Address<i64>;new(x:i64) #(return:x){unchecked{self.a=addrof(x);}}fn deref(self)i64 #(return:self){return 1;}}fn main(){let n=1;let h=H::new(n);let x=*h;}",
+                "struct H:scope{a:Address<i64>;new(x:i64) from x{unchecked{self.a=addrof(x);}}fn deref(self)i64 from self{return 1;}}fn main(){let n=1;let h=H::new(n);let x=*h;}",
                 "E0411",
             ),
         ] {

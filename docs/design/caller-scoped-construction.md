@@ -13,7 +13,7 @@ outlive its holder. A return annotation must still account for each source.
 
 ```corbo
 pub fn split(self: read, separator: read str) scope StringSplit
-#(return: self.buffer.bytes) {
+    from self.buffer.bytes {
     return StringSplit::new(
         Handle<[u8]>::new(self.buffer.bytes),
         SplitState::new(separator)

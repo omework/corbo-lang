@@ -79,16 +79,16 @@ fn construction_does_not_override_external_or_stored_read_restrictions() {
 #[test]
 fn read_types_allow_ownership_transport_replacement_and_temporary_restitution() {
     validate(
-        "struct Item:read{number:i64;new(){self.number=1;}}fn identity(value:Item)Item #(return: value) {return value;}fn consume(value:retain Item){}fn run(){let item=Item::new();{let temporary:=item;}let result=identity(item);}",
+        "struct Item:read{number:i64;new(){self.number=1;}}fn identity(value:Item)Item from value {return value;}fn consume(value:retain Item){}fn run(){let item=Item::new();{let temporary:=item;}let result=identity(item);}",
     );
     validate(
         "struct Item:read{number:i64;new(){self.number=1;}}fn run(){let item=Item::new();item=Item::new();}",
     );
     validate(
-        "struct Inner{number:i64;new(){self.number=1;}}struct View:read{inner:Inner;new(value:retain Inner) #(return: value) {self.inner=value;}}fn run(value:retain Inner){let view=View::new(value);{let inner:=view.inner;}let n=view.inner.number;}",
+        "struct Inner{number:i64;new(){self.number=1;}}struct View:read{inner:Inner;new(value:retain Inner) from value {self.inner=value;}}fn run(value:retain Inner){let view=View::new(value);{let inner:=view.inner;}let n=view.inner.number;}",
     );
     rejected(
-        "struct Inner{number:i64;new(){self.number=1;}}struct View:read{inner:Inner;new(value:retain Inner) #(return: value) {self.inner=value;}}fn run(value:retain Inner){let view=View::new(value);view.inner.number=2;}",
+        "struct Inner{number:i64;new(){self.number=1;}}struct View:read{inner:Inner;new(value:retain Inner) from value {self.inner=value;}}fn run(value:retain Inner){let view=View::new(value);view.inner.number=2;}",
     );
 }
 
@@ -108,7 +108,7 @@ fn clean_has_no_mutation_privilege_and_nested_cleanup_keeps_read() {
 #[test]
 fn generic_enum_closure_and_async_storage_keep_intrinsic_read() {
     validate(
-        "#(type:T)struct Holder:read{value:T;new(value:retain T) #(return: value) {self.value=value;}}fn run(value:retain str){let holder=Holder<str>::new(value);let again:=holder.value;}",
+        "#(type:T)struct Holder:read{value:T;new(value:retain T) from value {self.value=value;}}fn run(value:retain str){let holder=Holder<str>::new(value);let again:=holder.value;}",
     );
     rejected(
         "#(type:T)struct Holder:read{value:T;new(value:T){self.value=value;}}fn run(value:i64){let holder=Holder<i64>::new(value);holder.value=2;}",

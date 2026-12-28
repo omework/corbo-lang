@@ -119,7 +119,8 @@ inert!(
 // Configuration is consumed by the allocation policy for the selected scope.
 // The annotation itself never advances a cursor or commits backing pages.
 inert!(
-    ReturnAnnotation,
+    ReturnClauses,
+    ReturnClause,
     ReturnSource,
     ReturnRelationship,
     DataStackAnnotation,

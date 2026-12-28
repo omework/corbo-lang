@@ -1,4 +1,4 @@
-# 83 — Provisional declared return relationships
+# 83 — Declared result clauses
 
 **Whole inputs, fields, partial sources and unique sequence selections are implemented.**
 The syntax and semantics remain provisional. See [Stage 90](90-normal-mutation-cutover.md)
@@ -11,19 +11,18 @@ The language proposal is [RETURN_CONTRACTS.md](../../RETURN_CONTRACTS.md).
 
 ```corbo
 fn choose(flag: bool, a: Data, b: Data) Data
-#(return: a | b) {
+    from a | b {
     if flag { return a; }
     return b;
 }
 ```
 
-The annotation follows the return type and immediately precedes the body.
-Canonical formatter placement is a new line with `{` after the annotation.
-There is no formatter implementation in this change. Methods can name `self`;
+Clauses follow the return type and precede the body. Long signatures can
+place the clauses on an indented continuation line. Methods can name `self`;
 constructors have an implicit result and accept the suffix after their parameters.
 Feature function/method requirement headers use the same production.
 
-`value`, `a | b`, and `(a, b)` declare a single relationship, alternatives, and
+`from value`, `from a | b`, and `from (a, b)` declare a single relationship, alternatives, and
 simultaneous relationships respectively. The return is the input itself or
 contains it, preserving actual acquisitions and restitution. The independent
 default permits no carried input relationship. Scalar copying remains an
@@ -37,7 +36,7 @@ it cannot silently enrich the public interface for callers.
 The permitted path set may overapproximate the body's actual returns. Every
 actual relationship must be permitted, but not every declared alternative needs
 to occur. `a | b` is therefore a complete definition-level contract. Conditional
-`when` clauses have been removed: an annotation lists sources without associating
+`when` clauses have been removed: a clause lists sources without associating
 them with input values. Broad contracts deliberately restrict the caller's
 unconditional access to potentially masked inputs until the result ends.
 An inability to justify a caller access under a broad contract does not make the
@@ -45,19 +44,24 @@ callee's definition invalid.
 
 ## Saved frontend resources
 
-The shared grammar defines return_annotation, return_relationship, return_source,
-return_scope and return_path. The former return_guard production is removed.
-The ordinary parser builds their CST. ReturnAnnotation is an indexed/scoped AST
-component with the relationship kind, ReturnSource components containing FieldPaths,
-original CST and Span. Neither AST nor semantic ReturnSource contains a guard.
-It is a dedicated suffix field on headers/constructors, rather than a prefix or
-block annotation.
+`return_clauses` preserves comma-separated `return_clause` nodes. Each
+`ReturnClause` retains its own CST, span, source paths and selection
+expressions. A comma inside parentheses belongs to the group. The keywords
+are contextual so an argument can still be named `from`. The old suffix
+annotation is rejected on functions, methods and constructors.
+
+`from a | b, leaves c - .item` permits either `(a, c.item)` or `(b, c.item)`
+on paths carrying inputs. A fully independent result is also valid.
+The type resolver normalizes each joint group by formal position, field
+identity and selection. `inherits` retains a separate input position for the
+[existing mask membership](127-inherits.md). A clause never creates a
+runtime ownership field.
 
 The resolver binds each source to a formal input in this callable's own scope.
 Only formal inputs can be sources. A key expression may also name a resolved
 integer constant. Declaration type
 resolution saves normalized position-and-field-based ReturnContract alternatives and the
-annotation NodeId in FunctionSignature. Receiver position zero precedes method
+clause list NodeId in FunctionSignature. Receiver position zero precedes method
 parameters. Duplicate names and incompatible unit relationships are diagnosed.
 
 CallableType and CallTyping retain the saved relationship through specialization
@@ -69,6 +73,18 @@ the existing parameter contracts. This compatibility choice is provisional too.
 An optional relationship on internal callable types distinguishes missing intrinsic
 or inferred interfaces from a declared independent named result. None is not a
 license to assume independence for a future signature-only worker.
+
+## Forwarding a completion
+
+An ordinary named result without a source clause is independent. A helper
+forwarding a consumed Future uses the original async result contract.
+Preparation follows unambiguous whole-value edges from each return back
+to the typed capture opening and invocation. A read between the wait
+and return preserves the binding. A different value, ambiguous rebind
+or field assignment cannot supply that evidence. The saved source records
+the formal capture positions through each forwarding layer. The caller
+opens those positions and applies the saved contract to the actual operands.
+Neither the frame address nor the helper name identifies a result source.
 
 ## Common boundary conformance
 
@@ -95,14 +111,14 @@ failed conformance leaves Program unchanged. Getters read saved certificates.
 The timing span is ownership.return_contracts.
 
 Memory planning, constant evaluation, executable IR, C++ emission and native
-compilation continue through the existing pipeline. The annotation introduces no
+compilation continue through the existing pipeline. The clause introduces no
 physical copy, indirection, placement exception or hidden allocation. Original
 construction, return, cleanup, convergence, cancellation and lifetime evidence
 remain in the shared body proof.
 
 ## Approved precision and remaining gaps
 
-Independent paths under an explicit annotation are approved. Every return may
+Independent paths under an explicit clause are approved. Every return may
 carry exactly a declared alternative or carry no inputs. A together group is
 checked jointly, not as a union of separately permitted sources.
 
@@ -124,9 +140,11 @@ in the saved certificate. Exact source grouping and joint guards are preserved.
 
 ## Partial sources and uniqueness
 
-`return_source` accepts a plain path or `partial` followed by a path and
-an optional `in scope(expression: unique)`. The words are contextual.
-The AST retains the source path, partial marker and located expression.
+`leaves self - (.reader, .writer)` selects two exact fields. A named enum
+field may stand for its active payload. `leaves self - .data[i % 2]`
+preserves the full field path and the located index expression. Each
+projection in a recursive call must forward the same receiver and key.
+The key is frozen before the call.
 The resolver binds names in the header scope. The signature stores the
 formal position, field symbols and optional `AcquisitionKey`. Two formal
 names at the same position produce the same key across implementations.
@@ -169,25 +187,32 @@ is involved.
 No conditional source syntax is supported. In particular, `a | b` cannot tell a
 caller which flag chooses a source; the declaration intentionally provides only
 the possible source set. Report a concrete gap instead of recovering public interface
-facts from a secretly inspected body. Legacy fixtures are being migrated to the
-approved explicit relationships; no regression test is ignored to hide gaps.
+facts from a secretly inspected body. The source fixtures and std declarations use the same result clauses.
 
 ## Verification
 
+The native `combined_result_clauses_restitute_both_inputs` test returns
+a tuple from a whole input and a field. Both sources are available again
+after the tuple leaves scope. `forwarding_await_through_a_local_preserves_the_original_input`
+checks that a write through the awaited result reaches the original input.
+The diagnostic tests distinguish a false field promise from an omitted
+source. They display the declared clause and the actual origin side by side.
+
+
 Source-driven coverage includes suffix/newline CST and locations, method self,
 formal-name binding, invalid names/duplicates, generic and bound callable values,
-feature compatibility, missing/false annotations, independent assignment copies,
+feature compatibility, missing/false clauses, independent assignment copies,
 alternative versus simultaneous containment, retained inputs, restitution after
 acquired-target replacement, and failed transactional publication.
 
 A source program with two temporarily initialized Data values selects one through
-an annotated function, changes its field and runs cleanup/restitution. It reaches
+a function declaring `from a | b`, changes its field and runs cleanup/restitution. It reaches
 the normal native backend and exits 42. This proves native execution for the
 supported form, not main-first analysis for every construct. The full hex fixture
 and its prior timing artifacts have not been modified or reprofiled as a cutover.
 
-The recursive array fixture now declares `partial data` and returns the
-original selected element. The nested enum fixture declares `partial self`
+The recursive array fixture now declares `leaves data - [0]` and returns the
+original selected element. The nested enum fixture declares `leaves self - .choice`
 and assigns through the correct active payload on both branches. Both
 use the original native assertions. Further source tests exercise keyed
 method receivers, simultaneous acquisitions, arithmetic collisions,
@@ -205,7 +230,7 @@ normal check/build/native path; they do not prove signature-only level cutover.
 The historical expanded-guards.crb is preserved. Its explicitly named
 expanded-guards-return-contracts.crb counterpart differs only by choose's suffix;
 tests parse that actual file, with identical body and assertions, rather than
-inject an annotation in a helper. This migration is distinct from the unchanged
+inject a clause in a helper. This migration is distinct from the unchanged
 full hex measurement fixture.
 
 ## Removal of conditional return clauses
@@ -273,7 +298,7 @@ checks with `check`. Change the second range to `0..1` for the rejection.
 
 ```corbo
 fn get(bytes: [u8], i: usize) u8
-#(return: partial bytes in scope(i: unique)) {
+    leaves bytes - [i] {
     return bytes[i];
 }
 

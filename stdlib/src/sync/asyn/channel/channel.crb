@@ -9,7 +9,7 @@ pub struct Channel {
     inner: channel::Channel<T>;
 
     pub new(endpoint: retain channel::Channel<T>)
-    #(return: endpoint) { self.inner = endpoint; }
+        from endpoint { self.inner = endpoint; }
 
     pub fn open(capacity: read usize) Result<Channel<T>,ChannelError> {
         let endpoint = channel::Channel<T>::open(capacity)?;

@@ -56,7 +56,7 @@ pub struct Headers {
     }
 
     pub fn name(self: read, index: read usize) Option<[u8]>
-    #(return: self.bytes) {
+        from self.bytes {
         if index >= self.count { return Option::None; }
         let first = self.start(index);
         let end = delimiter(self.bytes,first,58);
@@ -64,7 +64,7 @@ pub struct Headers {
     }
 
     pub fn value(self: read, index: read usize) Option<[u8]>
-    #(return: self.bytes) {
+        from self.bytes {
         if index >= self.count { return Option::None; }
         let at = self.start(index);
         at = delimiter(self.bytes,at,58);
@@ -79,7 +79,7 @@ pub struct Headers {
 struct Input {
     stream: Handle<T>;
     new(stream: retain Handle<T>)
-    #(return: stream) { self.stream = stream; }
+        from stream { self.stream = stream; }
 
     fn receive(self, buffer: [u8]) Result<usize,ParseError<Result<usize,E>>> {
         let limit = buffer.len();
@@ -140,7 +140,7 @@ pub struct BodyReader {
     finished: bool;
 
     new(stream: retain Handle<T>)
-    #(return: stream) {
+        from stream {
         self.input = Input<E,T>::new(stream);
         self.byte.push(0);
         line_space(self.scratch);

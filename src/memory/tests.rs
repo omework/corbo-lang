@@ -148,7 +148,7 @@ fn unbounded_stored_cycles_fail_without_publishing_a_memory_resource() {
         "#(type:T)struct Wrapper{value:T;}struct Node{next:Wrapper<Node>;}fn run(){}",
         "struct A{next:B;}enum B{End,Next(A)}fn run(){}",
         "struct A{value:u8;next:A;}fn run(){let size=A::SIZE;}",
-        "struct Node{next:Node;new(value:retain Node) #(return: value) {self.next=value;}}fn run(value:retain Node){let node=Node::new(value);}",
+        "struct Node{next:Node;new(value:retain Node) from value {self.next=value;}}fn run(value:retain Node){let node=Node::new(value);}",
     ] {
         let mut p = typed(source);
         let ast = p.ast().clone();
@@ -326,7 +326,7 @@ fn baseline_reserves_on_demand_and_resets_only_finalized_scope_ranges() {
 #[test]
 fn transfers_and_returned_temporary_values_keep_input_storage() {
     let p = planned(
-        "fn identity(value:i64)i64 #(return: value) {return value;}fn run(value:i64){let result=identity(value);}",
+        "fn identity(value:i64)i64 from value {return value;}fn run(value:i64){let result=identity(value);}",
     );
     let m = p.memory().unwrap();
     let id = p.symbols().lookup(p.root_scope(), "identity").unwrap();
@@ -441,7 +441,7 @@ fn branch_results_share_a_destination_only_without_overlap() {
 #[test]
 fn input_field_projections_remain_dynamic_links_and_are_not_assumed_inline() {
     let p = planned(
-        "struct Item{number:i64;}fn get(value:Item)i64 #(return:value.number){return value.number;}",
+        "struct Item{number:i64;}fn get(value:Item)i64 from value.number{return value.number;}",
     );
     let body = p.memory().unwrap().bodies().next().unwrap();
     assert!(
@@ -755,7 +755,7 @@ fn initialized_destinations_are_not_overwritten_during_early_construction() {
 #[test]
 fn nested_owned_construction_keeps_one_containing_reservation_and_original_effects() {
     let p = planned(
-        "struct Number{value:i64;new(){self.value=1;}}struct Holder{number:Number;new(value:retain Number) #(return: value) {self.number=value;}}fn run(){let first=Number::new();let holder=Holder::new(first);}",
+        "struct Number{value:i64;new(){self.value=1;}}struct Holder{number:Number;new(value:retain Number) from value {self.number=value;}}fn run(){let first=Number::new();let holder=Holder::new(first);}",
     );
     let info = p.memory().unwrap();
     let run = info
@@ -831,7 +831,7 @@ fn malformed_layouts_overflow_and_missing_prerequisites_fail_without_publication
 fn async_called_frames_and_generic_instances_use_saved_concrete_layouts() {
     planned("async fn work(){let value=1;yield;}fn run(){let task=work();}");
     planned(
-        "#(type:T)async fn identity(value:T)T #(return: value) {yield;return value;}async fn run(value:str){let result=identity(value).await;}",
+        "#(type:T)async fn identity(value:T)T from value {yield;return value;}async fn run(value:str){let result=identity(value).await;}",
     );
 }
 
@@ -1012,7 +1012,7 @@ fn sequence_fields_have_saved_types_empty_initialization_and_element_finalizers(
 #[test]
 fn sequence_generic_inference_and_marker_propagation_use_element_types() {
     typed(
-        "#(type:T)fn identity(value:[T])[T] #(return: value) {return value;}fn run(value:[i64]){let result=identity(value);}",
+        "#(type:T)fn identity(value:[T])[T] from value {return value;}fn run(value:[i64]){let result=identity(value);}",
     );
     typed("#(type:T)struct Vector{data:[T];new(){}}fn run(){let value=Vector<u8>::new();}");
     let p = typed(
@@ -1474,8 +1474,8 @@ fn internal_materialization_origins_keep_their_saved_construction_location() {
 fn extracting_an_input_payload_preserves_its_address_after_the_wrapper_ends() {
     let p = planned(concat!(
         "struct Item{n:i64;new(){self.n=2;}}enum Maybe{Some(Item),#(?)None}",
-        "fn get(value:Item)Maybe #(return:value){return Maybe::Some(value);}",
-        "fn extract(value:Item)Item #(return:value){let result=get(value)?.return(Item::new());return result;}",
+        "fn get(value:Item)Maybe from value{return Maybe::Some(value);}",
+        "fn extract(value:Item)Item from value{let result=get(value)?.return(Item::new());return result;}",
         "fn main()i64{let item=Item::new();{let temporary=extract(item);temporary.n+=5;}let result=item.n;return result;}"
     ));
     let symbol = p.symbols().lookup(p.root_scope(), "extract").unwrap();
@@ -1501,7 +1501,7 @@ fn extracting_an_input_payload_preserves_its_address_after_the_wrapper_ends() {
 fn conflicting_component_sources_keep_runtime_selection() {
     let p = planned(concat!(
         "struct Item{n:i64;new(){self.n=2;}}enum Maybe{Some(Item),None}",
-        "fn get(flag:bool,a:Item,b:Item)Maybe #(return:a|b){",
+        "fn get(flag:bool,a:Item,b:Item)Maybe from a|b{",
         "if flag{return Maybe::Some(a);}return Maybe::Some(b);}",
         "fn run(flag:bool,a:Item,b:Item){let selected=get(flag,a,b);}"
     ));

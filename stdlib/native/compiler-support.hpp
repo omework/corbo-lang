@@ -35,15 +35,14 @@ struct K { unsigned bits; unsigned tag; }; // 0 unsigned, 1 signed, 2 float, 3 b
 // Hidden access metadata; never embedded in the language ABI. Ordinary positions
 // carry a non-null virtual pointer independently of backing. Copies preserve derivation.
 struct Ref {
-  CorboAddress address{}; uint64_t bits=0; bool immediate=false; bool valid=false;
+  CorboAddress address{}; uint64_t bits=0; bool immediate=false;
   unsigned char* data=nullptr;
-  bool definitive=true;
   CorboStack* home=nullptr;
 };
 [[noreturn]] inline void fail(const char* reason) noexcept {
   std::fprintf(stderr,"corbo backend: %s\n",reason); std::abort();
 }
-inline Ref constant(uint64_t bits) noexcept { return Ref{{},bits,true,true}; }
+inline Ref constant(uint64_t bits) noexcept { return Ref{{},bits,true}; }
 inline uint64_t mask(unsigned bits) noexcept { return bits==64 ? UINT64_MAX : ((uint64_t(1)<<bits)-1); }
 inline I integer(K k,uint64_t v) noexcept {
   v &= mask(k.bits);
@@ -57,23 +56,23 @@ inline uint64_t checked(K k,I v) noexcept {
 }
 inline Ref view(CorboStack* s,Ref parent,uint64_t offset,uint64_t size,uint64_t align) noexcept {
   auto* home=parent.home?parent.home:s;
-  Ref result{corbo_address_derive(home,parent.address,offset,size,align),0,false,true};result.home=home;
+  Ref result{corbo_address_derive(home,parent.address,offset,size,align),0,false};result.home=home;
   result.data=parent.data+offset;
   return result;
 }
 inline void reserve(CorboStack* s,Ref& target,uint64_t size,uint64_t align,uint64_t tail) noexcept {
   auto address=corbo_stack_reserve(s,size,align,tail);
-  target=Ref{address,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(s,address,0,size,align))};target.home=s;
+  target=Ref{address,0,false,static_cast<unsigned char*>(corbo_address_pointer(s,address,0,size,align))};target.home=s;
 }
 inline void reserve_static(CorboStack* s,Ref& target,uint64_t size,uint64_t align,uint64_t tail) noexcept {
   CorboAddress address{};
   auto* home=corbo_static_reserve(s,size,align,tail,&address);
-  target=Ref{address,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(home,address,0,size,align))};
+  target=Ref{address,0,false,static_cast<unsigned char*>(corbo_address_pointer(home,address,0,size,align))};
   target.home=home;
 }
 inline Ref reserve_item_region(Ref slot,uint64_t size,uint64_t align,uint64_t tail) noexcept {
   auto addr=corbo_reserve_item_region(slot.home,slot.address,size,align,tail);
-  Ref child{addr,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(slot.home,addr,0,size,align))};
+  Ref child{addr,0,false,static_cast<unsigned char*>(corbo_address_pointer(slot.home,addr,0,size,align))};
   child.home=slot.home;return child;
 }
 inline Ref remaining_view(CorboStack* s,Ref parent,uint64_t offset,uint64_t alignment) noexcept {
@@ -84,9 +83,10 @@ inline Ref remaining_view(CorboStack* s,Ref parent,uint64_t offset,uint64_t alig
 // Compare an already selected value with saved predecessor candidates. This
 // transports a validated selection; it neither calls the getter nor reads payload.
 inline bool same_binding(Ref selected,Ref candidate) noexcept {
-  if(!selected.valid || !candidate.valid)return false;
-  if(selected.immediate || candidate.immediate)return selected.immediate && candidate.immediate && selected.bits==candidate.bits;
-  return selected.data==candidate.data;
+  if(selected.immediate || candidate.immediate)return false;
+  return selected.data && selected.address.stack==candidate.address.stack
+      && selected.address.slot==candidate.address.slot
+      && selected.address.start==candidate.address.start && selected.address.end==candidate.address.end;
 }
 inline uint64_t callback_capacity(uint64_t current,uint64_t fallback) noexcept {
   auto selected=current?current:fallback;
@@ -94,7 +94,7 @@ inline uint64_t callback_capacity(uint64_t current,uint64_t fallback) noexcept {
   return selected;
 }
 inline void release(CorboStack* s,Ref& target) noexcept {
-  if(target.valid) { corbo_stack_release(target.home?target.home:s,target.address); target=Ref{}; }
+  if(target.data) { corbo_stack_release(target.home?target.home:s,target.address); target=Ref{}; }
 }
 // A virtual pointer exists before backing. Binding and argument preparation do
 // not read storage or commit pages. Immediate operands use their native bits,
@@ -136,7 +136,7 @@ inline void clear_descriptor(CorboStack* s,Ref parent,uint64_t offset) noexcept 
 }
 inline void clear_cell(CorboStack* s,Ref parent,Cell c) noexcept {
   if(!c.key)return clear_descriptor(s,parent,c.offset);
-  corbo_cell_set(parent.home?parent.home:s,parent.address,c,{nullptr,{},0,0,1});
+  corbo_cell_set(parent.home?parent.home:s,parent.address,c,{});
 }
 inline Ref component(CorboStack* s,Ref parent,Cell c) noexcept {
   auto* home=parent.home?parent.home:s;
@@ -152,7 +152,6 @@ inline Ref component(CorboStack* s,Ref parent,Cell c) noexcept {
     if(!word)fail("unbound component");
     value=binding_ref({home,corbo_address_import(home,word,c.size,c.align)});
   }
-  value.definitive=operand.definitive;
   return value;
 }
 inline void bind_cell(CorboStack* s,Ref parent,Cell c,Ref value) noexcept {
@@ -163,7 +162,6 @@ inline void bind_cell(CorboStack* s,Ref parent,Cell c,Ref value) noexcept {
     operand.is_constant=1;
     operand.constant=value.bits;
   } else {
-    operand.definitive=value.definitive;
     operand.stack=source;
     operand.address=value.address;
   }
@@ -173,21 +171,13 @@ inline void bind_cell(CorboStack* s,Ref parent,Cell c,Ref value) noexcept {
   }
   corbo_cell_set(home,parent.address,c,operand);
 }
-inline void set_evidence(CorboStack* s,Ref parent,Cell c,bool definitive) noexcept {
-  auto* home=parent.home?parent.home:s;
-  auto operand=corbo_cell_get(home,parent.address,c);
-  if(operand.definitive==definitive || operand.is_constant)return;
-  operand.definitive=definitive;
-  corbo_cell_set(home,parent.address,c,operand);
-}
 // Native control metadata for a generated deferred activation. Language payload
 // remains in saved bounded storage; this header owns no payload allocation.
 struct DeferredControl {
   CorboTask task{};Ref frame{},output{},result{};
   CorboContext* current=nullptr;
-  uint64_t pc=0,cancellation=0,allocation_context=0;
+  uint64_t pc=0,allocation_context=0;
   CorboPoll status=CORBO_PENDING;
-  bool started=false,taken=false;
 };
 // Only std/provider unchecked bindings call this with a validated,
 // initialized Future address. The descriptor stays in its original storage.
@@ -208,7 +198,7 @@ inline Ref backing(CorboStack* s,Ref descriptor,uint64_t size,uint64_t align) no
   auto* home=descriptor.home?descriptor.home:s;auto word=load(s,view(s,descriptor,0,8,8),K{64,0});
   auto binding=corbo_component_binding(home,descriptor.address,0,size,align);
   if(!binding.stack)binding=CorboBinding{home,corbo_address_import(home,word,size,align)};
-  Ref value{binding.address,0,false,true,reinterpret_cast<unsigned char*>(uintptr_t(word))};value.home=binding.stack;return value;
+  Ref value{binding.address,0,false,reinterpret_cast<unsigned char*>(uintptr_t(word))};value.home=binding.stack;return value;
 }
 inline void bind_backing(CorboStack* s,Ref descriptor,Ref data,uint64_t length) noexcept {
   auto* home=data.home?data.home:s;
@@ -246,7 +236,7 @@ inline void commit_backing(CorboStack* s,Ref descriptor,CorboBinding prepared,
 // A saved runtime binding becomes an ordinary checked Ref without touching its payload.
 inline Ref binding_ref(CorboBinding binding) noexcept {
   auto info=corbo_address_info(binding.stack,binding.address);
-  Ref value{binding.address,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(binding.stack,binding.address,0,info.size,info.alignment))};
+  Ref value{binding.address,0,false,static_cast<unsigned char*>(corbo_address_pointer(binding.stack,binding.address,0,info.size,info.alignment))};
   value.home=binding.stack;return value;
 }
 inline uint64_t sequence_query(CorboStack* s,Ref descriptor,uint64_t stride,bool capacity) noexcept {
@@ -287,11 +277,11 @@ inline bool string_equal(CorboStack* s,Ref value,const unsigned char* bytes,uint
   auto data=backing(s,value,size,1);
   return !size || std::memcmp(corbo_address_read(data.home?data.home:s,data.address,0,size,1),bytes,size)==0;
 }
-using CallableEntry=Ref(*)(CorboStack*,Ref,Ref,Ref*,const Ref*,uint64_t) noexcept;
-inline Ref invoke_callable(CorboStack* s,Ref result,Ref descriptor,Ref* arguments,const Ref* attached,uint64_t allocation_context) noexcept {
+using CallableEntry=Ref(*)(CorboStack*,Ref,Ref,Ref*,const Ref*,uint64_t,uint64_t&) noexcept;
+inline Ref invoke_callable(CorboStack* s,Ref result,Ref descriptor,Ref* arguments,const Ref* attached,uint64_t allocation_context,uint64_t& pc) noexcept {
   auto word=load(s,view(s,descriptor,0,8,8),K{64,0});
   auto entry=reinterpret_cast<CallableEntry>(static_cast<uintptr_t>(word));
-  return entry(s,result,descriptor,arguments,attached,allocation_context);
+  return entry(s,result,descriptor,arguments,attached,allocation_context,pc);
 }
 enum class Op { neg,inv,not_,add,sub,mul,div,rem,shl,shr,and_,or_,xor_,eq,ne,lt,le,gt,ge,logical };
 template<class T> inline T decode(uint64_t bits) noexcept { T v; std::memcpy(&v,&bits,sizeof(T));return v; }

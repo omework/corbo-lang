@@ -119,10 +119,10 @@ fn returned_wrapper_preserves_path_dependent_component_restitution() {
                 fn clean(self){self.counter+=1;mark(self.counter);}
             }
             enum Wrap{Value(Item)}
-            fn choose(flag:bool,old:Item,count:i64)Item #(return:old){
+            fn choose(flag:bool,old:Item,count:i64)Item from old{
                 if flag{return Item::new(count);}return old;
             }
-            fn prepare(flag:bool,old:Item,count:i64)Wrap #(return:old){
+            fn prepare(flag:bool,old:Item,count:i64)Wrap from old{
                 let selected=choose(flag,old,count);
                 return Wrap::Value(selected);
             }
@@ -132,8 +132,24 @@ fn returned_wrapper_preserves_path_dependent_component_restitution() {
                 mark(old.counter);
                 return 42;
             }"
-            .replace("FLAG", flag);
-        assert_trace(&source, 42, expected);
+        .replace("FLAG", flag);
+        let program = traced_program(&source);
+        let ir = program.backend().unwrap();
+        let cpp = ir.emit_cpp();
+        assert!(cpp.contains("return_pc="));
+        assert!(!cpp.contains("same_binding(v[") && !cpp.contains("same_binding(component("));
+        assert!(
+            ir.functions
+                .iter()
+                .flat_map(|f| &f.blocks)
+                .all(|block| !matches!(
+                    block.terminator,
+                    backend::Terminator::SelectBinding { .. }
+                ))
+        );
+        let result = run_program(program, true);
+        assert_eq!(result.status.code(), Some(42));
+        assert_eq!(result.stdout, expected);
     }
 }
 #[test]
@@ -159,7 +175,7 @@ fn stored_general_and_recursive_sequence_descriptors_execute_shared_finalizers()
 #[test]
 fn nonempty_sequence_callbacks_preserve_temporarily_acquired_elements_and_cross_workspace_fields() {
     let p = ready(
-        "#(datastack:region_size=4K)struct Item{counter:i64;new(counter:i64){self.counter=counter;}fn clean(self){self.counter+=1;}}struct Data{items:[Item];new(){}}fn consume(data:retain Data){}fn main(){let data=Data::new();consume(data);}",
+        "#(datastack:region_size=4K)struct Item{counter:i64;new(counter:i64){self.counter=counter;}fn clean(self){self.counter+=1;}}struct Data{items:[Item];new(){}}fn consume(data:retain Data){}fn inspect(data:Data){let item:=data.items[1];}fn main(){let data=Data::new();if data.items.len()>1{inspect(data);}consume(data);}",
     );
     let item = p
         .type_of_symbol(p.symbols().lookup(p.root_scope(), "Item").unwrap())
@@ -191,6 +207,16 @@ fn nonempty_sequence_callbacks_preserve_temporarily_acquired_elements_and_cross_
         .enumerate()
         .find(|(_, f)| f.key.declaration == decl)
         .unwrap();
+    let inspect = p
+        .symbols()
+        .symbol(p.symbols().lookup(p.root_scope(), "inspect").unwrap())
+        .unwrap()
+        .declaration;
+    let inspector = module
+        .functions
+        .iter()
+        .position(|f| f.key.declaration == inspect)
+        .unwrap();
     assert!(consume.requirements.is_empty());
     let cpp = module.emit_cpp();
     let source = format!(
@@ -206,19 +232,13 @@ int main() noexcept {{
  Cell element{{{item_key},0,{item_size},8}},counter{{{counter_key},{counter_offset},8,8}},items{{{items_key},{items_offset},16,8}};
  auto one=view(stack,data,0,{stride},8),two=view(stack,data,{stride},{stride},8);clear_cell(stack,one,element);clear_cell(stack,two,element);
  auto owned=component(stack,one,element);clear_cell(stack,owned,counter);clear_cell(other,remote_item,counter);
- assert(first.definitive && second.definitive);bind_cell(stack,owned,counter,first);bind_cell(other,remote_item,counter,second);
+ bind_cell(stack,owned,counter,first);bind_cell(other,remote_item,counter,second);
  bind_cell(stack,two,element,remote_item);
  clear_cell(stack,root,items);auto descriptor=component(stack,root,items);bind_backing(stack,descriptor,data,2);
- // Both elements belong to the sequence. Only the temporary acquisition
- // from its second cell has to relinquish the value without cleaning it.
- {{
-   auto temporary=component(stack,two,element);
-   assert(temporary.definitive && same_binding(temporary,remote_item));
-   temporary.definitive=false;
-   finalize_{item_id}(stack,temporary);
- }}
+ // Execute the actual compiled acquisition and restitution before consuming both elements.
+ (void)f{inspector}(stack,Ref{{}},root,argument_payload(root));
  assert(load(other,second,K{{64,0}})==0);
- assert(component(stack,two,element).definitive);
+ assert(same_binding(component(stack,two,element),remote_item));
  (void)f{function}(stack,Ref{{}},root,argument_payload(root));
  assert(load(other,first,K{{64,0}})==1);assert(load(other,second,K{{64,0}})==1);
  release(other,remote_item);release(other,counters);release(stack,data);release(stack,root);
@@ -234,7 +254,6 @@ int main() noexcept {{
         counter_offset = counter.offset,
         items_key = items.ty.index() + 1,
         items_offset = items.offset,
-        item_id = item.index()
     );
     for output in native_runs(&source, &["normal"]) {
         assert!(output.status.success(), "{output:?}");
@@ -292,7 +311,7 @@ int main() noexcept {{
  clear_cell(stack,a,node);clear_cell(stack,b,node);clear_cell(stack,c,node);
  Ref nodes[]={{root,component(stack,a,node),component(stack,b,node),component(stack,c,node)}};
  for(unsigned i=0;i<4;++i){{
-   auto count=view(other,counters,i*8,8,8);store(other,count,K{{64,0}},0);assert(count.definitive);
+   auto count=view(other,counters,i*8,8,8);store(other,count,K{{64,0}},0);
    clear_cell(stack,nodes[i],counter);bind_cell(stack,nodes[i],counter,count);
    clear_cell(stack,nodes[i],children);auto descriptor=component(stack,nodes[i],children);
    store(stack,view(stack,descriptor,0,8,8),K{{64,0}},0);store(stack,view(stack,descriptor,8,8,8),K{{64,0}},0);
@@ -426,7 +445,7 @@ fn sequence_scalar_writes_finish_projections_and_preserve_enclosing_receipts() {
 #[test]
 fn recursive_index_results_preserve_the_selected_callee_binding() {
     returns(
-        "#(datastack:region_size=1K)struct Values{data:[i64];new(){}}fn choose(data:[i64],again:bool)i64 #(return:partial data){if again{return choose(data,false);}return data[0];}fn main()i64{let values=Values::new();values.data.push(42);let copied=choose(values.data,true);return copied;}",
+        "#(datastack:region_size=1K)struct Values{data:[i64];new(){}}fn choose(data:[i64],again:bool)i64 leaves data - [0]{if again{return choose(data,false);}return data[0];}fn main()i64{let values=Values::new();values.data.push(42);let copied=choose(values.data,true);return copied;}",
         42,
     );
 }
@@ -491,7 +510,7 @@ fn unique_partial_returns_keep_disjoint_items_live_and_restitute_on_exit() {
     returns(
         concat!(
             "#(datastack:region_size=1K)struct Values{data:[i64];new(){}}",
-            "fn get(data:[i64],i:usize)i64 #(return: partial data in scope(i: unique)){return data[i];}",
+            "fn get(data:[i64],i:usize)i64 leaves data - [i]{return data[i];}",
             "fn main()i64{let v=Values::new();v.data.push(39);v.data.push(2);",
             "{let item:=get(v.data,0);item+=1;}",
             "let a:=get(v.data,0);let b:=get(v.data,1);return a+b;}"
@@ -505,7 +524,7 @@ fn computed_unique_key_and_direct_index_share_the_same_selection() {
     returns(
         concat!(
             "#(datastack:region_size=1K)struct Values{data:[i64];new(){}}",
-            "fn get(data:[i64],i:usize)i64 #(return: partial data in scope(i%2: unique)){return data[i%2];}",
+            "fn get(data:[i64],i:usize)i64 leaves data - [i%2]{return data[i%2];}",
             "fn main()i64{let v=Values::new();v.data.push(40);v.data.push(2);",
             "let a:=get(v.data,4);let b:=v.data[1];return a+b;}"
         ),
@@ -518,7 +537,7 @@ fn unique_method_keys_reuse_the_frozen_receiver_and_nested_sequence() {
     returns(
         concat!(
             "#(datastack:region_size=1K)struct Values{data:[i64];new(){}",
-            "fn index(self,i:usize)i64 #(return: partial self in scope(i: unique)){return self.data[i];}}",
+            "fn index(self,i:usize)i64 leaves self - .data[i]{return self.data[i];}}",
             "fn main()i64{let v=Values::new();v.data.push(40);v.data.push(2);",
             "let a:=v[0];let b:=v[1];return a+b;}"
         ),
@@ -537,7 +556,7 @@ fn method_return_body_uses_normal_calls_storage_and_restitution() {
             data: [i64];
             new() {}
             system fn offset(self) usize: 0;
-            fn first(self) i64 #(return: partial self.data): self.data[0];
+            fn first(self) i64 leaves self - .data[0]: self.data[0];
             fn add(self: read, n: i64) i64: n + 2;
         }
         fn main() i64 {
@@ -834,7 +853,7 @@ fn narrow_restitutes_to_the_selected_field_of_an_enclosing_input() {
              new() { self.data = Data::new(); self.other = 7; }
          }
          fn first(w: read Wrapper) Data
-         #(return: w.data.bytes) {
+         from w.data.bytes {
              return narrow(w.data, w.data.bytes[0..1]);
          }
          fn main() i64 {
@@ -849,4 +868,28 @@ fn narrow_restitutes_to_the_selected_field_of_an_enclosing_input() {
          }",
         42,
     );
+}
+
+#[test]
+fn successive_conditional_results_rejoin_after_their_last_cleanup() {
+    let calls = (0..7)
+        .map(|i| format!("{{let item=choose({},old);}}", i % 2 == 0))
+        .collect::<String>();
+    let program = traced_program(&format!(
+        "
+        struct Item{{n:i64;new(n:i64){{self.n=n;}}fn clean(self){{mark(self.n);}}}}
+        fn choose(flag:bool,old:Item)Item from old{{
+            if flag{{return Item::new(1);}}return old;
+        }}
+        fn main()i64{{let old=Item::new(2);{calls}return 42;}}"
+    ));
+    let ir = program.backend().unwrap();
+    let blocks = ir.functions[ir.entry].blocks.len();
+    assert!(
+        blocks <= 1 + 2 * 7,
+        "unrelated exits retained prior choices in {blocks} blocks"
+    );
+    let output = run_program(program, false);
+    assert_eq!(output.status.code(), Some(42), "{output:?}");
+    assert_eq!(output.stdout, [1, 1, 1, 1, 2]);
 }

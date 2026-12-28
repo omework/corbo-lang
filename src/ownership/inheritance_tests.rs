@@ -55,7 +55,7 @@ fn inherits_rejects_missing_wrong_and_unadvertised_sources() {
 const HOLDERS: &str = r#"
 struct Holder:scope {
     p:Address<i64>;
-    new(n:i64) #(return:n) {unchecked{self.p=addrof(n);}}
+    new(n:i64) from n {unchecked{self.p=addrof(n);}}
 }
 struct Ticket:scope {
     new(source:read Holder) inherits source {}

@@ -11,7 +11,7 @@ pub struct Connection {
     session: usize;
 
     new(socket: retain Handle<tcp::Connection>, session: read usize)
-    #(return: socket) {
+        from socket {
         self.stream = socket;
         self.session = session;
     }

@@ -140,16 +140,24 @@ pub(super) fn verify(
         let mut reached = BTreeMap::<OwnershipPosition, GuardId>::new();
         let mut pending = vec![];
         for (selected, root) in positions {
-            let physical = std::iter::once(root).chain(
-                resources
-                    .descendants
-                    .get(root)
+            let physical = std::iter::once(root)
+                .chain(
+                    resources
+                        .descendants
+                        .get(root)
+                        .into_iter()
+                        .flatten()
+                        .filter(|position| *position != root),
+                )
+                .map(|position| (vec![], position.clone()));
+            let members = resources
+                .member_positions_at(root, returned.point, *when)
+                .map_err(gap)?;
+            let candidates = physical.chain(
+                members
                     .into_iter()
-                    .flatten()
-                    .filter(|position| *position != root),
-            ).map(|position| (vec![], position.clone()));
-            let members = resources.member_positions_at(root, returned.point, *when).map_err(gap)?;
-            let candidates = physical.chain(members.into_iter().map(|member| (member.condition.terms().to_vec(), member.value)));
+                    .map(|member| (member.condition.terms().to_vec(), member.value)),
+            );
             for (membership, position) in candidates {
                 for (stored, &storage) in resources
                     .storage
@@ -375,22 +383,30 @@ fn record_origin(
     Ok(())
 }
 fn contained_source(origin: &InputRegion, source: &crate::types::ReturnSource) -> bool {
+    let path = source
+        .captures
+        .iter()
+        .map(|&i| Component::Index(i as u64))
+        .chain(source.fields.iter().copied().map(Component::Field));
+    let depth = source.captures.len() + source.fields.len();
     origin.parameter == source.parameter
+        && origin.path.len() >= depth
+        && (!source.partial || origin.path.len() > depth)
         && origin
             .path
             .iter()
-            .zip(&source.fields)
-            .all(|(component, field)| *component == Component::Field(*field))
-        && origin.path.len() >= source.fields.len()
-        && (!source.partial || origin.path.len() > source.fields.len())
+            .copied()
+            .zip(path)
+            .all(|(actual, expected)| actual == expected)
 }
 fn same_source(
     origin: &InputRegion,
     source: &crate::types::ReturnSource,
     ids: &OwnershipIdentities,
 ) -> bool {
+    let depth = source.captures.len() + source.fields.len();
     contained_source(origin, source)
-        && (source.partial || only_byte_selections(&origin.path[source.fields.len()..], ids))
+        && (source.partial || only_byte_selections(&origin.path[depth..], ids))
 }
 
 /// A narrowed byte interval keeps its source identity. Indexing and field
@@ -470,8 +486,8 @@ mod tests {
     fn provisional_return_normal_producer_rejects_missing_or_false_relationships_transactionally() {
         for source in [
             "fn identity(value:i64)i64{return value;}",
-            "fn wrong(a:i64,b:i64)i64 #(return:a){return b;}",
-            "struct Data{new(){}}fn pair(a:Data,b:Data)(Data,Data) #(return:a|b){return (a,b);}",
+            "fn wrong(a:i64,b:i64)i64 from a{return b;}",
+            "struct Data{new(){}}fn pair(a:Data,b:Data)(Data,Data) from a|b{return (a,b);}",
         ] {
             let mut program = super::super::integration_tests::typed(source);
             let errors = OwnershipAnalyzer::new().resolve(&mut program).unwrap_err();
@@ -501,7 +517,7 @@ mod tests {
     }
     #[test]
     fn provisional_return_contract_checks_identity_and_independent_default() {
-        let source = "fn identity(value:i64)i64 #(return:value){return value;}";
+        let source = "fn identity(value:i64)i64 from value{return value;}";
         let proof = verify_source(source, "identity").unwrap().unwrap();
         assert!(!proof.origins.is_empty());
         assert!(
@@ -520,19 +536,18 @@ mod tests {
     }
     #[test]
     fn provisional_return_contract_keeps_alternative_and_together_relationships_distinct() {
-        let source =
-            "fn choose(flag:bool,a:i64,b:i64)i64 #(return:a|b){if flag{return a;}return b;}";
+        let source = "fn choose(flag:bool,a:i64,b:i64)i64 from a|b{if flag{return a;}return b;}";
         assert!(verify_source(source, "choose").is_ok());
-        let source = "fn wrong(a:i64,b:i64)i64 #(return:a){return b;}";
+        let source = "fn wrong(a:i64,b:i64)i64 from a{return b;}";
         assert!(matches!(
             verify_source(source, "wrong"),
             Err(ValidationError::ReturnRelationship { .. })
         ));
         let together =
-            "struct Data{new(){}}fn pair(a:Data,b:Data)(Data,Data) #(return:(a,b)){return (a,b);}";
+            "struct Data{new(){}}fn pair(a:Data,b:Data)(Data,Data) from (a,b){return (a,b);}";
         let source = together;
         assert!(verify_source(source, "pair").is_ok());
-        let changed = together.replace("#(return:(a,b))", "#(return:a|b)");
+        let changed = together.replace("from (a,b)", "from a|b");
         let source = changed.as_str();
         assert!(matches!(
             verify_source(source, "pair"),
@@ -541,7 +556,7 @@ mod tests {
     }
     #[test]
     fn provisional_return_contract_contains_input_with_its_existing_restitution() {
-        let source = "fn wrap(value:str)(str,i64) #(return:value){return (value,1);}";
+        let source = "fn wrap(value:str)(str,i64) from value{return (value,1);}";
         let proof = verify_source(source, "wrap").unwrap().unwrap();
         assert!(
             proof
@@ -550,7 +565,7 @@ mod tests {
                 .any(|origin| origin.input.parameter == 0)
         );
         let source =
-            "struct Data{new(){}}fn retained(value:retain Data)Data #(return:value){return value;}";
+            "struct Data{new(){}}fn retained(value:retain Data)Data from value{return value;}";
         assert!(verify_source(source, "retained").is_ok());
     }
     #[test]
@@ -573,7 +588,7 @@ mod tests {
 
     #[test]
     fn provisional_return_field_relationship_preserves_replaced_slot_debt() {
-        let source = "struct Data{value:i64;new(){self.value=1;}}struct Holder{item:Data;fn index(self,i:usize)Data #(return:self.item){return self.item;}}fn replace(holder:Holder)Data #(return:holder.item){holder[0]=Data::new();return holder[0];}";
+        let source = "struct Data{value:i64;new(){self.value=1;}}struct Holder{item:Data;fn index(self,i:usize)Data from self.item{return self.item;}}fn replace(holder:Holder)Data from holder.item{holder[0]=Data::new();return holder[0];}";
         let proof = verify_source(source, "replace").unwrap().unwrap();
         assert!(proof.origins.iter().any(|origin| matches!(
             origin.source,
@@ -582,8 +597,25 @@ mod tests {
     }
 
     #[test]
+    fn subtraction_diagnostic_preserves_the_field_and_reports_the_actual_sibling() {
+        let mut program = super::super::integration_tests::typed(
+            "struct Data{left:i64;right:i64;fn pick(self)i64 leaves self - .left{return self.right;}}",
+        );
+        let errors = OwnershipAnalyzer::new().resolve(&mut program).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .filter_map(|error| error.detail.as_ref())
+                .any(|message| message.contains("leaves self - .left")
+                    && message.contains("self.right")),
+            "{errors:?}"
+        );
+        assert!(program.ownership().is_none());
+    }
+
+    #[test]
     fn provisional_return_contract_keeps_parent_identity_separate_from_a_returned_field() {
-        let source = "struct Data{value:i64;fn get(self)i64 #(return:self){return self.value;}}";
+        let source = "struct Data{value:i64;fn get(self)i64 from self{return self.value;}}";
         let mut program = super::super::integration_tests::typed(source);
         let errors = OwnershipAnalyzer::new().resolve(&mut program).unwrap_err();
         assert!(
@@ -594,22 +626,20 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|error| error
-                    .detail
-                    .as_ref()
-                    .is_some_and(|message| message.contains("#(return: self)")
-                        && message.contains("self.value")))
+                .any(|error| error.detail.as_ref().is_some_and(|message| message
+                    .contains("from self")
+                    && message.contains("self.value")))
         );
         assert!(program.ownership().is_none());
-        let source = source.replace("#(return:self)", "#(return:self.value)");
+        let source = source.replace("from self", "from self.value");
         let mut program = super::super::integration_tests::typed(&source);
         OwnershipAnalyzer::new().resolve(&mut program).unwrap();
     }
     #[test]
     fn provisional_return_contract_allows_independent_paths_without_relaxing_together() {
-        let source = "struct Data{new(){}}fn choose(flag:bool,value:Data)Data #(return:value){if flag{return value;}return Data::new();}";
+        let source = "struct Data{new(){}}fn choose(flag:bool,value:Data)Data from value{if flag{return value;}return Data::new();}";
         assert!(verify_source(source, "choose").is_ok());
-        let source = "struct Data{new(){}}fn choose(flag:bool,a:Data,b:Data)(Data,Data) #(return:(a,b)){if flag{return (a,b);}return (Data::new(),Data::new());}";
+        let source = "struct Data{new(){}}fn choose(flag:bool,a:Data,b:Data)(Data,Data) from (a,b){if flag{return (a,b);}return (Data::new(),Data::new());}";
         assert!(verify_source(source, "choose").is_ok());
     }
 }
@@ -626,12 +656,14 @@ mod field_tests {
         let definitions = concat!(
             "struct Left{v:i64;new(){self.v=1;}}struct Right{v:i64;new(){self.v=2;}}",
             "struct Pair{a:Left;b:Right;new(){self.a=Left::new();self.b=Right::new();}",
-            "fn parts(self)(Right,Left) #(return:(self.a,self.b)){return (self.b,self.a);}}",
+            "fn parts(self)(Right,Left) from (self.a,self.b){return (self.b,self.a);}}",
             "fn keep(x:retain Left){}",
         );
-        let client = |body: &str| format!(
-            "{definitions}fn main(){{let d=Pair::new();{{let (y,x)=d.parts();{body}}}d.a.v=5;d.b.v=6;}}"
-        );
+        let client = |body: &str| {
+            format!(
+                "{definitions}fn main(){{let d=Pair::new();{{let (y,x)=d.parts();{body}}}d.a.v=5;d.b.v=6;}}"
+            )
+        };
         checked(&client("x.v=3;y.v=4;")).unwrap();
         for body in ["let (u,v)=d.parts();", "d.a.v=0;", "d.b.v=0;"] {
             let errors = checked(&client(body)).unwrap_err();
@@ -646,7 +678,7 @@ mod field_tests {
         let source = concat!(
             "struct Item{new(){}}struct Pair{a:Item;b:Item;",
             "new(){self.a=Item::new();self.b=Item::new();}",
-            "fn parts(self)(Item,Item) #(return:(self.a,self.b)){return (self.b,self.a);}}",
+            "fn parts(self)(Item,Item) from (self.a,self.b){return (self.b,self.a);}}",
             "fn main(){let d=Pair::new();let (x,y)=d.parts();let again=d.parts();}"
         );
         let errors = checked(source).unwrap_err();
@@ -655,7 +687,7 @@ mod field_tests {
 
     #[test]
     fn provisional_return_fields_keep_exact_nested_sources_alternatives_and_groups() {
-        let source = "struct Data{value:i64;}struct Pair{left:Data;right:Data;}fn pick(flag:bool,a:Pair,b:Pair)i64 #(return:a.left.value|b.right.value){if flag{return a.left.value;}return b.right.value;}";
+        let source = "struct Data{value:i64;}struct Pair{left:Data;right:Data;}fn pick(flag:bool,a:Pair,b:Pair)i64 from a.left.value|b.right.value{if flag{return a.left.value;}return b.right.value;}";
         checked(source).unwrap();
         for replacement in [
             "a.right.value|b.right.value",
@@ -672,15 +704,15 @@ mod field_tests {
                 "{errors:?}"
             );
         }
-        let source = "struct Data{value:i64;}struct Pair{left:Data;right:Data;}fn pair(a:Pair,b:Pair)(Data,Data) #(return:(a.left,b.right)){return (a.left,b.right);}";
+        let source = "struct Data{value:i64;}struct Pair{left:Data;right:Data;}fn pair(a:Pair,b:Pair)(Data,Data) from (a.left,b.right){return (a.left,b.right);}";
         checked(source).unwrap();
-        checked(&source.replace("(a.left,b.right))", "a.left|b.right)")).unwrap_err();
+        checked(&source.replace("from (a.left,b.right)", "from a.left|b.right")).unwrap_err();
     }
     #[test]
     fn provisional_return_fields_do_not_admit_siblings_or_ancestors() {
         for source in [
-            "struct Data{left:i64;right:i64;fn pick(self)i64 #(return:self.left){return self.right;}}",
-            "struct Data{left:i64;fn pick(self)Self #(return:self.left){return self;}}",
+            "struct Data{left:i64;right:i64;fn pick(self)i64 from self.left{return self.right;}}",
+            "struct Data{left:i64;fn pick(self)Self from self.left{return self;}}",
         ] {
             checked(source).unwrap_err();
         }
@@ -689,7 +721,7 @@ mod field_tests {
     fn provisional_return_field_contract_keeps_generic_field_identity() {
         // Concrete instantiation is exercised without introducing a constructor
         // for the fixture's uninitialized fields.
-        checked("#(type:T) struct Box{value:T;}#(type:T) fn get(box:Box<T>)T #(return:box.value){return box.value;}fn apply(box:Box<i64>)i64 #(return:box.value){return get(box);}").unwrap();
+        checked("#(type:T) struct Box{value:T;}#(type:T) fn get(box:Box<T>)T from box.value{return box.value;}fn apply(box:Box<i64>)i64 from box.value{return get(box);}").unwrap();
     }
 }
 
@@ -702,11 +734,11 @@ mod conditional_body_tests {
     }
     #[test]
     fn return_source_set_accepts_either_body_mapping_without_declaring_a_guard() {
-        let source = "struct Item{new(){}}fn choose(flag:read bool,a:Item,b:Item)Item #(return:a|b){if flag{return a;}return b;}";
+        let source = "struct Item{new(){}}fn choose(flag:read bool,a:Item,b:Item)Item from a|b{if flag{return a;}return b;}";
         checked(source).unwrap();
         let reversed = source.replace("if flag{return a;}return b;", "if flag{return b;}return a;");
         checked(&reversed).unwrap();
-        let errors = checked(&source.replace("#(return:a|b)", "#(return:a)")).unwrap_err();
+        let errors = checked(&source.replace("from a|b", "from a")).unwrap_err();
         assert!(
             errors
                 .iter()
@@ -716,9 +748,9 @@ mod conditional_body_tests {
     }
     #[test]
     fn conditional_returns_preserve_independent_paths_and_require_complete_joint_groups() {
-        checked("struct Item{new(){}}fn choose(flag:read bool,a:Item)Item #(return:a){if flag{return a;}return Item::new();}").unwrap();
-        checked("struct Item{new(){}}fn pair(flag:read bool,a:Item,b:Item)(Item,Item) #(return:(a,b)){if flag{return (a,b);}return (Item::new(),Item::new());}").unwrap();
-        let errors = checked("struct Item{new(){}}fn pair(flag:read bool,a:Item,b:Item)(Item,Item) #(return:(a,b)){if flag{return (a,Item::new());}return (Item::new(),Item::new());}").unwrap_err();
+        checked("struct Item{new(){}}fn choose(flag:read bool,a:Item)Item from a{if flag{return a;}return Item::new();}").unwrap();
+        checked("struct Item{new(){}}fn pair(flag:read bool,a:Item,b:Item)(Item,Item) from (a,b){if flag{return (a,b);}return (Item::new(),Item::new());}").unwrap();
+        let errors = checked("struct Item{new(){}}fn pair(flag:read bool,a:Item,b:Item)(Item,Item) from (a,b){if flag{return (a,Item::new());}return (Item::new(),Item::new());}").unwrap_err();
         assert!(
             errors
                 .iter()
@@ -727,11 +759,11 @@ mod conditional_body_tests {
     }
     #[test]
     fn return_source_sets_do_not_depend_on_flag_writes_or_scalar_copies() {
-        checked("struct Item{new(){}}fn choose(flag:bool,a:Item,b:Item)Item #(return:a|b){let saved=flag;flag=false;if saved{return a;}return b;}").unwrap();
-        checked("struct Item{new(){}}fn choose(flag:bool,a:Item,b:Item)Item #(return:a|b){flag=false;if flag{return a;}return b;}").unwrap();
+        checked("struct Item{new(){}}fn choose(flag:bool,a:Item,b:Item)Item from a|b{let saved=flag;flag=false;if saved{return a;}return b;}").unwrap();
+        checked("struct Item{new(){}}fn choose(flag:bool,a:Item,b:Item)Item from a|b{flag=false;if flag{return a;}return b;}").unwrap();
     }
     #[test]
     fn conditional_field_returns_keep_exact_selected_sources() {
-        checked("struct Data{flag:bool;left:i64;right:i64;fn choose(self)i64 #(return:self.left|self.right){if self.flag{return self.left;}return self.right;}}").unwrap();
+        checked("struct Data{flag:bool;left:i64;right:i64;fn choose(self)i64 from self.left|self.right{if self.flag{return self.left;}return self.right;}}").unwrap();
     }
 }

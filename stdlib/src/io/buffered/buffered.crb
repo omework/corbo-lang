@@ -21,14 +21,14 @@ pub struct BufReader {
     // Create the handle in the caller. Moving it here preserves its
     // scope limit and keeps the original stream masked until drop.
     pub new(stream: retain Handle<T>)
-    #(return: stream) {
+        from stream {
         self.stream = stream;
         self.window = Window::new();
     }
 
     // Compatibility spelling. The same stream contract applies.
     pub fn from_tcp(stream: retain Handle<T>) BufReader<E,T>
-    #(return: stream) {
+        from stream {
         return BufReader<E,T>::new(stream);
     }
 
@@ -70,14 +70,14 @@ pub struct BufWriter {
     // Create the handle in the caller. Moving it here preserves its
     // scope limit and keeps the original stream masked until drop.
     pub new(stream: retain Handle<T>)
-    #(return: stream) {
+        from stream {
         self.stream = stream;
         self.window = Window::new();
     }
 
     // Compatibility spelling. The same stream contract applies.
     pub fn from_tcp(stream: retain Handle<T>) BufWriter<E,T>
-    #(return: stream) {
+        from stream {
         return BufWriter<E,T>::new(stream);
     }
 

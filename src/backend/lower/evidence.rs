@@ -23,7 +23,9 @@ impl Lowerer<'_> {
                     });
                 Ok(Disposition::Input(index))
             }
-            MetadataMode::Produced(_) => Err(self.gap("a produced disposition requires its saved runtime witness")),
+            MetadataMode::Produced(_) => {
+                Err(self.gap("a produced disposition requires its saved binding witness"))
+            }
         }
     }
     pub(super) fn entry_metadata(
@@ -47,8 +49,8 @@ impl Lowerer<'_> {
                     .proof
                     .entry
                     .metadata_mode(value, info.identities(), info.effects());
-            // The input binding already transports its own disposition. No
-            // entry write or snapshot is needed just to copy it to itself.
+            // The caller specializes this entry on its input recipes.
+            // An unchanged input needs no additional edit.
             if !matches!(mode, MetadataMode::Input(_)) {
                 values.push((target, guards, self.metadata_mode(&mode)?));
             }
@@ -87,11 +89,11 @@ impl Lowerer<'_> {
                             continue;
                         }
                         return Err(self.gap(format!(
-                            "path-dependent disposition for {:?} at {:?} lacks a saved runtime witness",
+                            "path-dependent disposition for {:?} at {:?} lacks a saved binding witness",
                             resource.target, point
                         )));
                     };
-                    self.runtime_disposition(witness, &[], types)?
+                    self.binding_disposition(witness, &[], types)?
                 }
             };
             values.push((target, guards, mode));

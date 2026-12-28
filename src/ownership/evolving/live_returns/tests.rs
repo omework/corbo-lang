@@ -71,15 +71,15 @@ fn live_return_check_rejects_an_undeclared_input_relationship() {
 
 #[test]
 fn live_return_check_accepts_the_declared_source_and_an_independent_path() {
-    live_result("struct Item{new(){}}fn f(flag:read bool,value:Item)Item #(return:value){if flag{return value;}return Item::new();}", "f").unwrap();
+    live_result("struct Item{new(){}}fn f(flag:read bool,value:Item)Item from value{if flag{return value;}return Item::new();}", "f").unwrap();
 }
 
 #[test]
 fn live_return_check_preserves_alternatives_and_joint_group_distinctions() {
     let body = "struct Item{new(){}}fn f(flag:read bool,a:Item,b:Item)Item CONTRACT {if flag{return a;}return b;}";
-    live_result(&body.replace("CONTRACT", "#(return:a|b)"), "f").unwrap();
+    live_result(&body.replace("CONTRACT", "from a|b"), "f").unwrap();
     assert!(matches!(
-        live_result(&body.replace("CONTRACT", "#(return:(a,b))"), "f"),
+        live_result(&body.replace("CONTRACT", "from (a,b)"), "f"),
         Err(ValidationError::ReturnRelationship { .. })
     ));
 }

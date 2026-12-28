@@ -20,8 +20,8 @@ language rule requiring a read return qualifier.
 ## Resolved source selection
 
 [Stage 83](../stages/83-return-annotations.md) covers the indexed and nested
-variant fixtures using `partial` and the optional `in scope(i: unique)`.
-The earlier explicit payload and array-path spellings were never adopted.
+variant fixtures using `leaves data - [i]` and `leaves self - .choice`.
+The enclosing field covers the active payload.
 
 ## Implementation boundary to resume after profiling
 

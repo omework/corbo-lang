@@ -445,7 +445,7 @@ fn primitive_float_overflow_and_integer_width_invariants_are_checked() {
 fn generic_constant_origins_survive_calls_and_scalar_materialization() {
     let p = evaluated(&[
         "#(type:T)struct Item{const N:usize=T::SIZE;}",
-        "fn id(v:usize)usize #(return:v){return v;}",
+        "fn id(v:usize)usize from v{return v;}",
         "fn a(){let n=id(Item<u8>::N);}",
         "fn b(){let n=id(Item<u64>::N);}",
     ]);

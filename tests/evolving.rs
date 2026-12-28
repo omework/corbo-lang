@@ -43,10 +43,10 @@ fn body<'a>(program: &'a Program, name: &str) -> &'a GuardedBodyProof {
 #[test]
 fn acyclic_bodies_are_checked_once_and_keep_all_four_call_bindings() {
     let program = checked(
-        "fn root(flag:bool,value:i64)i64 #(return:value){if flag{return left(value);}return right(value);}\n\
-         fn right(value:i64)i64 #(return:value){return leaf(value);}\n\
-         fn left(value:i64)i64 #(return:value){return leaf(value);}\n\
-         fn leaf(value:i64)i64 #(return: value) {return value;}",
+        "fn root(flag:bool,value:i64)i64 from value{if flag{return left(value);}return right(value);}\n\
+         fn right(value:i64)i64 from value{return leaf(value);}\n\
+         fn left(value:i64)i64 from value{return leaf(value);}\n\
+         fn leaf(value:i64)i64 from value {return value;}",
     );
     let ownership = program.ownership().unwrap();
     for saved in ownership.bodies() {
@@ -79,9 +79,9 @@ fn acyclic_bodies_are_checked_once_and_keep_all_four_call_bindings() {
 #[test]
 fn recursive_contract_rounds_do_not_recheck_independent_or_downstream_bodies() {
     let program = checked(
-        "fn outside(flag:bool,value:i64)i64 #(return:value){return first(flag,value);}\n\
-         fn first(flag:bool,value:i64)i64 #(return: value) {if flag{return value;}return second(flag,value);}\n\
-         fn second(flag:bool,value:i64)i64 #(return:value){return first(flag,value);}\n\
+        "fn outside(flag:bool,value:i64)i64 from value{return first(flag,value);}\n\
+         fn first(flag:bool,value:i64)i64 from value {if flag{return value;}return second(flag,value);}\n\
+         fn second(flag:bool,value:i64)i64 from value{return first(flag,value);}\n\
          fn independent(){}",
     );
     let ownership = program.ownership().unwrap();
@@ -105,8 +105,8 @@ fn simple_state_functions_share_body_proofs_and_preserve_conditional_input_origi
     let program = checked(
         "struct Data{value:i64;new(){self.value=1;}}\n\
          fn observe(value:read Data){}\n\
-         fn carry(value:Data)Data #(return: value) {return value;}\n\
-         fn choose(flag:bool,a:Data,b:Data)Data #(return: a | b) {if flag{return a;}return b;}\n\
+         fn carry(value:Data)Data from value {return value;}\n\
+         fn choose(flag:bool,a:Data,b:Data)Data from a | b {if flag{return a;}return b;}\n\
          fn run(flag:bool){let a=Data::new();let b=Data::new();\
            {let selected=choose(flag,a,b);{let forwarded=carry(selected);observe(forwarded);}}\
            observe(a);observe(b);}",
@@ -170,7 +170,7 @@ fn simple_state_functions_share_body_proofs_and_preserve_conditional_input_origi
 #[test]
 fn simple_state_functions_preserve_constant_operands_and_reject_read_and_consumption_misuse() {
     let program = checked(
-        "const VALUE:i64=42;fn carry(value:i64)i64 #(return: value) {return value;}fn run()i64{return carry(VALUE);}",
+        "const VALUE:i64=42;fn carry(value:i64)i64 from value {return value;}fn run()i64{return carry(VALUE);}",
     );
     let proof = body(&program, "run");
     let call = &proof.calls[0];
@@ -198,10 +198,10 @@ fn simple_state_functions_preserve_constant_operands_and_reject_read_and_consump
             && matches!(output.as_slice(), [(_, Operand::Owned(_))])))
     );
     for source in [
-        "struct Data{value:i64;new(){self.value=1;}}fn observe(value:read Data){}fn carry(value:Data)Data #(return: value) {return value;}fn run(){let a=Data::new();let held=carry(a);observe(a);}",
-        "struct Data{value:i64;new(){self.value=1;}}fn carry(value:read Data)Data #(return: value) {return value;}fn run(){let a=Data::new();let held=carry(a);held.value=2;}",
+        "struct Data{value:i64;new(){self.value=1;}}fn observe(value:read Data){}fn carry(value:Data)Data from value {return value;}fn run(){let a=Data::new();let held=carry(a);observe(a);}",
+        "struct Data{value:i64;new(){self.value=1;}}fn carry(value:read Data)Data from value {return value;}fn run(){let a=Data::new();let held=carry(a);held.value=2;}",
         "struct Data{value:i64;new(){self.value=1;}}fn consume(value:retain Data){}fn observe(value:read Data){}fn run(){let a=Data::new();consume(a);observe(a);}",
-        "const TEXT:str=\"hello\";fn carry(value:str)str #(return: value) {return value;}fn run(){let a=carry(TEXT);}",
+        "const TEXT:str=\"hello\";fn carry(value:str)str from value {return value;}fn run(){let a=carry(TEXT);}",
         "struct Data{value:i64;new(){self.value=1;}fn clean(self){self.value+=1;}}fn consume(value:retain read Data){}fn run(){let a=Data::new();consume(a);}",
     ] {
         let mut program = prepared(source);
@@ -245,7 +245,7 @@ fn simple_retained_state_function_finalizes_contained_loans_before_destroying_th
 fn simple_state_functions_transport_existing_narrowed_bounds_without_overwriting_them() {
     let program = checked(
         "#(datastack:region_size=1K)struct Bytes{data:[u8];new(){}}\n\
-         fn carry(data:[u8])[u8] #(return: data) {return data;}fn observe(data:read [u8]){}\n\
+         fn carry(data:[u8])[u8] from data {return data;}fn observe(data:read [u8]){}\n\
          fn run(){let bytes=Bytes::new();bytes.data.push(1);bytes.data.push(2);\
            {let view=bytes.data[1..2];{let output=carry(view);observe(output);}}\
            bytes.data[0]=3;}",
@@ -320,7 +320,7 @@ fn expanded_numeric_guards_cannot_narrow_declared_sources_before_restitution() {
 #[test]
 fn normal_flow_keeps_twelve_independent_call_relationships_without_worlds() {
     let mut source = String::from(
-        "fn choose(flag:bool,a:i64,b:i64)i64 #(return: a | b) {if flag{return a;}return b;}fn run(",
+        "fn choose(flag:bool,a:i64,b:i64)i64 from a | b {if flag{return a;}return b;}fn run(",
     );
     for i in 0..12 {
         if i != 0 {
@@ -525,7 +525,7 @@ fn loop_scoped_scalar_selections_leave_no_live_restitution_or_metadata() {
     assert!(!proof.root_returns.is_empty());
 }
 
-const ROTATING_FIELDS: &str = "struct Data{value:i64;new(){self.value=1;}}struct Box{child:Data;}fn identity(value:Data)Data #(return: value) {return value;}";
+const ROTATING_FIELDS: &str = "struct Data{value:i64;new(){self.value=1;}}struct Box{child:Data;}fn identity(value:Data)Data from value {return value;}";
 #[test]
 fn loop_replacement_cannot_install_a_temporary_return_in_a_field() {
     let source = format!(
@@ -677,7 +677,7 @@ fn nested_partial_descriptors_keep_disjoint_live_storage() {
 #[test]
 fn recursive_contracts_publish_correlated_origins_and_a_discharged_equation() {
     let p = checked(
-        "fn choose(flag:bool,a:str,b:str)str #(return: a | b) {if flag{return a;}return choose(true,b,a);}fn run(flag:bool){let a=\"a\";let b=\"b\";{let result=choose(flag,a,b);}let restored:=a;}",
+        "fn choose(flag:bool,a:str,b:str)str from a | b {if flag{return a;}return choose(true,b,a);}fn run(flag:bool){let a=\"a\";let b=\"b\";{let result=choose(flag,a,b);}let restored:=a;}",
     );
     let info = p.ownership().unwrap();
     let contract = info.effects().contract(&body(&p, "choose").key).unwrap();
@@ -713,7 +713,7 @@ fn recursive_contracts_publish_correlated_origins_and_a_discharged_equation() {
 #[test]
 fn recursive_payload_modes_survive_returns_without_becoming_definitive() {
     let p = checked(
-        "struct Item{value:i64;new(){self.value=1;}}enum Box{Value(Item),Empty}fn recur(again:bool,box:Box)Box #(return: box) {if again{return recur(false,box);}return box;}fn run(){let item=Item::new();{let box=Box::Value(item);{let result=recur(true,box);}}let restored:=item;}",
+        "struct Item{value:i64;new(){self.value=1;}}enum Box{Value(Item),Empty}fn recur(again:bool,box:Box)Box from box {if again{return recur(false,box);}return box;}fn run(){let item=Item::new();{let box=Box::Value(item);{let result=recur(true,box);}}let restored:=item;}",
     );
     let proof = body(&p, "recur");
     assert!(!proof.entry.input_modes.is_empty());
@@ -782,7 +782,7 @@ fn nonreturning_mutual_contracts_keep_prefix_restrictions_and_no_fake_cleanup() 
 
 #[test]
 fn a_recursive_retain_contract_requires_a_definitive_root_and_preserves_payload_debts() {
-    let source = "enum Item{Value(i64),Empty}fn recur(again:bool,item:retain Item)Item #(return: item) {if again{return recur(false,item);}return item;}fn run(){let counter=0;{let item=Item::Value(counter);let result=recur(true,item);let held:=result;}let restored:=counter;}";
+    let source = "enum Item{Value(i64),Empty}fn recur(again:bool,item:retain Item)Item from item {if again{return recur(false,item);}return item;}fn run(){let counter=0;{let item=Item::Value(counter);let result=recur(true,item);let held:=result;}let restored:=counter;}";
     let p = checked(source);
     let proof = body(&p, "recur");
     assert!(
@@ -822,7 +822,7 @@ fn a_recursive_retain_contract_requires_a_definitive_root_and_preserves_payload_
 #[test]
 fn recursive_enum_components_preserve_variant_guards_and_payload_restitution() {
     let p = checked(
-        "enum Choice{Some(i64),None}fn recur(again:bool,value:Choice)Choice #(return: value) {if again{return recur(false,value);}return value;}fn run(){let counter=0;{let choice=Choice::Some(counter);let result=recur(true,choice);}let restored:=counter;}",
+        "enum Choice{Some(i64),None}fn recur(again:bool,value:Choice)Choice from value {if again{return recur(false,value);}return value;}fn run(){let counter=0;{let choice=Choice::Some(counter);let result=recur(true,choice);}let restored:=counter;}",
     );
     let proof = body(&p, "recur");
     let contract = p

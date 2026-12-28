@@ -188,7 +188,7 @@ fn storage_lifetimes_keep_resource_memberships_instead_of_instruction_fact_maps(
 
 #[test]
 fn boundary_resource_points_keep_returned_restitution_proofs_self_contained() {
-    let mut p = typed("fn keep(value:i64)i64 #(return: value) {return value;}");
+    let mut p = typed("fn keep(value:i64)i64 from value {return value;}");
     OwnershipAnalyzer::new().resolve(&mut p).unwrap();
     let proof = &consumer_body(&p, "keep").proof;
     assert!(!proof.storage.exits.is_empty());
@@ -254,7 +254,7 @@ fn shared_input_point_keeps_each_variant_outcomes_own_cleanup_witness() {
 fn terminal_metadata_uses_final_output_positions_after_callee_slots_end() {
     for (source,name,definitive) in [
         ("fn value()i64{let n=1;return n;}","value",true),
-        ("fn identity(value:i64)i64 #(return: value) {return value;}","identity",false),
+        ("fn identity(value:i64)i64 from value {return value;}","identity",false),
     ] {
         let mut p=typed(source);
         OwnershipAnalyzer::new().resolve(&mut p).unwrap();

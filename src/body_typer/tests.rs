@@ -293,7 +293,7 @@ fn recursive_generic_calls_rebind_their_own_type_parameters() {
 fn bracket_only_calls_schedule_the_concrete_index_body_once_per_receiver_type() {
     let p = resolve(
         "#(type:T)struct Container { item:T;
-            fn index(self, i:usize) T #(return:self.item) {return self.item;}
+            fn index(self, i:usize) T from self.item {return self.item;}
          }
          fn first(a:Container<u8>,b:Container<i64>){
              let x=a[0];let y=a[1];let z=b[0];

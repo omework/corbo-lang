@@ -61,6 +61,11 @@ int main(int argc, char **argv) {
   auto child = view(s, owner, 4, 4, 4);
   assert(owner.data == root.data + page * 2);
   assert(child.data == owner.data + 4);
+  // Selection is by exact storage, not numerical pointer or payload equality.
+  auto prefix = view(s, owner, 0, 4, 4);
+  assert(owner.data == prefix.data && !same_binding(owner, prefix));
+  assert(same_binding(owner, view(s, owner, 0, 8, 8)));
+  assert(!same_binding(constant(11), constant(11)));
   assert(argument_payload(owner) == owner.data);
   assert(corbo_stack_info(s).committed_bytes == 0);
   // Non-null roots exist before backing; derived access commits only its span.
@@ -107,11 +112,11 @@ int main(int argc, char **argv) {
   assert(load(s, component(s, record, outer), K{64, 0}) == 11);
   clear_cell(s, record, cell);
   assert(load(s, component(s, record, cell), K{64, 0}) == 11);
-  set_evidence(s, record, cell, false);
-  assert(!component(s, record, cell).definitive);
-  assert(component(s, record, outer).definitive);
-  set_evidence(s, record, cell, true);
-  assert(component(s, record, cell).definitive);
+  bind_cell(s, record, cell, owner);
+  assert(component(s, record, cell).data == owner.data);
+  assert(component(s, record, outer).data == record.data);
+  clear_cell(s, record, cell);
+  assert(component(s, record, cell).data == record.data);
   Ref sequence_storage,sequence_descriptor,slice;
   reserve(s,sequence_storage,page*2,page,page);
   reserve(s,sequence_descriptor,16,8,0);reserve(s,slice,16,8,0);

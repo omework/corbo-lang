@@ -78,25 +78,14 @@ Cleanup observations survive contract-replay exits as well as instruction exits;
 allocations in nested callbacks retain their original body and invocation path.
 
 An incoming wrapper can contain either definitive or temporary possessions.
-Its symbolic type shape alone cannot authorize cleaning every payload. Functions
-therefore accept a compiler-only boolean disposition array for incoming components
-whose types have a saved user-clean contract. `OwnershipInput` records each
-parameter/component path. Call lowering consumes the actual saved pre-call
-possession trees and passes `Disposition::Definitive(bool)` or a forwarded
-`Disposition::Input(index)`. Stable input AddressIds identify forwarded components
-even after transfer/reparenting; names are not used to rediscover their origin.
-Inactive variants impose no disposition requirement. Conflicting dispositions
-for the same active component at a common source coordinate require explicit CFG
-refinement and currently produce a diagnostic.
-
-Cleanup requires both the saved variant guard and the incoming definitive
-disposition. Restituted payloads are not cleaned. New owned payloads are cleaned
-once, and the same evidence is forwarded through nested helpers and callbacks.
-These hidden arrays have native call lifetime and occupy no language descriptor
-bytes. They transport validated effects; they are not a runtime ownership checker
-or a new source contract. Restricted/non-null ordinary input roots remain
-systematic, with the same pointer derivations and backing-independent access
-rules. The extra metadata does not introduce an alternative optimized entry.
+[Stage 128](128-backend-boundary.md) specializes the cleanup target from
+the saved pre-call inputs. A helper can therefore receive both kinds of
+payload at different calls, with the same source signature. The active
+tag guards each stored payload access. A returned variant that can hold
+either an input or a fresh value selects its compiled continuation from
+the actual bounded binding. Restituted payloads escape cleanup at this
+site. Owned payloads are cleaned once. No hidden ownership arguments
+are passed.
 
 ## Storage and proof normalization
 

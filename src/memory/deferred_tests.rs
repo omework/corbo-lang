@@ -91,7 +91,7 @@ fn unit_completion_does_not_invent_a_stored_output_value() {
 #[test]
 fn saved_deferred_invocations_distinguish_new_results_from_existing_acquisitions() {
     let p = super::tests::planned(
-        "struct Data{value:i64;new(){self.value=7;}}struct Holder{flag:bool;old:Data;async fn choose(self)Data #(return:self.old){yield;if self.flag{return Data::new();}return self.old;}}async fn run(value:Holder){let selected=value.choose().await;}",
+        "struct Data{value:i64;new(){self.value=7;}}struct Holder{flag:bool;old:Data;async fn choose(self)Data from self.old{yield;if self.flag{return Data::new();}return self.old;}}async fn run(value:Holder){let selected=value.choose().await;}",
     );
     let declaration = p
         .symbols()
@@ -487,7 +487,7 @@ fn factory_await_forwards_every_existing_choice_slot_without_allocating_again() 
             "parent()",
         ),
         (
-            "fn factory(flag:bool)choose #(return:flag){return choose(flag);}",
+            "fn factory(flag:bool)choose from flag{return choose(flag);}",
             "async fn parent(flag:bool)i64{return factory(flag).await;}",
             "parent(false)",
         ),
@@ -729,7 +729,7 @@ fn physical_component_projection_remaps_its_parent_without_foreign_owner_ids() {
 #[test]
 fn selected_capture_forwarding_requires_and_preserves_a_recorded_alternative() {
     let p = super::tests::planned(
-        "struct Leaf{n:i64;new(){self.n=1;}}struct Part{leaf:Leaf;new(){self.leaf=Leaf::new();}async fn replace(self){self.leaf=Leaf::new();yield;}}struct Data{a:Part;b:Part;new(){self.a=Part::new();self.b=Part::new();}fn index(self,i:usize)Part #(return:self.a|self.b){if i==0{return self.a;}return self.b;}}async fn parent()i64{let data=Data::new();{let selected=data[0];selected.replace().await;}return 0;}fn run(){let future=parent();}",
+        "struct Leaf{n:i64;new(){self.n=1;}}struct Part{leaf:Leaf;new(){self.leaf=Leaf::new();}async fn replace(self){self.leaf=Leaf::new();yield;}}struct Data{a:Part;b:Part;new(){self.a=Part::new();self.b=Part::new();}fn index(self,i:usize)Part from self.a|self.b{if i==0{return self.a;}return self.b;}}async fn parent()i64{let data=Data::new();{let selected=data[0];selected.replace().await;}return 0;}fn run(){let future=parent();}",
     );
     let info = p.memory().unwrap();
     let caller = info
@@ -864,7 +864,7 @@ fn execution_storage_requires_a_wait_on_every_path() {
     ] {
         let p = super::tests::planned(&format!(
             "async fn task()i64{{yield;return 42;}}
-             fn submit(job:retain send task)task #(return:job){{return job;}}
+             fn submit(job:retain send task)task from job{{return job;}}
              fn run(flag:read bool){{let job=submit(task());{ending}}}"
         ));
         let plan = named_plan(&p, "run");

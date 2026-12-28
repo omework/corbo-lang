@@ -17,7 +17,7 @@
 -        self.rules = Properties::new();
 +    new(start: read u64, stop: read u64, before_issuer: read u64, issuer: read Der, before_subject: read u64,
 +        subject: read Der, point: read u64, signature: read Der, rules: retain Properties)
-+    #(return: rules) {
++        from rules {
 +        self.tbs_start = start;
 +        self.tbs_end = stop;
 +        self.issuer = before_issuer;

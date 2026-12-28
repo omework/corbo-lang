@@ -61,7 +61,7 @@ and performs zero evaluations. `[]` needs context to determine its item type.
    alternative guards over those same positions, so it cannot hide an
    overlap behind a fresh projection. Temporary acquisitions mask the
    selected positions until restitution. A permanent move out of an
-   element is rejected. For `in scope(i: unique)` the body proves the
+   element is rejected. For `leaves data - [i]` the body proves the
    selection path. Each call binds the known key to that exact array
    parent. Other formal witnesses remain in the body proof and have no
    actual binding on an incompatible call.

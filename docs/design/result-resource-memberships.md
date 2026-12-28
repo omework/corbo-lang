@@ -13,7 +13,7 @@ struct Pair {
     left: Item;
     right: Item;
     new(item: Item)
-    #(return: item) {
+        from item {
         self.left := item;
         self.right = Item::new();
     }
@@ -28,7 +28,7 @@ The former adapter stopped when a type match had multiple locations. The live
 mutation adapter now records resource memberships instead.
 
 This is an implementation representation gap in an already expressible
-contract. It is not a request to change the meaning of `#(return: item)`.
+contract. It is not a request to change the meaning of `from item`.
 
 ## Validated state representation
 

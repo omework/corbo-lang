@@ -2,7 +2,7 @@ use super::*;
 
 const HEADER: &str = concat!(
     "struct Item{value:i64;new(value:read i64){self.value=value;}}",
-    "fn choose(flag:read bool,a:Item,b:Item)Item #(return: a | b) {if flag{return a;}return b;}"
+    "fn choose(flag:read bool,a:Item,b:Item)Item from a | b {if flag{return a;}return b;}"
 );
 fn slot(p: &Program, body: &BodyOwnership, name: &str) -> SlotId {
     body.effects

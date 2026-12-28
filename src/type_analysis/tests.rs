@@ -555,7 +555,7 @@ fn explicit_error_mapping_respects_concrete_generic_constraints_and_send_require
 #[test]
 fn narrow_requires_the_owners_own_sequence_and_preserves_its_nominal_type() {
     let p = analyze(
-        "struct Data{bytes:[u8];}fn sub(x:Data) Data #(return:x.bytes){return narrow(x,x.bytes[0..1]);}",
+        "struct Data{bytes:[u8];}fn sub(x:Data) Data from x.bytes{return narrow(x,x.bytes[0..1]);}",
     );
     let node = p
         .node_ids()

@@ -18,7 +18,7 @@ Two source-driven regressions now make the boundary explicit:
 
 - The actual four-push pattern from full hex has no candidate. Level 0 stops at
   main's call to four before any callee body is checked.
-- A branching choose with the already-approved `#(return:a|b)` also has no
+- A branching choose with the already-approved `from a|b` also has no
   applicable candidate. Parsed/resolved annotation metadata is present; its
   general boundary application and physical proof binding are missing.
 

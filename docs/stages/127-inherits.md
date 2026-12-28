@@ -24,7 +24,7 @@ struct Ticket {
 The builder retains the suffix and the input's source span. Symbol resolution
 binds the name as a formal. Type resolution saves its zero-based position in
 `ReturnContract.inherits`, counting the receiver. This is separate from the
-alternatives permitting identity or containment in `#(return: ...)`.
+alternatives permitting identity or containment in `from …`.
 
 ## State transitions
 

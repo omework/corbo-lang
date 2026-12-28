@@ -11,6 +11,7 @@ use crate::{
 use std::sync::Arc;
 mod access;
 pub use access::{AccessContract, Acquisition};
+mod cleanup_plan;
 mod cpp;
 mod finalization;
 mod lower;
@@ -124,7 +125,7 @@ pub enum Disposition {
     Definitive(bool),
     /// Index into this function’s saved cleanup inputs, selected at entry.
     Input(usize),
-    /// Native metadata transporting a path-dependent, already proved fact.
+    /// Compile-time dependency on a path-specific, already proved binding.
     Value {
         source: Place,
         guards: Vec<(Place, Discriminant)>,
@@ -221,6 +222,13 @@ pub struct AllocationContext {
 pub struct AssignmentCandidate {
     pub place: Place,
     pub guards: Vec<(Place, Discriminant)>,
+}
+/// An input and a returned projection can designate the same physical cell.
+/// Each alternative has its own tag guards before projection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BindingTest {
+    pub result: Vec<AssignmentCandidate>,
+    pub sources: Vec<AssignmentCandidate>,
 }
 /// Native inputs consume saved typed places and access facts, not source names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -320,15 +328,19 @@ pub enum Instruction {
         is_send: bool,
     },
     Checkpoint {
-        node: NodeId,
+        cancel: Vec<Instruction>,
         yielding: bool,
     },
     AwaitDeferred {
+        cancel: Vec<Instruction>,
+        callee: usize,
         suspend: bool,
         source: Place,
         output: SlotId,
     },
     Finalize {
+        /// Concrete destructor selected before publishing the executable IR.
+        plan: usize,
         source: Place,
         ty: crate::types::TypeId,
         disposition: Disposition,
@@ -444,6 +456,13 @@ pub enum Instruction {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Terminator {
+    /// Follow the actual returned binding directly to a compiled successor.
+    SelectBinding {
+        branches: Vec<(Vec<BindingTest>, BlockId)>,
+        fallback: BlockId,
+    },
+    /// Continue at the successor of a synchronous return or completed await.
+    Resume(Vec<BlockId>),
     StringEqual {
         source: Place,
         bytes: Vec<u8>,
@@ -488,24 +507,28 @@ pub struct Block {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeferredFunction {
+    pub unstarted: Vec<(ComponentLayout, usize)>,
+    pub abandoned: Vec<Option<usize>>,
     pub is_send: bool,
     pub return_type: crate::types::TypeId,
     pub frame: Layout,
     pub captures: Vec<ComponentLayout>,
-    pub checkpoints: std::collections::BTreeMap<NodeId, Vec<Instruction>>,
     pub snapshots: std::collections::BTreeMap<(NodeId, usize), ComponentLayout>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
-    pub entry_metadata: Vec<Instruction>,
+    /// Draft-only type projections, discarded after specialization.
+    pub(crate) types: std::collections::BTreeMap<SlotId, crate::types::TypeId>,
+    /// Return block to terminal continuation. Empty for single-exit sync calls.
+    pub exits: std::collections::BTreeMap<BlockId, usize>,
+    pub(crate) entry_metadata: Vec<Instruction>,
     pub deferred: Option<DeferredFunction>,
     pub access: AccessContract,
     pub key: BodyKey,
     pub entry: BlockId,
     pub parameters: Vec<SlotId>,
     pub descriptor: Option<SlotId>,
-    /// Only entry-dependent cleanup decisions read after arguments may change.
-    /// Each recipe reads the binding already passed for that parameter.
+    /// Draft recipes consumed by cleanup scheduling before IR publication.
     pub cleanup_inputs: Vec<Disposition>,
     pub slots: usize,
     pub allocations: Vec<Allocation>,
@@ -544,6 +567,10 @@ pub struct SequenceFinalizer {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finalizer {
+    pub id: usize,
+    /// Child destructor symbols in field order. A plan with a restituted
+    /// child simply omits the corresponding field.
+    pub children: Vec<usize>,
     pub deferred: bool,
     pub ty: crate::types::TypeId,
     pub cleanup: Option<FinalizerCleanup>,

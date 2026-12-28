@@ -50,7 +50,7 @@ When that call ends, h regains access. Ending h restores c with both increments.
   `(*h).method()` uses the ordinary member lookup on the result.
 - During declaration typing a receiver with one matching direct
   `Address<T>` field can implement a synchronous, non-generic
-  `fn deref(self) T` with `#(return: self)`. The signature table saves the
+  `fn deref(self) T` with `from self`. The signature table saves the
   matching field by declaration identity. The receiver's enclosing type
   can itself be generic. The address field transmits its limit even when
   the enclosing type has no explicit qualifier. Names such as Handle do not select a layout or

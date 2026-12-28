@@ -103,9 +103,8 @@ typedef struct {
      their type. This is not storage for a constructed owned runtime value. */
   uint64_t constant;
   uint32_t is_constant;
-  /* Transport an already proved root disposition; the runtime does not infer
-     ownership or restitution from this metadata. */
-  uint32_t definitive;
+  /* Retained for binary layout compatibility. Ignored on input. */
+  uint32_t reserved;
 } CorboOperand;
 /* A taken result transfers a bounded binding, never a payload copy. A unit
    result is {NULL,{0}}. The generated plan retains/reclaims its reservations;

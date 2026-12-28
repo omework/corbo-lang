@@ -99,7 +99,7 @@ fn inferred_list_and_returned_array_preserve_disjoint_restitution() {
 fn generic_array_parameter_and_partial_return_use_the_element_type() {
     returns(
         r#"#(type:T)
-        fn first(a:[T;2])T #(return:partial a){return a[0];}
+        fn first(a:[T;2])T leaves a - [0]{return a[0];}
         fn main()i64{let a=[42,2];if a.len()!=2{return 1;}let x=first(a);return x+0;}"#,
         42,
     );
@@ -109,7 +109,7 @@ fn generic_array_parameter_and_partial_return_use_the_element_type() {
 fn unique_partial_return_keys_allow_disjoint_acquisitions() {
     returns(
         r#"fn get(a:[i64;3],i:usize)i64
-        #(return:partial a in scope(i:unique)){return a[i];}
+        leaves a - [i]{return a[i];}
         fn main()i64{let a=[10,20,12];{let x:=get(a,0);let y:=get(a,1);x+=y;}return a[0]+a[2];}"#,
         42,
     );

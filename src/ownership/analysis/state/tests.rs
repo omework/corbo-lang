@@ -20,7 +20,7 @@ fn source_pipeline_checks_current_state_without_a_published_proof() {
 
 #[test]
 fn parameter_contract_application_and_body_conformance_are_separate_levels() {
-    let result = checked("fn identity(value:i64)i64 #(return:value){return value;}fn main()i64{let value=42;let result=identity(value);return value;}").unwrap();
+    let result = checked("fn identity(value:i64)i64 from value{return value;}fn main()i64{let value=42;let result=identity(value);return value;}").unwrap();
     assert_eq!(result.bodies, 2);
     assert_eq!(result.levels, 2);
 }
@@ -42,7 +42,7 @@ fn a_false_declared_return_is_rejected_when_the_later_body_is_checked() {
 
 #[test]
 fn broad_return_sources_mask_both_candidates_without_a_flag_mapping() {
-    let errors = checked("struct Item{new(){}}fn inspect(value:read Item){}fn choose(flag:read bool,a:Item,b:Item)Item #(return:a|b){if flag{return a;}return b;}fn main(){let a=Item::new();let b=Item::new();let result=choose(true,a,b);inspect(a);}").unwrap_err();
+    let errors = checked("struct Item{new(){}}fn inspect(value:read Item){}fn choose(flag:read bool,a:Item,b:Item)Item from a|b{if flag{return a;}return b;}fn main(){let a=Item::new();let b=Item::new();let result=choose(true,a,b);inspect(a);}").unwrap_err();
     assert!(errors.iter().any(|e| matches!(
         e.error,
         ValidationError::Inactive(_) | ValidationError::Unavailable(_)
@@ -73,7 +73,7 @@ fn recursion_uses_its_signature_without_reentering_the_body() {
 
 #[test]
 fn joint_return_mapping_never_falls_back_to_the_callee_graph() {
-    let result = checked("struct Item{new(){}}fn pair(a:Item,b:Item)(Item,Item) #(return:(a,b)){return (a,b);}fn main(){let a=Item::new();let b=Item::new();pair(a,b);}").unwrap();
+    let result = checked("struct Item{new(){}}fn pair(a:Item,b:Item)(Item,Item) from (a,b){return (a,b);}fn main(){let a=Item::new();let b=Item::new();pair(a,b);}").unwrap();
     assert_eq!(result.bodies, 3);
     assert_eq!(result.levels, 2);
 }

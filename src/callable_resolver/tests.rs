@@ -175,7 +175,7 @@ fn reruns_and_upstream_invalidation_are_transactional_and_self_contained() {
 #[test]
 fn provisional_return_contract_survives_generic_and_bound_callable_values() {
     let p = resolve(
-        "#(type:T)fn keep(value:T)T #(return:value){return value;}struct Data{fn stay(self)Self #(return:self){return self;}}fn main(value:Data){let action=keep;let bound=value.stay;}",
+        "#(type:T)fn keep(value:T)T from value{return value;}struct Data{fn stay(self)Self from self{return self;}}fn main(value:Data){let action=keep;let bound=value.stay;}",
     );
     let values: Vec<_> = p.callable_types().resolved().collect();
     assert_eq!(values.len(), 2);

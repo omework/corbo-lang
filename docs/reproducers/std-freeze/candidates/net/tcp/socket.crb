@@ -13,7 +13,7 @@ pub struct Connection {
     remote: SocketAddr;
 
     new(inner: retain PlatformSocket, local: retain SocketAddr, remote: retain SocketAddr)
-    #(return: (inner,local,remote)) {
+    from (inner,local,remote) {
         self.inner = inner;
         self.local = local;
         self.remote = remote;
@@ -46,7 +46,7 @@ pub struct Listener {
     local: SocketAddr;
 
     new(inner: retain PlatformSocket, local: retain SocketAddr)
-    #(return: (inner,local)) {
+    from (inner,local) {
         self.inner = inner;
         self.local = local;
     }
@@ -77,7 +77,7 @@ pub struct Listener {
 }
 
 fn connection(inner: retain PlatformSocket) Result<Connection,SocketError>
-#(return: inner) {
+from inner {
     let local = inner.endpoint(0)?;
     let remote = inner.endpoint(1)?;
     return Result::Ok(Connection::new(inner,local,remote));

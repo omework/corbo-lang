@@ -10,7 +10,7 @@
  
 -    new(parsed: read ParsedCertificate, fingerprint: read sha256::Digest, input: read [u8]) {
 +    new(parsed: retain ParsedCertificate, fingerprint: retain sha256::Digest, input: read [u8])
-+    #(return: (parsed,fingerprint)) {
++        from (parsed, fingerprint) {
          let start = offset(parsed.point);
 -        self.parsed = ParsedCertificate::new();
 -        self.parsed.tbs_start = parsed.tbs_start;

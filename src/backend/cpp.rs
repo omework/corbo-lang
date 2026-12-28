@@ -51,8 +51,6 @@ struct EmissionIndex {
     resources: HashMap<usize, usize>,
     parameters: HashMap<SlotId, usize>,
     resumes: HashMap<(usize, usize), (usize, bool)>,
-    flags: HashMap<(NodeId, usize), usize>,
-    kinds: HashMap<(NodeId, usize), ValueKind>,
 }
 impl EmissionIndex {
     fn new(f: &Function) -> Self {
@@ -63,28 +61,12 @@ impl EmissionIndex {
         for (i, &parameter) in f.parameters.iter().enumerate() {
             map.parameters.entry(parameter).or_insert(i);
         }
-        if let Some(deferred) = &f.deferred {
-            map.flags.extend(
-                deferred
-                    .snapshots
-                    .keys()
-                    .enumerate()
-                    .map(|(i, &key)| (key, i)),
-            );
+        if f.deferred.is_some() {
             for (bi, block) in f.blocks.iter().enumerate() {
                 for (ii, inst) in block.instructions.iter().enumerate() {
                     let after = match inst.instruction {
                         Instruction::Checkpoint { yielding: true, .. } => true,
                         Instruction::AwaitDeferred { suspend: true, .. } => false,
-                        Instruction::Snapshot {
-                            register,
-                            index,
-                            kind,
-                            ..
-                        } => {
-                            map.kinds.entry((register, index)).or_insert(kind);
-                            continue;
-                        }
                         _ => continue,
                     };
                     map.resumes.insert((bi, ii), (map.resumes.len() + 1, after));
@@ -138,16 +120,22 @@ pub(super) fn emit(info: &BackendInfo) -> String {
         writeln!(
             out,
             "[[maybe_unused]] static void finalize_{}(CorboStack*,Ref,uint64_t=0) noexcept;",
-            finalizer.ty.index()
+            finalizer.id
         )
         .unwrap();
     }
     for i in 0..info.functions.len() {
-        writeln!(out,"[[maybe_unused]] static Ref invoke{i}(CorboStack*,Ref,Ref,Ref*,const Ref*,uint64_t) noexcept;").unwrap();
+        writeln!(out,"[[maybe_unused]] static Ref invoke{i}(CorboStack*,Ref,Ref,Ref*,const Ref*,uint64_t,uint64_t&) noexcept;").unwrap();
     }
     for (fi, f) in info.functions.iter().enumerate() {
         signature(&mut out, fi, f, false);
         out.push_str(" {\n  (void)stack;(void)result;(void)allocation_context;\n");
+        if f.blocks
+            .iter()
+            .any(|b| matches!(b.terminator, Terminator::Resume(_)))
+        {
+            out.push_str("  uint64_t child_pc=0;\n");
+        }
         if f.deferred.is_some() {
             writeln!(out,"  auto* state=static_cast<DeferredState{fi}*>(control);Ref frame=control->frame;Ref* v=state->v;Ref* resource=state->resource;(void)frame;(void)v;(void)resource;").unwrap();
         } else {
@@ -212,30 +200,8 @@ pub(super) fn emit(info: &BackendInfo) -> String {
         for p in &f.parameters {
             writeln!(out, "  v[{}]=a{};", p.0, p.0).unwrap();
         }
-        if !f.cleanup_inputs.is_empty() {
-            if f.deferred.is_some() {
-                for (i, input) in f.cleanup_inputs.iter().enumerate() {
-                    writeln!(out, "  state->cleanup_input[{i}]={};", disposition(input)).unwrap();
-                }
-            } else {
-                let inputs = f
-                    .cleanup_inputs
-                    .iter()
-                    .map(disposition)
-                    .collect::<Vec<_>>()
-                    .join(",");
-                writeln!(out, "  const bool cleanup_input[]={{ {inputs} }};").unwrap();
-            }
-        }
-        for instruction in &f.entry_metadata {
-            emit_instruction(&mut out, info, &indices, fi, instruction);
-        }
         if f.deferred.is_some() {
             out.push_str("  }\n");
-            if !f.cleanup_inputs.is_empty() {
-                out.push_str("  [[maybe_unused]] const bool* cleanup_input=state->cleanup_input;\n");
-            }
-            emit_restore_snapshots(&mut out, f, &indices[fi]);
         }
 
         // Result storage is supplied before entering the callee's body. It is
@@ -268,10 +234,27 @@ pub(super) fn emit(info: &BackendInfo) -> String {
                     i.span.column
                 )
                 .unwrap();
-                emit_instruction(&mut out, info, &indices, fi, &i.instruction);
+                emit_instruction(
+                    &mut out,
+                    info,
+                    &indices,
+                    fi,
+                    &i.instruction,
+                    ii + 1 == b.instructions.len() && matches!(b.terminator, Terminator::Resume(_)),
+                );
                 if let Some((id, true)) = resumes.get(&(bi, ii)) {
-                    emit_save_snapshots(&mut out, f, &indices[fi]);
                     writeln!(out,"  control->pc={id};control->status=CORBO_YIELD;return Ref{{}};\nresume{id}:;").unwrap();
+                }
+            }
+            if let Some(exit) = f.exits.get(&BlockId(bi)) {
+                if f.deferred.is_some() {
+                    writeln!(
+                        out,
+                        "  control->status=CORBO_READY;control->pc=UINT64_MAX-{exit}ULL;"
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(out, "  return_pc=UINT64_MAX-{exit}ULL;").unwrap();
                 }
             }
             match &b.terminator {
@@ -299,9 +282,6 @@ pub(super) fn emit(info: &BackendInfo) -> String {
                     .unwrap();
                 }
                 Terminator::Return(slot) => {
-                    if f.deferred.is_some() {
-                        out.push_str("  control->status=CORBO_READY;control->pc=UINT64_MAX;\n");
-                    }
                     writeln!(
                         out,
                         "  return {};",
@@ -314,9 +294,6 @@ pub(super) fn emit(info: &BackendInfo) -> String {
                     // This is the saved owned/constant operand discriminator,
                     // not a copy of an ordinary acquired scalar parameter.
                     writeln!(out, "  if(v[{}].immediate){{Ref owned=view(stack,result,0ULL,{}ULL,{}ULL);store(stack,owned,{},v[{}].bits);v[{}]=owned;}}", value.0, layout.size, layout.align, kind(*scalar), value.0, value.0).unwrap();
-                    if f.deferred.is_some() {
-                        out.push_str("  control->status=CORBO_READY;control->pc=UINT64_MAX;\n");
-                    }
                     writeln!(out, "  return v[{}];", value.0).unwrap();
                 }
                 Terminator::Variant {
@@ -338,6 +315,24 @@ pub(super) fn emit(info: &BackendInfo) -> String {
                     writeln!(out, "  if(binary(Op::eq,{},{},load(stack,{},{}),{}ULL)) goto b{}; else goto b{};",
                         kind(*k), kind(*k), place(source), kind(*k), bits, yes.0, no.0).unwrap();
                 }
+                Terminator::SelectBinding { branches, fallback } => {
+                    for (tests, target) in branches {
+                        let condition = tests
+                            .iter()
+                            .map(binding_test)
+                            .collect::<Vec<_>>()
+                            .join(" && ");
+                        writeln!(out, "  if({condition}) goto b{};", target.0).unwrap();
+                    }
+                    writeln!(out, "  goto b{};", fallback.0).unwrap();
+                }
+                Terminator::Resume(targets) => {
+                    for (i, target) in targets.iter().enumerate().skip(1) {
+                        writeln!(out, "  if(child_pc==UINT64_MAX-{i}ULL) goto b{};", target.0)
+                            .unwrap();
+                    }
+                    writeln!(out, "  goto b{};", targets[0].0).unwrap();
+                }
                 Terminator::Unreachable => out.push_str("  fail(\"unreachable control flow\");\n"),
             }
         }
@@ -348,7 +343,7 @@ pub(super) fn emit(info: &BackendInfo) -> String {
     emit_deferred_callbacks(&mut out, info, &indices);
     for (i, function) in info.functions.iter().enumerate() {
         if let Some(deferred) = &function.deferred {
-            writeln!(out,"[[maybe_unused]] static Ref invoke{i}(CorboStack* stack,Ref result,Ref descriptor,Ref* args,const Ref* attached,uint64_t allocation_context) noexcept {{(void)descriptor;(void)args;").unwrap();
+            writeln!(out,"[[maybe_unused]] static Ref invoke{i}(CorboStack* stack,Ref result,Ref descriptor,Ref* args,const Ref* attached,uint64_t allocation_context,[[maybe_unused]] uint64_t& pc) noexcept {{(void)descriptor;(void)args;").unwrap();
             for (index, field) in deferred.captures.iter().enumerate() {
                 let source = if function.descriptor == function.parameters.get(index).copied() {
                     "descriptor".to_owned()
@@ -366,7 +361,7 @@ pub(super) fn emit(info: &BackendInfo) -> String {
             writeln!(out,"create_deferred{i}(stack,result,{},attached,allocation_context,{});return result;}}",if function.return_kind==ValueKind::Unit{"Ref{}".into()}else{format!("component(stack,result,Cell{{0,8,{}ULL,{}ULL}})",function.return_layout.size,function.return_layout.align)},deferred.is_send).unwrap();
             continue;
         }
-        writeln!(out,"[[maybe_unused]] static Ref invoke{i}(CorboStack* stack,Ref result,Ref descriptor,Ref* args,const Ref* attached,uint64_t allocation_context) noexcept {{ (void)descriptor;(void)args;(void)attached;return f{i}(stack,result").unwrap();
+        writeln!(out,"[[maybe_unused]] static Ref invoke{i}(CorboStack* stack,Ref result,Ref descriptor,Ref* args,const Ref* attached,uint64_t allocation_context,[[maybe_unused]] uint64_t& pc) noexcept {{ (void)descriptor;(void)args;(void)attached;return f{i}(stack,result").unwrap();
         for (index, slot) in function.parameters.iter().enumerate() {
             write!(
                 out,
@@ -395,7 +390,11 @@ pub(super) fn emit(info: &BackendInfo) -> String {
         if !function.requirements.is_empty() {
             out.push_str(",attached");
         }
-        out.push_str(",allocation_context);}\n");
+        out.push_str(",allocation_context");
+        if !function.exits.is_empty() {
+            out.push_str(",pc");
+        }
+        out.push_str(");}\n");
     }
     let f = &info.functions[info.entry];
     let async_start = if info.functions.iter().any(|f| f.deferred.is_some()) {
@@ -477,7 +476,9 @@ fn signature(out: &mut String, index: usize, f: &Function, declaration: bool) {
         out.push_str(", const Ref* attached");
     }
     out.push_str(", uint64_t allocation_context");
-    if declaration && f.deferred.is_none() {
+    if !f.exits.is_empty() && f.deferred.is_none() {
+        out.push_str(", uint64_t& return_pc");
+    } else if declaration && f.deferred.is_none() {
         out.push_str("=0");
     }
     if f.deferred.is_some() {
@@ -548,18 +549,6 @@ fn place(p: &Place) -> String {
     }
     s
 }
-fn binding_location(p: &Place) -> String {
-    let mut parent = p.clone();
-    if let Some(field) = parent.fields.pop() {
-        format!(
-            "reinterpret_cast<uintptr_t>(view(stack,{},{},0,1).data)",
-            component_parent(&place(&parent), &field),
-            field.offset
-        )
-    } else {
-        format!("reinterpret_cast<uintptr_t>(&v[{}])", p.slot.0)
-    }
-}
 fn bind(out: &mut String, target: &Place, source: &str) {
     if target.fields.is_empty() {
         writeln!(out, "  v[{}]={source};", target.slot.0).unwrap();
@@ -620,65 +609,48 @@ fn allocation_context(context: &AllocationContext) -> String {
         "allocation_context".into()
     }
 }
-fn disposition(value: &Disposition) -> String {
-    match value {
-        Disposition::Definitive(v) => v.to_string(),
-        Disposition::Input(i) => format!("cleanup_input[{i}]"),
-        Disposition::Value { source, guards } => {
-            let mut conditions = guards
-                .iter()
-                .map(|(p, d)| {
-                    format!(
-                        "load(stack,view(stack,{},{}ULL,4,4),K{{32,0}})=={}ULL",
-                        place(p),
-                        d.offset,
-                        d.value
-                    )
-                })
-                .collect::<Vec<_>>();
-            conditions.push(format!("{}.definitive", place(source)));
-            format!("({})", conditions.join(" && "))
-        }
-        Disposition::Selected { receipt, candidate } => {
-            format!("same_binding({},{})", place(receipt), place(candidate))
-        }
-        Disposition::All(values) => format!(
-            "({})",
-            values
-                .iter()
-                .map(disposition)
-                .collect::<Vec<_>>()
-                .join(" && ")
-        ),
-    }
+fn tag_check(p: &Place, tag: &Discriminant) -> String {
+    format!(
+        "load(stack,view(stack,{},{}ULL,4,4),K{{32,0}})=={}ULL",
+        place(p),
+        tag.offset,
+        tag.value
+    )
 }
-
-/// Open a cleanup block only on the paths selected by the saved plan.
-/// A fixed disposition requires no generated ownership test.
-fn begin_cleanup(out: &mut String, guards: &[(Place, Discriminant)], mode: &Disposition) -> bool {
-    if matches!(mode, Disposition::Definitive(false)) {
-        return false;
+fn binding_test(test: &BindingTest) -> String {
+    let mut cases = Vec::new();
+    for result in &test.result {
+        for source in &test.sources {
+            let mut terms = vec![format!("v[{}].data", source.place.slot.0)];
+            terms.extend(
+                result
+                    .guards
+                    .iter()
+                    .chain(&source.guards)
+                    .map(|(p, d)| tag_check(p, d)),
+            );
+            terms.push(format!(
+                "same_binding({},{})",
+                place(&result.place),
+                place(&source.place)
+            ));
+            cases.push(format!("({})", terms.join(" && ")));
+        }
     }
-    let mut conditions = guards
-        .iter()
-        .map(|(p, tag)| {
-            format!(
-                "load(stack,view(stack,{},{}ULL,4,4),K{{32,0}})=={}ULL",
-                place(p),
-                tag.offset,
-                tag.value
-            )
-        })
-        .collect::<Vec<_>>();
-    if !matches!(mode, Disposition::Definitive(true)) {
-        conditions.push(disposition(mode));
-    }
-    if conditions.is_empty() {
+    format!("({})", cases.join(" || "))
+}
+/// Cleanup is unconditional at this program point except for actual enum tags.
+fn begin_cleanup(out: &mut String, guards: &[(Place, Discriminant)]) {
+    if guards.is_empty() {
         out.push_str("  {\n");
     } else {
-        writeln!(out, "  if({}) {{", conditions.join(" && ")).unwrap();
+        let condition = guards
+            .iter()
+            .map(|(p, d)| tag_check(p, d))
+            .collect::<Vec<_>>()
+            .join(" && ");
+        writeln!(out, "  if({condition}) {{").unwrap();
     }
-    true
 }
 
 fn emit_bytes(out: &mut String, name: &str, bytes: &[u8]) {
@@ -700,7 +672,7 @@ fn emit_bytes(out: &mut String, name: &str, bytes: &[u8]) {
 
 fn emit_finalizers(out: &mut String, info: &BackendInfo) {
     for finalizer in &info.finalizers {
-        writeln!(out,"[[maybe_unused]] static void finalize_{}(CorboStack* stack,Ref value,uint64_t region_capacity) noexcept {{ (void)stack;(void)region_capacity;if(!value.definitive)return;",finalizer.ty.index()).unwrap();
+        writeln!(out,"[[maybe_unused]] static void finalize_{}(CorboStack* stack,Ref value,uint64_t region_capacity) noexcept {{ (void)stack;(void)region_capacity;(void)value;",finalizer.id).unwrap();
         if finalizer.deferred {
             out.push_str("  drop_deferred(stack,value);\n}\n");
             continue;
@@ -737,7 +709,7 @@ fn emit_finalizers(out: &mut String, info: &BackendInfo) {
             }
             out.push_str(",region_capacity);\n");
         }
-        for (field, guard) in &finalizer.fields {
+        for ((field, guard), child) in finalizer.fields.iter().zip(&finalizer.children) {
             if let Some(d) = guard {
                 write!(
                     out,
@@ -749,7 +721,7 @@ fn emit_finalizers(out: &mut String, info: &BackendInfo) {
             writeln!(
                 out,
                 "  finalize_{}(stack,component(stack,value,{}),region_capacity);",
-                field.ty.index(),
+                child,
                 cell_layout(field)
             )
             .unwrap();
@@ -786,6 +758,7 @@ fn emit_instruction(
     indices: &[EmissionIndex],
     fi: usize,
     instruction: &Instruction,
+    resume: bool,
 ) {
     let f = &info.functions[fi];
     match instruction {
@@ -826,17 +799,24 @@ fn emit_instruction(
             region_capacity,
         } => {
             if let crate::types::SequenceQueryKind::DropLast(element) = query {
+                let destroy = if info.finalizers.iter().any(|f| f.ty == *element) {
+                    format!(
+                        "auto last=sequence_cell(stack,descriptor,count-1,{stride}ULL,{alignment}ULL);finalize_{}(stack,last,{});",
+                        element.index(),
+                        allocation_context(region_capacity)
+                    )
+                } else {
+                    String::new()
+                };
                 writeln!(out,r#"  {{Ref descriptor={};auto count=sequence_query(stack,descriptor,{stride}ULL,false);
     if(!count || count>UINT64_MAX/{stride}ULL)fail("drop_last on empty or invalid sequence");
     auto* home=descriptor.home?descriptor.home:stack;
     auto bounds=corbo_position_binding(home,descriptor.address,0);
-    if(!bounds.growth_limit.stack || corbo_address_info(bounds.current.stack,bounds.current.address).size!=count*{stride}ULL)fail("drop_last requires an original initialized sequence");
-    Ref last=sequence_cell(stack,descriptor,count-1,{stride}ULL,{alignment}ULL);
-    last.definitive=true;
-    finalize_{}(stack,last,{});
+    if(corbo_address_info(bounds.current.stack,bounds.current.address).size!=count*{stride}ULL)fail("sequence initialized bounds mismatch");
+    {destroy}
     corbo_position_shrink(home,descriptor.address,0,{stride}ULL);
     store(stack,view(stack,descriptor,8,8,8),K{{64,0}},count-1);
-  }}"#,place(source),element.index(),allocation_context(region_capacity)).unwrap();
+  }}"#,place(source)).unwrap();
             }
             if let Some(length) = fixed_length {
                 writeln!(
@@ -907,7 +887,13 @@ fn emit_instruction(
             .unwrap();
             writeln!(out, "  auto* home=descriptor.home?descriptor.home:stack;auto prepared=corbo_position_prepare(home,descriptor.address,0,{stride}ULL,{alignment}ULL);Ref cell_ref=binding_ref(prepared);").unwrap();
             if let Some(k) = copy {
-                writeln!(out, "  Ref initialized=cell_ref;store(stack,initialized,{},load(stack,input,{}));initialized.definitive=true;", kind(*k), kind(*k)).unwrap();
+                writeln!(
+                    out,
+                    "  Ref initialized=cell_ref;store(stack,initialized,{},load(stack,input,{}));",
+                    kind(*k),
+                    kind(*k)
+                )
+                .unwrap();
             } else {
                 out.push_str(
                     "  Ref initialized=input;
@@ -944,57 +930,12 @@ fn emit_instruction(
             target,
             site,
         } => {
-            writeln!(out, "  {{Ref address_source={};v[{}]={};address_source.definitive=false;bind_cell(stack,v[{}],Cell{{0,0,0,1}},address_source);}}", place(source), target.0, allocation(f, *site), target.0).unwrap();
+            writeln!(out, "  {{Ref address_source={};v[{}]={};bind_cell(stack,v[{}],Cell{{0,0,0,1}},address_source);}}", place(source), target.0, allocation(f, *site), target.0).unwrap();
         }
         Instruction::NativeCpp {
             parts, operands, ..
         } => native::emit(out, parts, operands),
-        Instruction::AssignSelected {
-            receipt,
-            candidates,
-            source,
-            alias,
-            definitive,
-            site,
-            materialize,
-            kind: k,
-        } => {
-            writeln!(out,"  {{ Ref selected_value={};uint32_t selected=UINT32_MAX;uintptr_t selected_binding=0;",place(receipt)).unwrap();
-            for (index, candidate) in candidates.iter().enumerate() {
-                let mut guards = vec![format!("v[{}].valid", candidate.place.slot.0)];
-                guards.extend(candidate.guards.iter().map(|(p, tag)| {
-                    format!(
-                        "load(stack,view(stack,{},{}ULL,4,4),K{{32,0}})=={}ULL",
-                        place(p),
-                        tag.offset,
-                        tag.value
-                    )
-                }));
-                writeln!(out,"  if({}){{Ref candidate={};if(same_binding(selected_value,candidate)){{auto binding={};if(selected!=UINT32_MAX && selected_binding!=binding)fail(\"ambiguous assignment binding\");selected={index}U;selected_binding=binding;}}}}",guards.join(" && "),place(&candidate.place),binding_location(&candidate.place)).unwrap();
-            }
-            out.push_str("  (void)selected_binding;switch(selected){\n");
-            for (index, candidate) in candidates.iter().enumerate() {
-                writeln!(out, "  case {index}U:{{").unwrap();
-                let instruction = if *alias {
-                    Instruction::Alias {
-                        target: candidate.place.clone(),
-                        source: source.clone(),
-                        definitive: *definitive,
-                    }
-                } else {
-                    Instruction::Write {
-                        target: candidate.place.clone(),
-                        source: source.clone(),
-                        site: *site,
-                        materialize: *materialize,
-                        kind: *k,
-                    }
-                };
-                emit_instruction(out, info, indices, fi, &instruction);
-                out.push_str("  break;}\n");
-            }
-            out.push_str("  default:fail(\"missing selected assignment binding\");}}\n");
-        }
+        Instruction::AssignSelected { .. } => unreachable!("selected write survived CFG lowering"),
         Instruction::CaptureDeferred {
             definition,
             callee,
@@ -1025,99 +966,42 @@ fn emit_instruction(
             writeln!(out, "  static constexpr CorboFutureDefinition definition{{{definition:?},{{poll_deferred{callee},take_deferred{callee},drop_deferred{callee}}}}};").unwrap();
             writeln!(out,"  create_deferred{callee}(stack,created,{},supplied, {},{is_send},&definition);v[{}]=created;\n  }}",output.as_ref().map(location).unwrap_or("Ref{}".into()),allocation_context(context),target.0).unwrap();
         }
-        Instruction::Checkpoint { node, yielding } => {
-            writeln!(out, "  control->cancellation={}ULL;", node.index() + 1).unwrap();
-            if *yielding {
-                out.push_str("  // suspension is emitted by the shared CFG resumer\n");
-            }
-        }
+        // A yield is emitted by the shared CFG resumer.
+        Instruction::Checkpoint { .. } => {}
         Instruction::AwaitDeferred {
             source,
             output,
             suspend,
+            ..
         } => {
             if !suspend {
                 writeln!(out,"  {{ auto* child=deferred_control(stack,{});if(!child || !corbo_task_complete(child->task))fail(\"task completion failed\");",place(source)).unwrap();
             } else {
                 writeln!(out,"  {{ auto* child=deferred_control(stack,{});if(!child)fail(\"missing awaited activation\");if(corbo_task_poll_child(child->task,control->current)!=CORBO_READY){{",place(source)).unwrap();
-                emit_save_snapshots(out, f, &indices[fi]);
                 out.push_str("  control->status=CORBO_PENDING;return Ref{};}\n");
+            }
+            if resume {
+                out.push_str("  child_pc=child->pc;\n");
             }
             writeln!(out,"  Ref taken=child->result;CorboTaskResult binding{{}};if(!corbo_task_take(child->task,&binding))fail(\"child launch failed\");v[{}]=taken; }}",output.0).unwrap();
         }
         Instruction::Finalize {
             source,
-            ty,
-            disposition: mode,
+            plan,
             guards,
             region_capacity,
+            ..
         } => {
-            if begin_cleanup(out, guards, mode) {
-                writeln!(
-                    out,
-                    "  Ref ending={};ending.definitive=true;finalize_{}(stack,ending,{});}}",
-                    place(source),
-                    ty.index(),
-                    allocation_context(region_capacity)
-                )
-                .unwrap();
-            }
+            begin_cleanup(out, guards);
+            writeln!(
+                out,
+                "  finalize_{plan}(stack,{},{});}}",
+                place(source),
+                allocation_context(region_capacity)
+            )
+            .unwrap();
         }
-        Instruction::Evidence { values } => {
-            out.push_str("  {\n");
-            // Only a dynamic witness can be overwritten by a subsequent
-            // binding edit. Evaluate all such operands before the first edit.
-            let sources = values
-                .iter()
-                .enumerate()
-                .map(|(index, (_, _, d))| {
-                    let expression = disposition(d);
-                    if matches!(d, Disposition::Definitive(_) | Disposition::Input(_)) {
-                        expression
-                    } else {
-                        writeln!(out, "  const bool evidence_{index}={expression};").unwrap();
-                        format!("evidence_{index}")
-                    }
-                })
-                .collect::<Vec<_>>();
-            for ((target, guards, _), source) in values.iter().zip(sources) {
-                let condition = guards
-                    .iter()
-                    .map(|(p, tag)| {
-                        format!(
-                            "load(stack,view(stack,{},{}ULL,4,4),K{{32,0}})=={}ULL",
-                            place(p),
-                            tag.offset,
-                            tag.value
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" && ");
-                if !guards.is_empty() {
-                    writeln!(out, "  if({condition}){{").unwrap();
-                }
-                if target.fields.is_empty() {
-                    writeln!(out, "  v[{}].definitive={source};", target.slot.0).unwrap();
-                } else {
-                    let mut parent = target.clone();
-                    let field = parent.fields.pop().unwrap();
-                    if field.sequence.as_ref().is_some_and(|s| s.raw) {
-                        continue;
-                    }
-                    writeln!(
-                        out,
-                        "  set_evidence(stack,{},{},{source});",
-                        component_parent(&place(&parent), &field),
-                        cell_layout(&field)
-                    )
-                    .unwrap();
-                }
-                if !guards.is_empty() {
-                    out.push_str("  }\n");
-                }
-            }
-            out.push_str("  }\n");
-        }
+        Instruction::Evidence { .. } => unreachable!("proof operation survived scheduling"),
         Instruction::String {
             target,
             bytes,
@@ -1129,7 +1013,7 @@ fn emit_instruction(
             if let Some(site) = site {
                 writeln!(out,"  v[{}]={};store(stack,view(stack,v[{}],0,8,8),K{{64,0}},word);store(stack,view(stack,v[{}],8,8,8),K{{64,0}},{}ULL);",target.0,allocation(f,*site),target.0,target.0,bytes.len()).unwrap();
             } else {
-                writeln!(out,"  alignas(8) static const uint64_t descriptor[]={{reinterpret_cast<uintptr_t>(literal_bytes),{}ULL}}; (void)word;auto address=corbo_address_static(descriptor,16,8);v[{}]=Ref{{address,0,false,true,static_cast<unsigned char*>(corbo_address_pointer(stack,address,0,16,8)),false}};",bytes.len(),target.0).unwrap();
+                writeln!(out,"  alignas(8) static const uint64_t descriptor[]={{reinterpret_cast<uintptr_t>(literal_bytes),{}ULL}}; (void)word;auto address=corbo_address_static(descriptor,16,8);v[{}]=Ref{{address,0,false,static_cast<unsigned char*>(corbo_address_pointer(stack,address,0,16,8))}};",bytes.len(),target.0).unwrap();
             }
             out.push_str("  }\n");
         }
@@ -1215,7 +1099,7 @@ fn emit_instruction(
             // The plan proves the candidate set. Execution only selects which
             // slot survives. A view and its root may have different pointers.
             writeln!(out, "  {{ const Ref selected=v[{}];", output.0).unwrap();
-            out.push_str("    const auto selected_slot = [&](const Ref& candidate) noexcept { return candidate.valid && selected.valid && !selected.immediate && selected.address.stack == candidate.address.stack && selected.address.slot == candidate.address.slot; };\n");
+            out.push_str("    const auto selected_slot = [&](const Ref& candidate) noexcept { return candidate.data && selected.data && selected.address.stack == candidate.address.stack && selected.address.slot == candidate.address.slot; };\n");
             for id in resources.iter().rev() {
                 writeln!(out, "    if (!selected_slot(resource[{id}])) release(stack,resource[{id}]);").unwrap();
             }
@@ -1240,43 +1124,26 @@ fn emit_instruction(
                 kind(*k)
             )
             .unwrap();
-            if let Some(flag) = indices[fi].flags.get(&(*register, *index)) {
-                writeln!(out, "  state->snapshot_live[{flag}]=true;").unwrap();
-            }
             if *logical && *index == 0 {
                 writeln!(out, "  r{}[1]=r{}[0];", register.index(), register.index()).unwrap();
             }
-        }
-        Instruction::Constant {
-            target,
-            bits,
-            definitive,
-        } => {
-            writeln!(
-                out,
-                "  v[{}]=constant({}ULL);v[{}].definitive={definitive};",
-                target.0, bits, target.0
-            )
-            .unwrap();
-        }
-        Instruction::Alias {
-            target,
-            source,
-            definitive,
-        } => {
-            if let Some(definitive) = definitive {
-                writeln!(
-                    out,
-                    "  {{ Ref acquired={};acquired.definitive={definitive};",
-                    place(source)
-                )
-                .unwrap();
-                bind(&mut out, target, "acquired");
-                out.push_str("  }\n");
-            } else {
-                bind(&mut out, target, &place(source));
+            // Short-circuiting also supplies the RHS register on the skipped path.
+            for saved in *index..=if *logical { 1 } else { *index } {
+                if let Some(cell) = saved_operand(f, *register, saved) {
+                    writeln!(
+                        out,
+                        "  store(stack,{cell},{},r{}[{saved}]);",
+                        kind(*k),
+                        register.index()
+                    )
+                    .unwrap();
+                }
             }
         }
+        Instruction::Constant { target, bits, .. } => {
+            writeln!(out, "  v[{}]=constant({}ULL);", target.0, bits).unwrap();
+        }
+        Instruction::Alias { target, source, .. } => bind(&mut out, target, &place(source)),
         Instruction::BindStorage { target, site } => {
             writeln!(out, "  v[{}]={};", target.0, allocation(f, *site)).unwrap();
         }
@@ -1326,12 +1193,10 @@ fn emit_instruction(
             source,
             attachments,
             guards,
-            disposition: mode,
             allocation_context: context,
+            ..
         } => {
-            if !begin_cleanup(out, guards, mode) {
-                return;
-            }
+            begin_cleanup(out, guards);
             if !attachments.is_empty() {
                 let count = info.functions[*callee].requirements.len();
                 writeln!(out, "  Ref supplied[{count}]{{}};").unwrap();
@@ -1354,9 +1219,7 @@ fn emit_instruction(
             .unwrap();
             out.push_str("  }\n");
         }
-        Instruction::Vacant(slot) => {
-            writeln!(out, "  v[{}]=Ref{{}};", slot.0).unwrap();
-        }
+        Instruction::Vacant(_) => unreachable!("a vacant slot has no executable operation"),
         Instruction::Value {
             target,
             site,
@@ -1364,6 +1227,11 @@ fn emit_instruction(
             value,
             register,
         } => {
+            let operand = |index: usize, k: ValueKind| {
+                saved_operand(f, *register, index)
+                    .map(|cell| format!("load(stack,{cell},{})", kind(k)))
+                    .unwrap_or_else(|| format!("r{}[{index}]", register.index()))
+            };
             let expression = match value {
                 Rvalue::Bits(bits) => format!("{bits}ULL"),
                 Rvalue::ComputedBinary {
@@ -1387,26 +1255,26 @@ fn emit_instruction(
                     )
                 }
                 Rvalue::Unary { operator, input } => format!(
-                    "unary(Op::{},{},r{}[0])",
+                    "unary(Op::{},{},{})",
                     unary(*operator),
                     kind(*input),
-                    register.index()
+                    operand(0, *input)
                 ),
                 Rvalue::Binary {
                     operator: B::LogicalAnd | B::LogicalOr,
                     ..
-                } => format!("r{}[1]", register.index()),
+                } => operand(1, ValueKind::Bool),
                 Rvalue::Binary {
                     operator,
                     left,
                     right,
                 } => format!(
-                    "binary(Op::{},{},{},r{}[0],r{}[1])",
+                    "binary(Op::{},{},{},{},{})",
                     binary(*operator),
                     kind(*left),
                     kind(*right),
-                    register.index(),
-                    register.index()
+                    operand(0, *left),
+                    operand(1, *right)
                 ),
             };
             writeln!(
@@ -1500,6 +1368,12 @@ fn emit_instruction(
                     writeln!(out, "  supplied[{id}]={};", location(value)).unwrap();
                 }
             }
+            let dispatch = descriptor.is_some()
+                || (!info.functions[*callee].exits.is_empty()
+                    && info.functions[*callee].deferred.is_none());
+            if dispatch && !resume {
+                out.push_str("  uint64_t ignored_pc;\n");
+            }
             if let Some(descriptor) = descriptor {
                 writeln!(
                     out,
@@ -1553,6 +1427,9 @@ fn emit_instruction(
                 }
             }
             write!(out, ",{}", allocation_context(context)).unwrap();
+            if dispatch {
+                out.push_str(if resume { ",child_pc" } else { ",ignored_pc" });
+            }
             out.push_str(");\n");
             if !attachments.is_empty() {
                 out.push_str("  }\n");
@@ -1562,22 +1439,17 @@ fn emit_instruction(
     }
 }
 
-fn emit_save_snapshots(out: &mut String, f: &Function, lookup: &EmissionIndex) {
-    let Some(deferred) = &f.deferred else {
-        return;
-    };
-    for (flag, ((node, index), field)) in deferred.snapshots.iter().enumerate() {
-        writeln!(out,"  if(state->snapshot_live[{flag}])store(stack,view(stack,frame,{}ULL,{}ULL,{}ULL),{},r{}[{index}]);",field.offset,field.layout.size,field.layout.align,kind(lookup.kinds[&(*node,*index)]),node.index()).unwrap();
-    }
+// A persistent intermediate lives in its typed frame cell from the
+// instruction that computes it until the operator uses it. No first-poll
+// reads or per-suspension scans of potentially uninitialized cells.
+fn saved_operand(f: &Function, register: NodeId, index: usize) -> Option<String> {
+    let field = f.deferred.as_ref()?.snapshots.get(&(register, index))?;
+    Some(format!(
+        "view(stack,frame,{}ULL,{}ULL,{}ULL)",
+        field.offset, field.layout.size, field.layout.align
+    ))
 }
-fn emit_restore_snapshots(out: &mut String, f: &Function, lookup: &EmissionIndex) {
-    let Some(deferred) = &f.deferred else {
-        return;
-    };
-    for (flag, ((node, index), field)) in deferred.snapshots.iter().enumerate() {
-        writeln!(out,"  if(state->snapshot_live[{flag}])r{}[{index}]=load(stack,view(stack,frame,{}ULL,{}ULL,{}ULL),{});",node.index(),field.offset,field.layout.size,field.layout.align,kind(lookup.kinds[&(*node,*index)])).unwrap();
-    }
-}
+
 fn uses_runtime(info: &BackendInfo) -> bool {
     info.functions.iter().any(|f| {
         f.deferred.is_some()
@@ -1604,15 +1476,10 @@ fn emit_deferred_declarations(out: &mut String, info: &BackendInfo) {
         .unwrap();
     }
     for (i, f) in info.functions.iter().enumerate() {
-        let Some(deferred) = &f.deferred else {
+        if f.deferred.is_none() {
             continue;
-        };
-        let saved = if f.cleanup_inputs.is_empty() {
-            String::new()
-        } else {
-            format!("bool cleanup_input[{}]{{}};", f.cleanup_inputs.len())
-        };
-        writeln!(out,"struct DeferredState{i}:DeferredControl{{Ref v[{}]{{}},resource[{}]{{}},attached[{}]{{}},args[{}]{{}};{saved}bool snapshot_live[{}]{{}};}};",f.slots.max(1),f.resource_slots.max(1),f.requirements.len().max(1),f.parameters.len().max(1),deferred.snapshots.len().max(1)).unwrap();
+        }
+        writeln!(out,"struct DeferredState{i}:DeferredControl{{Ref v[{}]{{}},resource[{}]{{}},attached[{}]{{}},args[{}]{{}};}};",f.slots.max(1),f.resource_slots.max(1),f.requirements.len().max(1),f.parameters.len().max(1)).unwrap();
         writeln!(out, "static CorboPoll poll_deferred{i}(void*,CorboContext*) noexcept;
 static void take_deferred{i}(void*,CorboContext*,CorboTaskResult*) noexcept;
 static void drop_deferred{i}(void*,CorboContext*,CorboDropReason) noexcept;
@@ -1624,7 +1491,7 @@ fn emit_deferred_callbacks(out: &mut String, info: &BackendInfo, indices: &[Emis
         let Some(deferred) = &f.deferred else {
             continue;
         };
-        writeln!(out,"static CorboPoll poll_deferred{i}(void* raw,CorboContext* ctx) noexcept {{\n  Ref frame{{ctx->frame,0,false,true,static_cast<unsigned char*>(raw)}};frame.home=ctx->frame_stack;auto* state=static_cast<DeferredState{i}*>(deferred_control(ctx->frame_stack,frame));state->current=ctx;state->started=true;state->result=f{i}(ctx->stack,state->output").unwrap();
+        writeln!(out,"static CorboPoll poll_deferred{i}(void* raw,CorboContext* ctx) noexcept {{\n  Ref frame{{ctx->frame,0,false,static_cast<unsigned char*>(raw)}};frame.home=ctx->frame_stack;auto* state=static_cast<DeferredState{i}*>(deferred_control(ctx->frame_stack,frame));state->current=ctx;state->result=f{i}(ctx->stack,state->output").unwrap();
         for (index, _) in f.parameters.iter().enumerate() {
             write!(out, ",state->args[{index}]").unwrap();
         }
@@ -1638,8 +1505,8 @@ fn emit_deferred_callbacks(out: &mut String, info: &BackendInfo, indices: &[Emis
         out.push_str(
             ",state->allocation_context,state);state->current=nullptr;return state->status;\n}\n",
         );
-        writeln!(out,"static void take_deferred{i}(void* raw,CorboContext* ctx,CorboTaskResult* result) noexcept {{Ref frame{{ctx->frame,0,false,true,static_cast<unsigned char*>(raw)}};frame.home=ctx->frame_stack;auto* state=static_cast<DeferredState{i}*>(deferred_control(ctx->frame_stack,frame));state->taken=true;if(!state->result.immediate)*result=CorboTaskResult{{state->result.home?state->result.home:ctx->stack,state->result.address,0,0,uint32_t(state->result.definitive)}};if(state->result.immediate && !{}){{result->constant=state->result.bits;result->is_constant=1;result->definitive=uint32_t(state->result.definitive);}}}}",f.return_kind==ValueKind::Unit).unwrap();
-        writeln!(out,"static void drop_deferred{i}(void* raw,CorboContext* ctx,CorboDropReason reason) noexcept {{\n Ref frame{{ctx->frame,0,false,true,static_cast<unsigned char*>(raw)}};frame.home=ctx->frame_stack;auto* state=static_cast<DeferredState{i}*>(deferred_control(ctx->frame_stack,frame));CorboStack* stack=ctx->stack?ctx->stack:ctx->frame_stack;Ref* v=state->v;Ref* resource=state->resource;const Ref* attached=state->attached;Ref result=state->output;uint64_t allocation_context=state->allocation_context;(void)v;(void)resource;(void)attached;(void)result;(void)allocation_context;(void)reason;").unwrap();
+        writeln!(out,"static void take_deferred{i}(void* raw,CorboContext* ctx,CorboTaskResult* result) noexcept {{Ref frame{{ctx->frame,0,false,static_cast<unsigned char*>(raw)}};frame.home=ctx->frame_stack;auto* state=static_cast<DeferredState{i}*>(deferred_control(ctx->frame_stack,frame));if(!state->result.immediate)*result=CorboTaskResult{{state->result.home?state->result.home:ctx->stack,state->result.address,0,0,0}};if(state->result.immediate && !{}){{result->constant=state->result.bits;result->is_constant=1;}}}}",f.return_kind==ValueKind::Unit).unwrap();
+        writeln!(out,"static void drop_deferred{i}(void* raw,CorboContext* ctx,CorboDropReason reason) noexcept {{\n Ref frame{{ctx->frame,0,false,static_cast<unsigned char*>(raw)}};frame.home=ctx->frame_stack;auto* state=static_cast<DeferredState{i}*>(deferred_control(ctx->frame_stack,frame));CorboStack* stack=ctx->stack?ctx->stack:ctx->frame_stack;Ref* v=state->v;Ref* resource=state->resource;const Ref* attached=state->attached;Ref result=state->output;uint64_t allocation_context=state->allocation_context;(void)v;(void)resource;(void)attached;(void)result;(void)allocation_context;").unwrap();
         for (index, slot) in f.parameters.iter().enumerate() {
             writeln!(
                 out,
@@ -1648,33 +1515,44 @@ fn emit_deferred_callbacks(out: &mut String, info: &BackendInfo, indices: &[Emis
             )
             .unwrap();
         }
-        if !f.cleanup_inputs.is_empty() {
-            out.push_str("  [[maybe_unused]] const bool* cleanup_input=state->cleanup_input;\n");
-        }
-        out.push_str(" if(!state->taken){if(state->status==CORBO_READY){\n");
-        writeln!(
-            out,
-            " finalize_{}(stack,state->result,allocation_context);",
-            deferred_return_type(info, f)
-        )
-        .unwrap();
-        out.push_str(" }else if(!state->started){\n");
-        for field in deferred.captures.iter().rev() {
+        out.push_str(" if(reason!=CORBO_DROP_CONSUMED){if(state->status==CORBO_READY){\n");
+        for (exit, plan) in deferred.abandoned.iter().enumerate() {
+            let Some(plan) = plan else { continue };
+            if deferred.abandoned.len() > 1 {
+                write!(out, " if(state->pc==UINT64_MAX-{exit}ULL)").unwrap();
+            }
             writeln!(
                 out,
-                " finalize_{}(stack,component(stack,frame,{}),allocation_context);",
-                field.ty.index(),
+                " finalize_{plan}(stack,state->result,allocation_context);"
+            )
+            .unwrap();
+        }
+        out.push_str(" }else if(state->pc==0){\n");
+        for (field, plan) in &deferred.unstarted {
+            writeln!(
+                out,
+                " finalize_{plan}(stack,component(stack,frame,{}),allocation_context);",
                 cell_layout(field)
             )
             .unwrap();
         }
-        out.push_str(" }else {switch(state->cancellation){\n");
-        for (node, instructions) in &deferred.checkpoints {
-            writeln!(out, "case {}ULL:{{", node.index() + 1).unwrap();
-            for instruction in instructions {
-                emit_instruction(out, info, indices, i, instruction);
+        out.push_str(" }else {switch(state->pc){\n");
+        for (bi, block) in f.blocks.iter().enumerate() {
+            for (ii, loc) in block.instructions.iter().enumerate() {
+                let Some((pc, _)) = indices[i].resumes.get(&(bi, ii)) else {
+                    continue;
+                };
+                let instructions = match &loc.instruction {
+                    Instruction::Checkpoint { cancel, .. }
+                    | Instruction::AwaitDeferred { cancel, .. } => cancel,
+                    _ => unreachable!("only suspensions have resume addresses"),
+                };
+                writeln!(out, "case {pc}ULL:{{").unwrap();
+                for instruction in instructions {
+                    emit_instruction(out, info, indices, i, instruction, false);
+                }
+                out.push_str(" break;}\n");
             }
-            out.push_str("break;}\n");
         }
         out.push_str("default:fail(\"missing deferred cancellation boundary\");}}}\n clear_descriptor(stack,frame,0);clear_descriptor(stack,frame,8);delete state;\n}\n");
         writeln!(out,"static void create_deferred{i}(CorboStack* stack,Ref frame,Ref output,const Ref* supplied,uint64_t allocation_context,bool is_send,const CorboFutureDefinition* definition) noexcept {{\n if(!deferred_runtime)fail(\"deferred runtime not initialized\");auto* state=new(std::nothrow)DeferredState{i};if(!state)fail(\"deferred control allocation failed\");state->frame=frame;state->output=output;state->allocation_context=allocation_context;(void)supplied;\n store(stack,view(stack,frame,0,8,8),K{{64,0}},reinterpret_cast<uintptr_t>(state));").unwrap();
@@ -1701,11 +1579,8 @@ fn emit_deferred_callbacks(out: &mut String, info: &BackendInfo, indices: &[Emis
         }
         writeln!(out,"static constexpr CorboFutureDefinition fallback{{\"deferred{i}\",{{poll_deferred{i},take_deferred{i},drop_deferred{i}}}}};state->task=corbo_future_create(deferred_runtime,frame.home?frame.home:stack,frame.address,definition?definition:&fallback,CorboTaskOptions{{uint32_t(is_send),0}});" ).unwrap();
         for index in 0..f.requirements.len() {
-            writeln!(out," if(supplied[{index}].valid) corbo_future_attach(state->task,supplied[{index}].home);").unwrap();
+            writeln!(out," if(supplied[{index}].data) corbo_future_attach(state->task,supplied[{index}].home);").unwrap();
         }
         out.push_str("}\n");
     }
-}
-fn deferred_return_type(_info: &BackendInfo, f: &Function) -> usize {
-    f.deferred.as_ref().unwrap().return_type.index()
 }

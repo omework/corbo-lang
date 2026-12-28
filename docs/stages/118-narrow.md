@@ -69,7 +69,7 @@ The compiler has no string encoding policy.
 ## Precision and coverage
 
 Direct constant intervals use the shared disjointness and empty-selection
-rules. Across a method call, `#(return: self.buffer.bytes)` names the field
+rules. Across a method call, `from self.buffer.bytes` names the field
 without specifying offsets. Even apparently disjoint calls on the same
 source can conflict while a previous result lives. Other element types
 require a corresponding primitive interval contract before they can use
@@ -85,7 +85,7 @@ let inner = outer[1..3];
 A direct chain such as `let inner = source[1..4][1..3];` currently fails
 with `EscapingLocalTarget`. The first call creates a temporary descriptor
 whose field is the second call's restitution target. That temporary ends
-at the call boundary. The source annotation permits independent returns,
+at the call boundary. The source clause permits independent returns,
 so it alone cannot justify bypassing the intermediate descriptor. The
 compiler preserves the rejection rather than dropping the obligation.
 

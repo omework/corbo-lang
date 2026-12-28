@@ -59,7 +59,7 @@ declaration typing through generics and partial field resolution. The saved
 signature identifies the base type and the selected field declarations.
 The caller can continue using unselected siblings. The existing ban on
 retaining partial inputs still applies. A return contract such as
-`#(return: partial self)` independently describes permitted output sources.
+`leaves self - .item` independently describes permitted output sources.
 
 The concrete body queue includes index operations in both expressions and
 assignments. A resolved `v[i]` records the method and receiver even when

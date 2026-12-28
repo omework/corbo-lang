@@ -1,16 +1,19 @@
 # Callable ownership contracts
 
-**Mixed implementation status.** `inherits` is implemented. The other new spellings remain design work. `from` describes a result's
+**Implemented result clauses.** `from` describes a result's
 relationship to inputs. `inherits` carries an input's existing constraints
 into a distinct result. `leaves` describes temporary structural subtraction
-from an input. A `drops` method ends the receiver's lifetime on completion.
-`drops required` selects the default method for implicit destruction.
+from an input. The independent method properties `drops` and `required`
+describe what happens to the receiver and what must run before destruction.
 These contracts belong in the signature. None introduces a source reference.
 
-For identity and partial acquisitions the current [grammar](src/corbo.ebnf) still uses `#(return: ...)` as described
-in [Stage 83](docs/stages/83-return-annotations.md). The examples below show
-the new design. The [launch and wait contract](ASYNC_RUNTIME.md#approved-decision--choosing-execution-and-waiting)
-uses `drops required` for spawned work and supersedes implicit detachment.
+The [grammar](src/corbo.ebnf) accepts `from`, `leaves` and `inherits` on
+functions, methods and constructors. The old result annotation is rejected.
+[Stage 83](docs/stages/83-return-annotations.md) describes the pipeline.
+
+**Separate lifecycle design.** Method properties are outside this result
+syntax migration. The [launch and wait contract](ASYNC_RUNTIME.md#approved-decision--choosing-execution-and-waiting)
+uses `: drops required` for spawned work and supersedes implicit detachment.
 The [execution backend](docs/stages/121-async-execution.md) still implements
 the earlier behavior.
 
@@ -33,8 +36,30 @@ fn pair(a: Left, b: Right) (Left, Right)
 }
 ```
 
-Place `from`, `inherits` or `leaves` after the result type, before the body, without a colon. A short
-clause can stay on the signature line. Methods use `self` for the receiver.
+The approved design replaces `#(return: ...)` with relationship clauses.
+Place them after the result type, before the body, without a leading colon.
+Separate clauses with commas. A short clause can stay on the signature line.
+The comma in `from (a, b)` groups inputs within one clause. A top-level
+comma starts another clause.
+
+Method properties follow a single colon after all result relationships,
+or immediately after the result type when there are no relationships.
+For a method without a result type the colon follows the parameter list.
+Separate properties with spaces. These illustrative signatures show the
+two separators together and independently.
+
+```corbo
+fn collect(a: Data, b: Buffer) (Data, Item)
+    from a, leaves b - .item
+
+pub fn finish(self, value: Data) Data from value: drops
+
+pub fn join(self) T: drops required
+
+pub fn flush(self): required
+```
+
+Methods use `self` for the receiver.
 Constructors have an implicit result, so their clause follows the parameter
 list, as in `new(value: retain Data) from value { self.value = value; }`.
 
@@ -83,8 +108,10 @@ the selected input. The clause supplies no flag-to-source refinement. This
 restriction makes the cost of a broad contract visible and encourages clear
 ownership flows.
 
-Omitting all relationship clauses on a named callable declares an independent
-result. A `leaves` clause itself ties the subtracted parts to the result.
+By default, omitting all relationship clauses on a named callable declares
+an independent result. [Forwarding an awaited result](#future-completion)
+preserves its existing contract without declaring a new relationship.
+A `leaves` clause itself permits a relationship with the selected parts.
 Scalar assignment copying is unchanged. Passing or returning a scalar still
 follows the ordinary acquisition rules. Returning a scalar parameter itself
 is not silently converted into a copy.
@@ -235,13 +262,21 @@ For an indexed receiver the short signature is
 `fn index(self, i: usize) T leaves self - [i]`. Calling `self[i]` inside
 that method would call it recursively. The concrete
 [Vector implementation](stdlib/src/collections.crb) selects `self.data[i]`.
-The precise nested-path spelling is an open decision below.
+Vector declares `leaves self - .data[i]`. [Pool.get](stdlib/src/collections/pool.crb)
+declares `leaves self - .slots[i]`. The field identifies the sequence
+whose element is unavailable while the acquisition is live.
 
 Read `leaves data - .item` as “the caller keeps the previous availability
 of data except for item while the result carries it.” The right side is a
 path relative to the named input. Parentheses subtract the listed components
 together. The minus sign operates on availability. It never removes an
 array element, changes a length, copies the value or physically moves bytes.
+
+Like `from`, `leaves` describes possibilities. A lookup may return an item
+on one path and an independent `None` on another. Until the caller can rule
+out the acquisition, it must allow for that item being unavailable. The
+independent path incurs no restitution obligation. Ending the result restores
+only what the selected path actually acquired.
 
 For `leaves self - [i]`, freeze the selected position using the receiver and
 the entry value of `i`. In `[i % 2]` compute the key before comparing it with
@@ -274,35 +309,111 @@ supply this proof. See [Stage 83](docs/stages/83-return-annotations.md) for
 the conservative verification boundary. Bounds, initialization, input modes
 and definitive field ownership still apply.
 
-## Consuming methods and destruction
+### Enum payloads under a named field
 
-The following illustrative method signatures show two ways to finish an
-execution. The marker follows the return type, or the parameter list when
-the method returns no value.
+**Approved.** A method returning part of an active enum payload may name
+the containing enum field in `leaves`. The caller treats that whole field
+as potentially unavailable. No variant or payload selector is needed in
+the signature.
+
+The [nested variant example](tests/support/backend_partials.rs) has a
+`choice: Choice` field. `Direct` contains a `Leaf` and `Nested` contains a
+wrapper with a `leaf` field.
 
 ```corbo
-pub fn join(self) T drops required
-
-pub fn cancel(self) drops
+fn index(self, i: usize) Leaf
+    leaves self - .choice {
+    match self.choice {
+        Choice::Direct(leaf) => { return leaf; }
+        Choice::Nested(wrapper) => { return wrapper.leaf; }
+    }
+}
 ```
 
-Any type may declare multiple `drops` methods. Each consumes the receiver.
-The method can use it during the call and produce a result. When the method
-finishes, the receiver is destroyed exactly once. A second call through the
-consumed binding is invalid, even if it names a different method.
+While the result carries either acquisition, the caller cannot reuse
+`self.choice`. Other fields of `self` retain their previous availability.
+The compiler checks that the selected `Leaf` lies within `self.choice`
+and preserves the exact acquisition under the active variant. Restitution
+returns the leaf to its original position exactly once. Naming the enclosing
+field neither transfers the entire enum nor changes its active variant.
 
-`required` is valid only immediately after `drops`. At most one method per
-type may declare `drops required`. If a live value reaches destruction
-without an explicit consuming call, the compiler invokes that method
-automatically. Completing **any** `drops` method bypasses the implicit call,
-including during the destruction triggered by the default method itself.
-Ordinary cleanup still runs exactly once. A type with only plain `drops`
-methods has no implicit method selection.
+## Consuming methods and destruction
 
-In the example, explicit `join()` returns the result to the caller.
-Explicit `cancel()` ends the receiver without a subsequent `join()`.
-If neither is called, destruction invokes `join()` once. The example
-illustrates dispatch only and does not add a cancellation API to std.
+The two properties are independent. This supersedes the earlier rule that
+`required` could appear only after `drops`.
+
+Each type may declare **at most one** `required` method, including methods
+that also declare `drops`. A type may have several `drops` methods. When
+several operations must run in order, the author can call them from the
+one required method. For example, a writer can call `flush()` and then
+`release()` inside a required `close()`.
+
+The following examples belong to different types. A writer can declare
+
+```corbo
+pub fn flush(self): required
+```
+
+An execution handle can declare both of these methods.
+
+```corbo
+pub fn cancel(self): drops
+
+pub fn join(self) T: drops required
+```
+
+A `required` method may return any type or omit the result type. An explicit call
+delivers the result to the caller. An implicit call finalizes its unused
+result exactly once through the ordinary cleanup and restitution rules.
+
+The execution context determines how a required call completes. An
+`async fn finish(self): required` declaration is allowed. Creating its
+lazy Future alone cannot satisfy the obligation. Completion must precede
+receiver destruction. The rules for implicit waits and for methods needing
+additional arguments remain open below.
+
+A `drops` method consumes the receiver.
+The method can use it during the call and produce a result. Completing the
+method triggers destruction. The caller cannot use the consumed binding
+again, even to call a different method.
+
+`required` obliges the owner to call the method before destruction,
+regardless of what triggers it. A different `drops` method cannot discharge
+or bypass that obligation. If it remains outstanding, the compiler inserts
+the required call while the receiver is still live. Calling
+`flush()` with this property alone leaves the receiver live. A plain
+`drops` method such as `cancel()` does not itself require an implicit call.
+
+The obligation applies once per value lifetime on each execution path.
+Once satisfied, it stays satisfied across mutations and ownership transfers.
+The caller may still explicitly repeat a non-consuming method. A newly
+constructed value starts with its own obligation, even in reused storage.
+
+```corbo
+writer.write(data);
+writer.flush();
+writer.write(other);
+```
+
+If `flush()` is `required`, the explicit call satisfies the obligation.
+The second write does not cause the compiler to insert another flush at
+destruction. A writer that needs to flush any remaining buffered data
+can implement that policy in `clean()`.
+
+For the execution handle above, an explicit `cancel()` has the following order.
+
+1. Run the body of `cancel()` to completion.
+2. Its `drops` property triggers destruction. Invoke the outstanding
+   `join()` on the same live receiver.
+3. Destroy the unused result of the implicit `join()` exactly once.
+4. Finish ordinary receiver finalization exactly once.
+
+An explicit `join()` satisfies its own obligation and delivers the result
+to the caller. An implicit `join()` also satisfies the obligation. Its
+`drops` property continues the destruction already in progress without
+starting a second finalization or scheduling another join.
+
+The illustrative `cancel()` does not add a cancellation API to std.
 Moving the receiver transfers responsibility to its new owner. A temporary
 acquisition ending in restitution does not trigger destruction.
 
@@ -328,32 +439,95 @@ provider may already have finalized the original Future before either
 wait. The handle preserves the right to collect the result. It does not
 require the entire completed Future to remain alive.
 
-### Proposed ownership relationship with `holds`
+### Future completion
 
-The proposed `holds input` clause would express that a result assumes
-definitive ownership and destruction responsibility for a retained input.
-An earlier example used `holds future` on `babi::spawn`. That would keep
-the Future tied to the handle's destruction even though the provider can
-finish it earlier. The launch contract therefore does not depend on that
-proposal. The same distinction applies to a thread's synchronous callable.
-Whether a separate `holds` clause is needed remains open.
+The caller reserves result storage separately before Future creation.
+The Future keeps an internal result binding. Completion can also select
+existing storage through that binding. Finalizing the frame preserves the
+result and any acquisitions it carries from captured inputs. Other temporary
+acquisitions are restituted. Collecting the result never extracts a field
+from the frame or relocates the payload. See [memory allocation](MEMORY_ALLOCATION.md).
 
-## Decisions still open
+The async declaration defines the result
+contract. When generating the Future, copy that resolved contract onto
+its completion operation. Bind each formal source to the corresponding
+capture, preserving field paths, alternatives and joint groups.
 
-1. **Selection syntax and migration.** Can a relative path continue through
-   another field or index, as in `leaves self - .data[i]`? Keep a way to
-   describe an unspecified proper descendant. Babi's [completion helper](stdlib/src/babi/launch.crb)
-   currently uses `#(return: partial future)`, and [variant selection](tests/support/backend_partials.rs)
-   can reach different payloads. Decide the fallback spelling, whether
-   `from` and `leaves` can coexist and what to do with old spellings.
-   Contextual keywords would preserve existing parameter names such as
-   `from` in [file seeking](stdlib/src/io/file.crb).
-2. **Conditional subtraction.** Does `leaves` require the indicated acquisition
-   on every successful return, or can an independent outcome such as `None`
-   leave the whole input available? `from` already permits independent paths.
-3. **Implicit call restrictions.** Specify the receiver contract, whether
-   the default method must be synchronous and callable without additional
-   arguments, and its order relative to `clean()`.
+```corbo
+async fn process(a: Data, b: Data) Data
+    from a {
+    return a;
+}
+```
+
+The equivalent compiler-generated signature is shown schematically below.
+
+```corbo
+fn completion(self) Data from self.a
+```
+
+Here `self.a` identifies the original input through its capture. It says
+where the acquisition originated, independently of the result's physical
+placement. In this example the result keeps `a` masked and completion
+restitutes `b`. An independent return path would carry neither acquisition.
+The compiler applies the saved contract at `await` without inspecting the
+async body again or exposing a new public method.
+
+The [Babi completion helper](stdlib/src/babi/launch.crb) has no clause
+linking its result to the frame. The helper consumes the Future and
+forwards the result of `await` with its existing ownership contract.
+
+```corbo
+#(type:F)
+#(type:R)
+async fn completion(future: retain send F) R {
+    let value: R = future.await;
+    check_result(value);
+    return value;
+}
+```
+
+For each concrete `F`, propagate the saved result contract of the original
+async callable through `await`, the local binding and the forwarded return.
+Preserve the actual source bindings, scope limits and restitution obligations
+of the result. The temporary read by `check_result` leaves them intact.
+This rule depends on forwarding the awaited value, never on a helper's name
+or on the result type `R` alone.
+
+## Deferred clause `holds`
+
+**Decision.** Leave `holds` out of this migration. Reconsider it only if
+a concrete API needs to guarantee that every successful result contains
+a particular retained input. The existing `from` contract permits an
+independent result.
+
+The [buffered reader](stdlib/src/io/buffered/buffered.crb) illustrates
+why the existing rules suffice. Its constructor is
+
+```corbo
+pub new(stream: retain Handle<T>) from stream {
+    self.stream = stream;
+    self.window = Window::new();
+}
+```
+
+`retain` transfers the handle definitively. `from stream` permits the
+result to carry the handle's existing relationship to the underlying stream.
+The assignment installs the handle in a definitively owned field under
+CORE-07. Ordinary field finalization destroys the stored handle and ends
+its acquisition of the stream.
+
+Spawned work also needs no `holds` clause. A provider can finalize the
+Future, or a worker can finish its synchronous callable, before the caller
+collects the result. The join handle preserves the right to collect that
+result without extending the lifetime of the completed work.
+
+## Separate method-property work
+
+Specify how synchronous and asynchronous cleanup
+   complete an outstanding async call, including during cancellation.
+   For `close(self, force: bool): required`, decide whether every path must
+   supply `force` explicitly. Define the order relative to `clean()`.
 
 ## Validation and stages
 
@@ -363,7 +537,9 @@ lets the waiting worker poll queued work. Preserve that progress guarantee
 when lowering required waits, including during cancellation. No additional
 language rule is needed for this scheduling case.
 
-The AST must retain each clause and its original CST and locations. Resolve
+The AST must retain result clauses and method properties separately with
+their original CST and locations. Preserve existing parameter names such
+as `from` in [file seeking](stdlib/src/io/file.crb). Resolve
 formal positions, field symbols and selection operands once. Preserve them in
 saved callable signatures through generic specialization, feature checks and
 callable values. The caller applies that signature without inspecting the
@@ -372,8 +548,9 @@ callee body. Check the body independently against every declared relationship.
 Lower structural selections through the existing region, overlap, owner-stack
 and restitution operations. Track live and consumed receivers in the evolving
 ownership state across branches, transfers and suspensions. Finalization must
-schedule the default call only on paths that still own a live receiver,
-before releasing any storage it can access. Use the same execution flow for normal exits, early returns,
+schedule a required call only on paths with a live receiver and an outstanding
+obligation, before releasing any storage it can access. Use the same execution
+flow for normal exits, early returns,
 propagation, replacement and cancellation. The backend consumes validated
 calls and cleanup actions. It must never infer a contract from a method name.
 The clause alone proves neither physical placement nor completion.

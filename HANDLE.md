@@ -164,11 +164,11 @@ that acquisition live until the result releases it.
 
 ## Whole-receiver contract
 
-`#(return: self)` covers access through an acquisition managed by the
+`from self` covers access through an acquisition managed by the
 receiver, including `*self`. While the result carries that acquisition,
 the whole receiver stays masked, including its other methods. Releasing
 the result restores the receiver. The original source stays masked until
-the handle ends. The signature needs no separate `#(return: *self)` form.
+the handle ends. The signature needs no separate `from *self` form.
 The body must still establish the actual target and its restitution chain.
 
 ## Creation scope and scope limit
@@ -204,7 +204,7 @@ A result marker gives a factory one explicit destination for creation.
 
 ```corbo
 fn wrap(value: Data) scope Handle<Data>
-#(return: value) {
+    from value {
     return Handle::new(value);
 }
 ```
@@ -270,7 +270,7 @@ pub struct BufReader {
     end: usize;
 
     pub new(stream: retain Handle<T>)
-    #(return: stream) {
+        from stream {
         self.stream = stream;
         self.start = 0;
         self.end = 0;
@@ -278,7 +278,7 @@ pub struct BufReader {
 }
 ```
 
-The [return annotation](RETURN_CONTRACTS.md) records that the result can
+The [return clause](RETURN_CONTRACTS.md) records that the result can
 contain the supplied handle. Its original limit travels with it. The
 constructor sketch omits the stream's read constraint and buffering methods.
 The buffer starts empty. Region capacity alone does not initialize its bytes.
@@ -296,14 +296,14 @@ pub struct Handle: scope !send {
     address: Address<T>;
 
     pub new(value: T)
-    #(return: value) {
+        from value {
         unchecked {
             self.address = addrof(value);
         }
     }
 
     pub fn deref(self) T
-    #(return: self) {
+        from self {
         unchecked {
             return valueof<T>(self.address);
         }
@@ -323,7 +323,7 @@ pub struct Handle: scope !send {
    pointer alone cannot enforce this across calls.
 3. Use the constructor call site's active scope as the limit of the new
    instance. Validate the stored address against the actual argument's
-   temporary acquisition and the declared `#(return: value)` relationship.
+   temporary acquisition and the declared `from value` relationship.
    On successful construction transfer that acquisition to the handle.
    This prevents premature restitution at constructor exit. On failure
    unwind it normally. An annotation alone cannot create a binding.

@@ -345,15 +345,15 @@ do not restore production worker dispatch or worker-count configuration. Preserv
 the historical profile and the separate strict draft's approved representation.
 The draft is not the production pipeline or an authorized replacement for it.
 
-The user approved implementing provisional `#(return: ...)` suffix annotations.
-Place them after the return type, immediately before the body; formatter style is
-one new line with the opening brace after the annotation. Methods include self;
-constructors have an implicit result. `value`, `a | b`, `(a, b)` describe identity/
-containment relationships with inputs. Preserve acquisitions and restitution.
+The user replaced the provisional result annotation with `from`, `leaves`
+and `inherits` clauses. Place them after the return type and before the body.
+Constructors have an implicit result. Methods can name `self`. Separate
+clauses with commas and preserve the grouping within `from (a, b)` and
+`leaves self - (.reader, .writer)`. Preserve acquisitions and restitution.
 Keep syntax and semantics provisional, discuss concrete new cases, and never
 force a construct into the current notation to finish a test or benchmark.
 
-Declared contracts come from signatures and annotations. Body analysis checks
+Declared result contracts come from the signature clauses. Body analysis checks
 conformance and retains actual construction/lifetime evidence separately; it
 must not secretly infer a richer public contract before main-first checking.
 An omitted relationship denotes an independent named result. Internal/inferred
@@ -361,10 +361,10 @@ callable interfaces without a declared relationship must not be interpreted as
 that independent default. Keep position-based contracts in saved type/callable/
 call resources, including receiver provenance and generic specialization.
 
-Return annotations are definition-level sets of permitted source paths and may
+Result clauses are definition-level sets of permitted source paths and may
 overapproximate the body. Do not require every declared alternative to occur or
 diagnose a valid `a | b` contract as incomplete because it lacks a flag mapping.
-The user removed conditional `when` clauses from return annotations. Keep only
+The user removed conditional `when` clauses from result contracts. Keep only
 source paths, alternatives and joint groups; reject the former guard syntax.
 A known Boolean input alone cannot correlate a declared source with that value.
 While the result lives, neither a nor b can be accessed unconditionally under a
@@ -374,14 +374,14 @@ restrictive caller policy encourages clear ownership flows. Saved syntax/type
 metadata and body conformance are implemented; enforcement through signature-only
 call application still belongs to the unfinished level cutover.
 
-Independent paths are approved under explicit return annotations: a source is
+Independent paths are approved under explicit result clauses: a source is
 permitted, not required on every path. Together `(a,b)` still requires both when
 inputs are carried; fully independent paths are permitted. Exact field paths
 are approved, including `self.value`, `a.left | b.right` and `(a.left,b.right)`.
 Save formal positions and resolved field declaration identities, never reduce a
 field to its parent or a group to independent per-input possibilities. Use
-`partial data` for a proper descendant, including a sequence item or an
-active enum payload. `in scope(i: unique)` requires a verified selection
+`leaves data - [i]` for a sequence item and `leaves self - .choice` for an
+active payload of that enum field. An indexed clause requires a verified selection
 key and disjointness from every conflicting live acquisition. Reuse normal
 region checks and owner stacks through restitution. Preserve frozen keys,
 guarded projection witnesses and exact input bindings. Direct array-path,

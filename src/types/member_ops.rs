@@ -89,7 +89,7 @@ fn deref_call(
     session: &Session<'_>,
     member: &ResolvedMember,
 ) -> Result<types::CallTyping, MemberErrorKind> {
-    let error = || MemberErrorKind::TypeData("expected deref(self) T #(return: self)".into());
+    let error = || MemberErrorKind::TypeData("expected deref(self) T from self".into());
     let sig = member.signature.as_ref().ok_or_else(error)?;
     session
         .program

@@ -234,7 +234,7 @@ The compiler recognizes no container by name.
 
 ```corbo
 pub fn range(self: read, start: read usize, end: read usize) String
-#(return: self.buffer.bytes) {
+    from self.buffer.bytes {
     // The text API checks the requested UTF-8 boundaries first.
     return narrow(self, self.buffer.bytes[start..end]);
 }

@@ -83,24 +83,13 @@ elements clean once, temporary elements are restituted, and multiple recursive
 levels visit each owned descendant once. These fixtures do not implement a std
 sequence-growth API or claim a source append operation exists.
 
-Definitive/temporary component dispositions are transported as native metadata
-alongside bounded component bindings, not embedded in language value layouts.
-The metadata records proved facts; it does not rerun ownership validation.
-Uninitialized positions must not be inspected as initialized runtime values.
-Cross-workspace bindings carry their actual storage context, preserving bounded
-identity and access checks. These contracts support async frame execution and
-runtime-sized finalization without inventing source-language references.
-
-Path-dependent dispositions remain executable facts. Incoming parameters carry
-their existing parametric bits; returned values and aliases transport their actual
-selected metadata. Scope exits can rebase a contained possession onto a local
-whose ownership differs by path. Lowering may reuse that local's bit only when
-it agrees with every saved proof row. Metadata updates snapshot all right-hand
-sides before writing their destinations, avoiding update-order dependencies.
-Missing witnesses reject explicitly. Ordered enum guards precede disposition
-and payload inspection. Cleanup operations merge their saved order constraints;
-storage release still belongs to the memory plan. Native source coverage checks
-a returned wrapper containing either a new owned value or a temporary acquisition.
+[Stage 128](128-backend-boundary.md) resolves input and component
+dispositions in the compiler. Every group of edits reads its input recipes
+before changing any destinations. Cross-workspace bindings carry their
+actual storage context and exact bounds. If the returned wrapper can
+contain either an acquired input or a new value, lowering compiles the
+two continuations separately. Tag checks precede nested payload access.
+The ordinary native binding carries no ownership metadata.
 
 Callback allocation requirements retain their saved fixed sizes or inherited
 capacity templates. Memory planning publishes `finalization_contexts` from the
@@ -202,21 +191,20 @@ callbacks until the std executor source API is available.
 `Function::deferred` saves the finite frame layout, capture cells, return type,
 checkpoint destruction instructions and persistent operand locations. The shared
 IR includes CaptureDeferred, Checkpoint and AwaitDeferred. Normal calls, component
-operations, branches, cleanup and evidence use the same instruction emitter as
-synchronous functions. No source parsing or ownership validation runs at emission.
+operations, branches and cleanup use the same instruction emitter as
+synchronous functions. Evidence is resolved before publication.
 
-Generated native control stores the PC, status, bounded handles, disposition bits
-and initialization flags. Language payload stays in saved bounded storage. Earlier
-scalar operands needed after await are saved in their typed frame fields and
-restored only when initialized; native control does not become a heap payload
-store. Resume labels use original executable CFG instruction coordinates.
+Generated native control stores the PC, status and bounded handles. The
+PC selects the cancellation code for the precise suspension point. Earlier
+scalar operands needed after await are written at evaluation and read from
+their typed frame fields at use. Resume labels use executable CFG coordinates.
 
 Capture initializes stored inputs and registers a lazy native task. Opening a
 capture transfers inputs into execution and ends the descriptor shell; its pinned
 task survives until the following consuming invocation completes. Await polls a
 local child and resumes the same invocation when pending, preserving scopes and
 without reevaluating prior operands. Ready transfers the actual bounded result
-binding and already proved root disposition, preserving temporary obligations.
+binding. The terminal continuation preserves temporary obligations.
 
 Typed deferred finalization dispatches according to actual activation state.
 Unstarted destruction finalizes retained captures in saved reverse order. A
@@ -228,8 +216,7 @@ typed finalization contract before control is destroyed. Physical reservation
 release remains the memory plan's responsibility; generated tasks request no
 implicit frame release.
 
-ABI 2 transports bounded results, existing immediate operands and root disposition
-metadata. Static capabilities normalize to their program-lifetime storage context,
+The runtime transports bounded results and existing immediate operands. Static capabilities normalize to their program-lifetime storage context,
 so closing a task workspace cannot invalidate a static result. **The entire
 constant model remains provisional and to be challenged.**
 

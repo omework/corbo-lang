@@ -20,7 +20,7 @@ The normal grammar-to-type-to-ownership pipeline accepts these declarations:
 struct Item {
     counter: i64;
     new(counter: i64)
-    #(return: counter) {
+        from counter {
         self.counter := counter;
     }
 }
