@@ -5,6 +5,7 @@ mod runtime;
 mod sdk;
 use crate::package::{Graph, PackageError};
 use std::{
+    num::NonZeroUsize,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicUsize, Ordering},
@@ -47,6 +48,7 @@ pub(super) fn build(
     graph: &Graph,
     cache: &Path,
     cxx: Option<&std::ffi::OsStr>,
+    jobs: Option<NonZeroUsize>,
     optimization: &super::profile::OptimizationOptions,
     target: crate::program::Target,
 ) -> Result<(), PackageError> {
@@ -126,6 +128,8 @@ pub(super) fn build(
     let flags = optimization
         .flags(family, target, host)
         .map_err(|e| PackageError::new(path, e))?;
+    let limit =
+        jobs.unwrap_or_else(|| std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN));
     let consumer = if graph.native.directories.is_empty() {
         None
     } else {
@@ -135,6 +139,13 @@ pub(super) fn build(
             root,
             compiler: &compiler,
             compiler_version: &version,
+            // Omit --parallel for a user-configured CMake limit, unless
+            // this invocation explicitly overrides it with --jobs.
+            jobs: jobs.or_else(|| {
+                std::env::var_os("CMAKE_BUILD_PARALLEL_LEVEL")
+                    .is_none()
+                    .then_some(limit)
+            }),
             inputs: cmake::input_key(&graph.native, root, path, &runtime)?,
             target,
             profile: optimization.profile,
@@ -156,6 +167,7 @@ pub(super) fn build(
             sdk,
         );
         let mut pending = Vec::new();
+        let mut units = Vec::new();
         let mut objects = vec![];
         for (index, source) in [
             work.0.join("program.cpp"),
@@ -177,16 +189,23 @@ pub(super) fn build(
                 }
                 pending.push((entry, object.clone()));
             }
+            units.push((index, source.clone(), object.clone()));
+            objects.push(object);
+        }
+        let compile_unit = |(index, source, object): &(usize, PathBuf, PathBuf)| {
             let mut command = Command::new(&compiler);
             command
-                .args(if index == 0 {
+                .args(if *index == 0 {
                     &flags.generated
                 } else {
                     &flags.runtime
                 })
                 .arg("-I")
-                .arg(work.0.join("include"));
-            command.arg("-c").arg(source).arg("-o").arg(&object);
+                .arg(work.0.join("include"))
+                .arg("-c")
+                .arg(source)
+                .arg("-o")
+                .arg(object);
             if let Some(sdk) = sdk {
                 command.arg("-isysroot").arg(sdk);
             }
@@ -195,14 +214,33 @@ pub(super) fn build(
                 "native.runtime.platform",
                 "native.runtime.memory",
                 "native.runtime.async",
-            ][index];
-            let output = crate::timing::measure(stage, || command.output()).map_err(|e| {
-                PackageError::new(path, format!("C++ compiler {:?}: {e}", compiler))
-            })?;
-            if !output.status.success() {
-                return Ok(output);
+            ][*index];
+            crate::timing::measure(stage, || command.output())
+                .map_err(|e| PackageError::new(path, format!("C++ compiler {:?}: {e}", compiler)))
+        };
+        // A warm build normally has only program.cpp left. Avoid dispatch
+        // overhead there and preserve fail-fast behavior for serial builds.
+        if limit.get() == 1 || units.len() == 1 {
+            for unit in &units {
+                let output = compile_unit(unit)?;
+                if !output.status.success() {
+                    return Ok(output);
+                }
             }
-            objects.push(object);
+        } else {
+            let parent = crate::timing::parent_context();
+            let results = crate::batch::run_batch(&units, limit.get(), |unit| {
+                crate::timing::with_parent(parent, || compile_unit(unit))
+            })
+            .map_err(|_| PackageError::new(path, "native compilation worker failed"))?;
+            // No compiler process can still be writing when we retry an SDK,
+            // link, or release the workspace. Report errors in source order.
+            for result in results {
+                let output = result?;
+                if !output.status.success() {
+                    return Ok(output);
+                }
+            }
         }
         let mut command = Command::new(&compiler);
         command

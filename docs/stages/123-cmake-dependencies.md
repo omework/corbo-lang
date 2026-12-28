@@ -263,3 +263,38 @@ executable still contained `fmt::v11::vformat`. No fmt executable was run.
 The final unchanged build took 285 ms. CMake configuration and its dependency
 checks still run. These figures measure edit builds on this machine, with
 no claim of a speedup for the first build.
+
+### Parallel native builds
+
+The [native job limit](54-package-driver.md#native-build-jobs) applies to
+`cmake --build`. The driver passes `--parallel N` for an explicit `--jobs N`
+or `-j N`. Without a flag it leaves a configured `CMAKE_BUILD_PARALLEL_LEVEL`
+to CMake, otherwise it passes the available CPU count. CMake schedules its
+own targets, including the application, runtime and library dependencies.
+The driver keeps the existing configuration lock and waits for the build
+to succeed before copying the executable. Changing the limit alone leaves
+the configuration key, object files and generated source unchanged.
+
+For the fmt example above, the table gives medians of five independent
+sequences per compiler setting on macOS arm64 with 12 available CPUs,
+CMake 4.0.1, Unix Makefiles and the release profile. Each sequence used
+a fresh build directory with the checkout and working SDK already cached.
+Build with `CORBO_TIMINGS=1`, change only `formatted_length(42)` to
+`formatted_length(43)`, build again and then repeat without editing.
+Leave `CMAKE_BUILD_PARALLEL_LEVEL` unset. The `--jobs 1` column uses the
+updated compiler as a serial control.
+
+| Median time | Previous driver (`dd5979d`) | `--jobs 1` | Default |
+| --- | ---: | ---: | ---: |
+| Clean build, whole pipeline | 2,745.26 ms | 2,735.42 ms | 1,667.06 ms |
+| Clean build, CMake configuration | 447.51 ms | 448.71 ms | 447.44 ms |
+| Clean build, CMake build and link | 2,176.97 ms | 2,166.53 ms | 1,102.75 ms |
+| One instruction changed, whole pipeline | 476.73 ms | 474.58 ms | 451.50 ms |
+| Unchanged rebuild, whole pipeline | 268.34 ms | 268.57 ms | 243.84 ms |
+
+The clean build took 39.3% less wall time than the previous driver.
+Most of the saving came from the CMake build and link step. On an edit,
+cached libraries and runtime objects already leave little work to overlap.
+The measured warm times include build-system dependency checks. The
+resulting arm64 binary contained `fmt::v11::vformat` according to `nm -C`.
+No fmt executable was run.

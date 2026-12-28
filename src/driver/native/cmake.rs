@@ -20,6 +20,7 @@ pub(super) struct Consumer<'a> {
     pub root: &'a Path,
     pub compiler: &'a OsStr,
     pub compiler_version: &'a str,
+    pub jobs: Option<std::num::NonZeroUsize>,
     pub inputs: u64,
     pub target: Target,
     pub profile: BuildProfile,
@@ -214,16 +215,16 @@ impl Consumer<'_> {
         if !output.status.success() {
             return Ok(output);
         }
-        let output = invoke(
-            Command::new("cmake").arg("--build").arg(&build).args([
-                "--config",
-                config,
-                "--target",
-                "corbo_program",
-            ]),
-            &cache,
-            "native.cmake.build",
-        )?;
+        // Scheduling does not change the configuration or cache identity.
+        let mut command = Command::new("cmake");
+        command
+            .arg("--build")
+            .arg(&build)
+            .args(["--config", config, "--target", "corbo_program"]);
+        if let Some(jobs) = self.jobs {
+            command.arg("--parallel").arg(jobs.to_string());
+        }
+        let output = invoke(&mut command, &cache, "native.cmake.build")?;
         if output.status.success() {
             fs::copy(&binary, executable).map_err(|e| PackageError::io(&binary, e))?;
         }

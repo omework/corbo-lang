@@ -2,69 +2,15 @@
 //! identity arena, ledger, guard domain and proof publisher. No worker receives
 //! Program/AST or a mutable semantic table; the level joins before publication.
 use super::*;
+use crate::batch::run_batch;
 use crate::{symbol::SymbolTable, types::TypeTable};
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::Arc;
 
 #[derive(Debug)]
 pub(super) struct IsolatedBodyProof {
     pub code: Arc<CallableEffects>,
     pub identities: Arc<OwnershipIdentities>,
     pub proof: Arc<GuardedBodyProof>,
-}
-
-/// Shared by the actual body executor and its overlap/failure tests. Results
-/// retain input order independently of completion order. Join every worker,
-/// including on panic, before reporting failure or exposing any results.
-pub(super) fn run_batch<T: Sync, R: Send>(
-    jobs: &[T],
-    workers: usize,
-    run: impl Fn(&T) -> R + Sync,
-) -> Result<Vec<R>, ()> {
-    if jobs.is_empty() {
-        return Ok(vec![]);
-    }
-    let next = AtomicUsize::new(0);
-    std::thread::scope(|scope| {
-        let handles = (0..workers.max(1).min(jobs.len()))
-            .map(|_| {
-                let run = &run;
-                let next = &next;
-                scope.spawn(move || {
-                    let mut outcomes = vec![];
-                    loop {
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(job) = jobs.get(index) else {
-                            break;
-                        };
-                        outcomes.push((index, run(job)));
-                    }
-                    outcomes
-                })
-            })
-            .collect::<Vec<_>>();
-        let mut results = (0..jobs.len()).map(|_| None).collect::<Vec<_>>();
-        let mut failed = false;
-        for handle in handles {
-            match handle.join() {
-                Ok(outcomes) => {
-                    for (index, outcome) in outcomes {
-                        assert!(results[index].replace(outcome).is_none());
-                    }
-                }
-                Err(_) => failed = true,
-            }
-        }
-        if failed {
-            return Err(());
-        }
-        Ok(results
-            .into_iter()
-            .map(|result| result.expect("completed level job"))
-            .collect())
-    })
 }
 
 pub(super) fn check_level(
@@ -109,7 +55,10 @@ pub(super) fn check_level(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Barrier;
+    use std::sync::{
+        Barrier,
+        atomic::{AtomicUsize, Ordering},
+    };
 
     #[test]
     fn bounded_level_workers_overlap_and_return_stable_order() {

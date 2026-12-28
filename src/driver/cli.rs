@@ -3,10 +3,11 @@ use crate::diagnostics::{DiagnosticCode, SourceLocation};
 use std::{
     ffi::OsString,
     io::{IsTerminal, Write},
+    num::NonZeroUsize,
     time::Duration,
 };
 
-const USAGE: &str = "usage: corboc new NAME\n       corboc lsp [--stdio] [--stdlib-dir DIR] [--target OS-ARCH]\n       corboc check [FILE|PACKAGE] [--watch] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc build [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--cxx COMPILER] [--profile debug|release] [--cpu CPU] [--tune CPU] [--target OS-ARCH] [--dump-stages DIR]\n       corboc emit-cpp [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc explain CODE\n       Use --error-format json for structured diagnostics on stderr.";
+const USAGE: &str = "usage: corboc new NAME\n       corboc lsp [--stdio] [--stdlib-dir DIR] [--target OS-ARCH]\n       corboc check [FILE|PACKAGE] [--watch] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc build [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--cxx COMPILER] [-j N | --jobs N] [--profile debug|release] [--cpu CPU] [--tune CPU] [--target OS-ARCH] [--dump-stages DIR]\n       corboc emit-cpp [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc explain CODE\n       Native build jobs default to available CPUs. Use --jobs 1 for serial builds.\n       Use --error-format json for structured diagnostics on stderr.";
 
 #[derive(Debug)]
 struct Options {
@@ -19,8 +20,17 @@ struct Options {
     target: Option<package::Target>,
     load: LoadOptions,
     cxx: Option<OsString>,
+    jobs: Option<NonZeroUsize>,
     compilation: Option<Target>,
     optimization: profile::OptimizationOptions,
+}
+
+fn parse_jobs(value: &str) -> Result<NonZeroUsize, String> {
+    value
+        .parse::<NonZeroUsize>()
+        .ok()
+        .filter(|jobs| jobs.get() <= i32::MAX as usize)
+        .ok_or_else(|| "--jobs requires a positive integer no greater than 2147483647".into())
 }
 
 fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
@@ -41,6 +51,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
         target: None,
         load: LoadOptions::default(),
         cxx: None,
+        jobs: None,
         compilation: None,
         optimization: profile::OptimizationOptions::default(),
     };
@@ -77,6 +88,18 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                     result.load.stdlib =
                         Some(PathBuf::from(args.next().ok_or("missing STD directory")?));
                     stdlib = true;
+                }
+                "-j" | "--jobs" if result.command == "build" && result.jobs.is_none() => {
+                    let jobs = args.next().ok_or("missing native job count")?;
+                    result.jobs = Some(parse_jobs(jobs.to_str().unwrap_or(""))?);
+                }
+                flag if result.command == "build"
+                    && result.jobs.is_none()
+                    && (flag.starts_with("-j") || flag.starts_with("--jobs=")) =>
+                {
+                    result.jobs = Some(parse_jobs(
+                        flag.strip_prefix("--jobs=").unwrap_or(&flag[2..]),
+                    )?);
                 }
                 "--profile" if result.command == "build" && !build_profile => {
                     result.optimization.profile =
@@ -259,6 +282,7 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
                     &checked.graph,
                     &options.load.cache,
                     options.cxx.as_deref(),
+                    options.jobs,
                     &options.optimization,
                     checked.loaded.program.target().unwrap(),
                 )
@@ -452,6 +476,31 @@ mod tests {
     use super::*;
     fn options(args: &[&str]) -> Result<Options, String> {
         parse(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn native_job_limit_is_positive_unique_and_build_only() {
+        assert!(options(&["build"]).unwrap().jobs.is_none());
+        for args in [
+            vec!["build", "-j", "3"],
+            vec!["build", "--jobs", "3"],
+            vec!["build", "-j3"],
+            vec!["build", "--jobs=3"],
+        ] {
+            assert_eq!(options(&args).unwrap().jobs.unwrap().get(), 3);
+        }
+        for args in [
+            vec!["build", "--jobs"],
+            vec!["build", "-j", "0"],
+            vec!["build", "--jobs", "-2"],
+            vec!["build", "-jfoo"],
+            vec!["build", "--jobs=2147483648"],
+            vec!["build", "-j1", "--jobs", "2"],
+            vec!["check", "-j2"],
+            vec!["emit-cpp", "--jobs", "1"],
+        ] {
+            assert!(options(&args).is_err(), "{args:?}");
+        }
     }
 
     #[test]

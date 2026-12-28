@@ -215,6 +215,32 @@ explicit target compiler. See [Stage 115](115-stdlib-completion.md) for
 execution coverage. `-o` is relative
 to the invoking working directory and requires an existing parent directory.
 
+### Native build jobs
+
+`corboc build` accepts one job limit, written `--jobs 4`, `--jobs=4`,
+`-j 4` or `-j4`. The valid range is 1 through 2,147,483,647. One requests
+serial compilation. By default the driver uses the CPU parallelism available
+to the process and falls back to one if detection fails. This setting limits
+concurrent native build jobs. It leaves frontend scheduling and the
+toolchain's internal threads, including link-time optimization, unchanged.
+
+For a direct build the driver restores cached objects and queues only the
+generated program and missing runtime units. A single job runs inline.
+Otherwise the [bounded workers](../../src/batch.rs) take independent units
+up to the smaller of the limit and the queue length. Each compiler process
+writes its own object in the private workspace. All workers finish before
+an SDK retry, linking or workspace removal. The first failure in source
+order determines the diagnostic, regardless of completion order. Successful
+objects link in the original order. Only a successful link can populate
+the runtime cache or replace the published executable.
+
+For CMake projects the driver delegates scheduling to
+[the generated build graph](123-cmake-dependencies.md#parallel-native-builds).
+The explicit job flag takes precedence over `CMAKE_BUILD_PARALLEL_LEVEL`.
+Scheduling changes preserve both kinds of cache. The [build tests](../../tests/packages/parallel.rs)
+synchronize two compiler processes to verify overlap, check the concurrency
+limit, reverse the order of two failures and verify cache reuse across limits.
+
 ### Direct runtime object cache
 
 Without a CMake dependency, the native driver compiles the emitted program
@@ -408,10 +434,11 @@ setup, generated-program compilation and linking. Direct builds emit
 `native.runtime.memory` or `native.runtime.async` only for actual compiles.
 CMake reports configuration and build times. SDK retries produce additional spans.
 
-Inclusive durations contain their child durations. Subtract only direct children
-to calculate self wall time; do not sum inclusive parent and child rows as
-independent work. Repeated source-file observations can be grouped by stage.
-These are elapsed times, including subprocess waits, not CPU-time samples.
+Worker spans inherit their native parent and may overlap. To calculate
+self wall time, subtract the union of direct child intervals from the
+parent interval. Each interval starts at `start_ns` and ends at `start_ns`
+plus `elapsed_ns`. Adding overlapping durations double counts elapsed time.
+The parent duration includes subprocess waits.
 
 ### Address construction detail
 

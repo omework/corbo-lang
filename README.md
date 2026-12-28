@@ -188,6 +188,7 @@ tracks the platform and external dependency checks separately.
 - [x] Run the shared check pipeline on unsaved files through `corboc lsp` and serve editor requests over stdio.
 - [x] Build local and pinned Git [CMake libraries](docs/stages/123-cmake-dependencies.md) and call them from checked Corbo wrappers with explicit native blocks.
 - [x] Reuse [direct runtime objects](docs/stages/54-package-driver.md#direct-runtime-object-cache) and [configured CMake targets](docs/stages/123-cmake-dependencies.md#builds-caching-and-limits) when generated Corbo code changes.
+- [x] [Compile native units in parallel](docs/stages/54-package-driver.md#native-build-jobs) with an automatic or explicit job limit for direct and CMake builds.
 - [x] Remember a [working macOS SDK](docs/stages/54-package-driver.md#macos-sdk-selection) across native builds and respect explicit SDK settings.
 - [x] Emit closures and function-value bindings, parameters and results.
 - [x] Emit indirect callable invocation and captured descriptors.
@@ -395,6 +396,11 @@ for Git pins, target selection, cache options and shared-library deployment.
 C++, and invokes the selected C++ toolchain to compile and link a native
 executable with the bundled runtime. The resulting program runs independently
 of the Rust compiler process. Corboc does not directly emit machine instructions.
+
+Native compilation defaults to the number of available CPUs. Use
+`corboc build --jobs 4` (or `-j4`) to limit concurrent jobs, or `--jobs 1`
+for a serial build. CMake projects honor `CMAKE_BUILD_PARALLEL_LEVEL` when
+the flag is omitted. Changing the limit keeps cached objects usable.
 
 Save this program as `example.corbo`.
 

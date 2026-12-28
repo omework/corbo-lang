@@ -73,7 +73,7 @@ fn build(t: &Temp, input: &str, works: &str, env: &[(&str, &str)], expected: &[&
         .env("FAIL_ON", "")
         .env("VERSION", "1")
         .envs(env.iter().copied())
-        .args(["build", input])
+        .args(["build", input, "--jobs", "2"])
         .output()
         .unwrap();
     if env.iter().any(|(key, _)| *key == "FAIL_ON") {
@@ -125,13 +125,16 @@ fn macos_sdk_selection_respects_overrides_and_build_context() {
     );
     build(&t, "app", THREE, &[("VERSION", "2")], &["default", THREE]);
     build(&t, "app", TWO, &[], &[TWO]);
-    // Four native translation units and the linker must agree on -isysroot.
+    // A failed parallel batch must drain before the SDK retry. The successful
+    // batch and its linker must then agree on -isysroot.
     build(
         &t,
         "direct.crb",
         THREE,
         &[],
-        &["default", THREE, THREE, THREE, THREE, THREE],
+        &[
+            "default", "default", "default", "default", THREE, THREE, THREE, THREE, THREE,
+        ],
     );
     // The warm build compiles the program and links cached runtime objects.
     build(&t, "direct.crb", THREE, &[], &[THREE; 2]);

@@ -4367,3 +4367,17 @@ with separate entries for platform, memory and async. [Regression tests](../test
 cover reuse, a failed edit and recovery, preserving a library in the output
 directory, profile isolation and damaged cache repair. Changes to declared
 dependency content can still invalidate a full CMake configuration.
+
+## CLI-007 — Independent native compilation jobs waited for one another
+
+**Fixed.** Direct builds previously waited for each missing runtime object
+and the generated program in turn. CMake builds left concurrency to the
+generator, which ran sequentially in the Unix Makefiles profile.
+
+The [driver](stages/54-package-driver.md#native-build-jobs) now uses a
+bounded queue for direct compilation and passes a job limit to CMake.
+`--jobs 1` requests serial execution. [Driver tests](../tests/packages/parallel.rs)
+cover overlap, ordered failures, publication and limit selection.
+[SDK tests](../tests/packages/sdk.rs) verify that a failed batch finishes
+before retrying. The [fmt profile](stages/123-cmake-dependencies.md#parallel-native-builds)
+records the clean, edited and unchanged build times.

@@ -40,6 +40,7 @@ pub mod constant_eval;
 pub mod runtime;
 
 pub mod backend;
+mod batch;
 pub mod driver;
 pub mod package;
 pub(crate) mod timing;

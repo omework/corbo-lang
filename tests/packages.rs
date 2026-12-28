@@ -2720,3 +2720,7 @@ mod sdk;
 
 #[path = "packages/incremental.rs"]
 mod incremental;
+
+#[cfg(unix)]
+#[path = "packages/parallel.rs"]
+mod parallel;
