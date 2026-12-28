@@ -1,0 +1,27 @@
+#(datastack:region_size=1K)
+struct Item {
+    counter:i64;
+    new(counter:i64) { self.counter=counter; }
+    fn clean(self) {
+        self.counter+=1;
+        let result=self.counter;
+        unchecked {
+            let value=addrof(result);
+            @c++(includes={"stdio.h","stdint.h"}){putchar(*static_cast<int64_t*>(${value}));}
+        }
+    }
+}
+struct Store {
+    items:[Item];
+    new() {}
+}
+fn pack(counter:i64) Store {
+    let store=Store::new();
+    store.items.push(Item::new(counter));
+    return store;
+}
+fn main() i64 {
+    let counter=0;
+    { let store=pack(counter); }
+    return counter;
+}

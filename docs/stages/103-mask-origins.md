@@ -26,8 +26,8 @@ finally `b` to `a` at the respective boundaries.
 
 ## Lookup and lifetime
 
-Each [planning frame](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/flow.rs) has one
-[HashMap](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/masks.rs) from a holder's resolved
+Each [planning frame](../../compiler/src/memory/planner/flow.rs) has one
+[HashMap](../../compiler/src/memory/planner/masks.rs) from a holder's resolved
 position to its possible original positions. The key contains the scope,
 owner identity, address identity and component path. Each answer has a
 guard. The table reserves space for the body's known storage positions.
@@ -37,7 +37,7 @@ entry in place when the binding changed. The table ends with the frame.
 - Resolve on demand for call operands, sequence appends and returned
   positions. Introducing a temporary alone inserts no entry. No runtime
   table, storage reservation or ownership event is created for the lookup.
-- The [binding query](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/local_evolution/query.rs)
+- The [binding query](../../compiler/src/ownership/evolving/local_evolution/query.rs)
   follows the existing stack to the first local owner. At a callable input
   the formal parameter is the local origin. The call binding supplies its
   actual address. Conditional stacks retain the guard of each source.

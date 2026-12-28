@@ -1,9 +1,9 @@
 # Receiver-dependent member resolution
 
-Implementation: [member_resolver.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/member_resolver.rs),
-[types/members.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/members.rs),
-[types/operations.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/operations.rs), and
-[types/info.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/info.rs).
+Implementation: [member_resolver.rs](../../compiler/src/member_resolver.rs),
+[types/members.rs](../../compiler/src/types/members.rs),
+[types/operations.rs](../../compiler/src/types/operations.rs), and
+[types/info.rs](../../compiler/src/types/info.rs).
 
 ## Execution and inputs
 
@@ -80,7 +80,7 @@ pub fn resolve_members(program: &mut Program) -> Result<(), Vec<MemberError>> {
 }
 ```
 
-[Tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/member_resolver/tests.rs) cover chains and aliases, operator
+[Tests](../../compiler/src/member_resolver/tests.rs) cover chains and aliases, operator
 refinement, finite recursive generic paths, partial projections, method signatures,
 visibility, lexical-fallback rejection, static methods, generic dependencies,
 transactional errors, missing metadata, reruns, clones and invalidation.

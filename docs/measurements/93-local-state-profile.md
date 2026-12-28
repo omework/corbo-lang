@@ -22,7 +22,7 @@ Measurements 90–92 are stopped diagnostic regressions, not completed native co
 
 **Ownership is faster; complete compilation is slower.** Memory consumer
 preparation and physical lifetime queries regress with the saved read views.
-PERF-007 remains open. The read-only [stack sample](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/93-memory-planning.sample.txt)
+PERF-007 remains open. The read-only [stack sample](93-memory-planning.sample.txt)
 identifies repeated presence/initialization projection in physical lifetime
 publication. One two-second OS stack sample and a process-resource observation
 were taken during this long run; those diagnostics add some measurement overhead
@@ -30,4 +30,4 @@ and do not explain the hundreds of seconds of additional work.
 
 These are paired observations, not a statistical repeatability or production-release compiler speed claim. Evolution time is included in ownership; consumer preparation is included in memory. Do not add these nested spans twice.
 
-See [complete machine-readable timings](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/93-local-state-stage-times.json), [summary and all stage times](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/93-local-state-summary.json), [verification](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/93-local-state-verification.json), and [Stage 85](../stages/85-local-ownership-tracking.md).
+See [complete machine-readable timings](93-local-state-stage-times.json), [summary and all stage times](93-local-state-summary.json), [verification](93-local-state-verification.json), and [Stage 85](../stages/85-local-ownership-tracking.md).

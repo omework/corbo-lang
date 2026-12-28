@@ -1,9 +1,9 @@
 # Generic application validation and substitution
 
-Implementation: [generic_resolver.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/generic_resolver.rs),
-[types/generics.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/generics.rs) and
-[program/types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/types.rs) and
-[types/info.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/info.rs).
+Implementation: [generic_resolver.rs](../../compiler/src/generic_resolver.rs),
+[types/generics.rs](../../compiler/src/types/generics.rs) and
+[program/types.rs](../../compiler/src/program/types.rs) and
+[types/info.rs](../../compiler/src/types/info.rs).
 
 ## Stage contract
 
@@ -154,11 +154,11 @@ pub fn resolve_generics(program: &mut Program) -> Result<(), Vec<GenericError>> 
 }
 ```
 
-[Pass tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/generic_resolver/tests.rs) cover arity/kinds, constructor
+[Pass tests](../../compiler/src/generic_resolver/tests.rs) cover arity/kinds, constructor
 replacement, fields/methods/Self, generic shadowing, partial bases, enum payloads,
 capture-free replacement, bounded recursive types, value/deferred applications,
 module identity, excluded ASTs, transactional errors, clones, reruns and invalidation.
-[Operation tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/generics/tests.rs) cover structural substitution,
+[Operation tests](../../compiler/src/types/generics/tests.rs) cover structural substitution,
 constructor identity/replacement and rollback after intermediate type insertions.
 
 ```sh

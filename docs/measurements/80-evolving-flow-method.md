@@ -1,6 +1,6 @@
 # Evolving-state hex measurement method
 
-Run [the script](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-measure-evolving-hex.py) only after tests and compiler builds
+Run [the script](80-measure-evolving-hex.py) only after tests and compiler builds
 finish, so both versions get the same serial workload and no concurrent test
 compilation. Preserve a debug executable of the earlier compiler before rebuilding
 the current executable. The script does not build either compiler or choose a

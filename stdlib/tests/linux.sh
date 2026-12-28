@@ -4,15 +4,13 @@
 # inputs are read-only. Loopback is available without an external network.
 set -eu
 cd "$(dirname "$0")/../.."
-compiler=${CORBOC_SOURCE_ROOT:-"$PWD/../corboc-rs"}
-compiler=$(cd "$compiler" && pwd)
 if [ "$#" -eq 0 ]; then
     set -- amd64 arm64
 fi
 # Stage locked Rust dependencies on the host. The test container stays offline.
 deps=$(mktemp -d)
 trap 'rm -rf "$deps"' EXIT
-(cd "$deps" && cargo vendor --locked --manifest-path "$compiler/Cargo.toml" vendor >config.toml)
+(cd "$deps" && cargo vendor --locked --manifest-path "$OLDPWD/Cargo.toml" vendor >config.toml)
 for arch do
     case "$arch" in
         amd64|arm64) ;;
@@ -21,8 +19,9 @@ for arch do
     docker run --rm --platform "linux/$arch" --network none --read-only \
         --tmpfs /tmp:exec,size=3g \
         -v "$deps/vendor:/work/vendor:ro" -v "$deps/config.toml:/work/.cargo/config.toml:ro" \
-        -v "$compiler/src:/work/src:ro" -v "$PWD/stdlib:/work/stdlib:ro" \
-        -v "$compiler/Cargo.toml:/work/Cargo.toml:ro" -v "$compiler/Cargo.lock:/work/Cargo.lock:ro" \
+        -v "$PWD/benchmarks:/work/benchmarks:ro" \
+        -v "$PWD/compiler:/work/compiler:ro" -v "$PWD/stdlib:/work/stdlib:ro" \
+        -v "$PWD/Cargo.toml:/work/Cargo.toml:ro" -v "$PWD/Cargo.lock:/work/Cargo.lock:ro" \
         -w /work rust:1.99.0-bookworm sh -ec '
             uname -m
             rustc -V

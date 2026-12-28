@@ -64,7 +64,7 @@ boundary tests and two driver timing/native tests pass. A broad native run passe
 reproduce with matching diagnostics in the saved pre-change compiler. That broad
 run predates the final semantic-native requirement restoration; the final focused
 native/source/library checks include it. No fixture or assertion was removed.
-See [verification evidence](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/89-semantic-boundary-verification.json).
+See [verification evidence](../measurements/89-semantic-boundary-verification.json).
 
 The [unchanged full hex profile](../measurements/89-semantic-ownership-profile.md)
 completes source-to-native with actual exit 42 and an identical binary hash.

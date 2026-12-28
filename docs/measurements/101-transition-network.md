@@ -31,7 +31,7 @@ The baseline is the [previous full build](100-flow-memory.md) on
 host after the test suites finished. All four executables returned 42.
 Their SHA-256 digests match. The input hashes, compiler hashes,
 stage counts, inclusive times and self times are in the
-[measurement data](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/101-transition-network.json).
+[measurement data](101-transition-network.json).
 
 Indented rows are already included in source loading. Network plus CST
 is a comparison subtotal. The EBNF grammar timer is separate in both
@@ -54,7 +54,7 @@ compared the bytes of Rust's compact Debug output for the whole
 `Result<cst::Node, ParseError>` before and after the change. The 30
 successful CSTs matched, including locations, tree names and trivia.
 Both parsers reported the same ambiguity for
-[empty-closure.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/ast-mutations/empty-closure.crb).
+[empty-closure.crb](../reproducers/ast-mutations/empty-closure.crb).
 The data file records source and result hashes for each file.
 The output format is only used for this comparison.
 
@@ -64,7 +64,7 @@ Use the [staged build commands](99-memory-planning.md#reproduce-the-final-measur
 with the dev compiler, normal native build settings and a fresh output
 directory per run. Keep the complete client, codec and Result source
 unchanged. Parse each timing log with `parse_timings` from the
-[stage timer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-time-hex-stages.py). Sum the grouped inclusive
+[stage timer](80-time-hex-stages.py). Sum the grouped inclusive
 nanoseconds for `grammar.network` and `cst` in each build before taking
 the median. Check one network construction, three file parses and
 native exit status 42.

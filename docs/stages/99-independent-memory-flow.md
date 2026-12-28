@@ -1,6 +1,6 @@
 # 99 — Memory planning from execution flow, state and mutations
 
-[MemoryPlanner::plan](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner.rs) requires the execution flow
+[MemoryPlanner::plan](../../compiler/src/memory/planner.rs) requires the execution flow
 published after successful validation. It can plan a complete program with
 the semantic proof objects dropped. The normal pipeline keeps those objects
 because executable lowering still uses the checked cleanup, capture and
@@ -15,13 +15,13 @@ typed callable graphs + live mutations
 ```
 
 The two outputs are published together after conformance, recursion and
-finalizer checks succeed. [Program](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program.rs) checks the type
+finalizer checks succeed. [Program](../../compiler/src/program.rs) checks the type
 generation on the flow independently. Memory holds the exact flow generation
 it planned. Replacing the flow invalidates memory, constants and executable
 consumers. A missing flow stops planning. There is no public operation to
 install one from unvalidated code.
 
-[Dispatch](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/execution.rs) receives the live transitions at
+[Dispatch](../../compiler/src/ownership/execution.rs) receives the live transitions at
 their original source coordinates before the semantic observer. Each
 concrete body has its typed graph, evaluated input identities, visits and
 binding state. A visit records its entry, outgoing edges, actual call
@@ -31,7 +31,7 @@ cancellation endpoints. A back edge identifies the entry, reentry and
 incoming boundaries. Rechecking a recursive body replaces its private flow
 alongside its local validation result.
 
-[BindingState](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/publication.rs) exposes the
+[BindingState](../../compiler/src/ownership/evolving/publication.rs) exposes the
 committed field changes. The flow and validation share identities, slots,
 structural links, bounds, guards and the underlying conditional owner stacks.
 The predicate graph, named `GuardProof` in the shared guard library, answers
@@ -53,7 +53,7 @@ fn run(flag: bool) i64 {
 }
 ```
 
-When the [walker](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/flow.rs) reaches the call in
+When the [walker](../../compiler/src/memory/planner/flow.rs) reaches the call in
 `run`, it suspends its cursor and enters `choose`. Opening that frame
 selects no return storage. The first reached return binds the storage of
 11 at that exit. Visiting the other return records the alternative for 22.
@@ -69,10 +69,10 @@ result type supplies the layout. The body determines which values exist.
    Repeated invocations instantiate the callee requirements at the new
    site. A recursive edge links to the active body without unrolling it.
 2. Complete the AST mutation with the typed instruction's actual operands.
-   [FlowState](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/state.rs) immediately applies the
+   [FlowState](../../compiler/src/memory/planner/state.rs) immediately applies the
    batch in order. A scalar initialization can reserve storage. A transfer
    installs the existing address. An inline destination keeps its slot.
-   The [operand reader](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/operands.rs) resolves
+   The [operand reader](../../compiler/src/memory/planner/operands.rs) resolves
    component paths and insertion identities under their joint guards.
 3. At each return, select the live result and its current components. At
    each suspension, pin the live roots through continuation or cancellation.
@@ -87,7 +87,7 @@ result type supplies the layout. The body determines which values exist.
 5. [Exact lookups](104-exact-bindings.md) use the saved location index
    and bounded addresses. No slot or projection scan runs after placement.
 
-[Backend operands](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/operands.rs) are prepared during IR
+[Backend operands](../../compiler/src/backend/operands.rs) are prepared during IR
 lowering. This is where executable dispositions, partial descriptors,
 callback operands and cleanup recipes belong. The memory stage neither
 retains a prepared ownership view nor assigns action numbers. Profiling

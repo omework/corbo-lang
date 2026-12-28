@@ -1,7 +1,7 @@
 # Module resources and imports
 
-Implementation: [program/modules.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/modules.rs) and
-[resolver/imports.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/imports.rs).
+Implementation: [program/modules.rs](../../compiler/src/program/modules.rs) and
+[resolver/imports.rs](../../compiler/src/resolver/imports.rs).
 
 `Program::new` owns the main source-file AST, identified by `ModuleId(0)`.
 `add_module("util", ast)` registers an additional already-built AST.
@@ -63,7 +63,7 @@ Failure leaves all previously installed program analysis resources unchanged.
 
 ## Tests
 
-[imports.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/imports.rs) covers declaration identity,
+[imports.rs](../../compiler/src/resolver/tests/imports.rs) covers declaration identity,
 grouped/nested imports, fixed-point chains, lexical module boundaries, missing
 and cyclic imports, collisions, registry errors, stable IDs and reruns.
 

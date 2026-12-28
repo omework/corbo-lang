@@ -1,12 +1,12 @@
 # Unary and binary expression typing
 
-Implementation: [operator_typer.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/operator_typer.rs),
-[types/operations.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/operations.rs),
-[types/operators.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/operators.rs),
-[types/inference.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/inference.rs),
-[types/inference/graph.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/inference/graph.rs) and
-[program/types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/types.rs) and
-[types/info.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/info.rs).
+Implementation: [operator_typer.rs](../../compiler/src/operator_typer.rs),
+[types/operations.rs](../../compiler/src/types/operations.rs),
+[types/operators.rs](../../compiler/src/types/operators.rs),
+[types/inference.rs](../../compiler/src/types/inference.rs),
+[types/inference/graph.rs](../../compiler/src/types/inference/graph.rs) and
+[program/types.rs](../../compiler/src/program/types.rs) and
+[types/info.rs](../../compiler/src/types/info.rs).
 
 ## Input and execution
 
@@ -176,7 +176,7 @@ pub fn type_operators(program: &mut Program) -> Result<(), Vec<OperatorTypeError
 ```
 
 The [pipeline example](README.md) calls this explicitly after basic expression
-typing. [Tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/operator_typer/tests.rs) cover arithmetic/unary/bitwise
+typing. [Tests](../../compiler/src/operator_typer/tests.rs) cover arithmetic/unary/bitwise
 rules, integer/float widths, comparisons/logical operators, mixed-width shifts,
 context refinement through aliases and tuple projections, invalid type families,
 unsigned negation, pending calls/capabilities, saved-state integrity, source

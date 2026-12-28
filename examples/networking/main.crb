@@ -1,0 +1,14 @@
+use std::Result;
+use std::net::ipv4::SocketAddr;
+
+fn main() i64 {
+    match SocketAddr::parse("127.0.0.1:8080") {
+        Result::Ok(address) => {
+            if address.port() == 8080 {
+                return 42;
+            }
+            return 1;
+        },
+        _ => { return 2; }
+    }
+}

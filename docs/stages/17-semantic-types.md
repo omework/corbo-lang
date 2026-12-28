@@ -1,9 +1,9 @@
 # Semantic type model and Program storage
 
-Implementation: [types/mod.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/mod.rs),
-[types/info.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/info.rs),
-[program/types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/types.rs) and
-[program.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program.rs).
+Implementation: [types/mod.rs](../../compiler/src/types/mod.rs),
+[types/info.rs](../../compiler/src/types/info.rs),
+[program/types.rs](../../compiler/src/program/types.rs) and
+[program.rs](../../compiler/src/program.rs).
 
 ## Contract and boundary
 
@@ -174,10 +174,10 @@ must also respect `Program::is_active` when traversing retained conditional ASTs
 
 ## Tests and next work
 
-[types/tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/tests.rs) covers builtin/unit identity, nominal
+[types/tests.rs](../../compiler/src/types/tests.rs) covers builtin/unit identity, nominal
 declarations, generic applications, ordered arguments, tuple nesting, partial
 selection normalization, invalid references/shapes and independent clones.
-[program/tests/types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/tests/types.rs) covers declaration
+[program/tests/types.rs](../../compiler/src/program/tests/types.rs) covers declaration
 navigation, shared node bindings, source retention, invalid operations,
 reassignment, cloning and successful/failed invalidation boundaries.
 

@@ -94,7 +94,7 @@ local metadata and creating a peer endpoint stay synchronous.
 
 A fallible factory can propagate the original error with `?` and place the
 successful payload inside a different returned aggregate. The shared
-[placement fallback](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/fallback.rs) checks each exit
+[placement fallback](../../compiler/src/memory/planner/fallback.rs) checks each exit
 where the allocation survives. A child in the outgoing tree must have a
 live parent edge into result storage at that exit. Every such exit must
 use the caller result at offset zero as its root. The parents may differ
@@ -204,8 +204,8 @@ in signal handling on the TCP client. The retry passed with the same
 source. Native Windows and native Windows ARM64 execution were unavailable.
 
 Two previously deferred compiler reproducers remain independent of this
-module inventory. The mixed Boolean [condition](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/condition.crb)
-still exits 1. The nested retained-resource [placement](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/placement.crb)
+module inventory. The mixed Boolean [condition](../reproducers/std-freeze/clients/condition.crb)
+still exits 1. The nested retained-resource [placement](../reproducers/std-freeze/clients/placement.crb)
 still diagnoses UnresolvedEscape. The installed Base64 decoder separates
 the tests and the socket clients construct their owners under the current
 contracts. Neither compiler issue is counted as fixed by the migration.

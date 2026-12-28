@@ -22,7 +22,7 @@ The constant policy remains provisional and to be challenged.
 
 ## Representation
 
-[compact.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/compact.rs) defines:
+[compact.rs](../../compiler/src/ownership/compact.rs) defines:
 
 - CurrentOwnership: current scope-local PathState, slot/label bindings, immutable
   operands, frozen selections/projections/receiver identities, input identities,
@@ -95,11 +95,11 @@ remain unchanged; no branch, result identity or required witness is dropped.
 ## Verification and measurement
 
 Primitive regressions in
-[compact.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/compact.rs) cover acquire/restore
+[compact.rs](../../compiler/src/ownership/validation_tests/compact.rs) cover acquire/restore
 reduction, consumed-source rejection, writes surviving restitution, immutable
 snapshots, partial masks, read/bounds/opaque edits, rollback and capture-pin
 closure. The source-built
-[evidence regression](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/history_tests.rs) verifies immutable
+[evidence regression](../../compiler/src/ownership/history_tests.rs) verifies immutable
 facts, separately shared ordered witnesses and nested call provenance.
 
 The existing scalar-prefix regression continues to require all four callee
@@ -118,7 +118,7 @@ Stage 77's hashes byte for byte. The compiler was reaped with wait4; peak RSS an
 CPU usage belong to that compiler process, not setup or the other measurement.
 No compiler tests ran concurrently. Raw diagnostics and commands, compiler/source
 hashes, host and limits are in
-[the record](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/78-compact-ownership-hex.json).
+[the record](../measurements/78-compact-ownership-hex.json).
 
 | Input | Elapsed | Peak RSS | Result |
 | --- | ---: | ---: | --- |

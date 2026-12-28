@@ -20,13 +20,13 @@ incompatible, incomplete or corrupt prerequisites are errors.
 Proposed CLI:
 
 ```sh
-corboc-rs build client.crb --save-stages /tmp/hex-stages -o hex-client
+corboc build client.crb --save-stages /tmp/hex-stages -o hex-client
 
-CORBO_TIMINGS=1 corboc-rs stage ownership \
+CORBO_TIMINGS=1 corboc stage ownership \
   --input /tmp/hex-stages/types.stage \
   --output /tmp/hex-stages/ownership.stage
 
-corboc-rs stage memory \
+corboc stage memory \
   --input /tmp/hex-stages/ownership.stage \
   --output /tmp/hex-stages/memory.stage
 ```

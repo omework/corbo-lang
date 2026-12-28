@@ -179,7 +179,7 @@ pub fn compile_frontend(
 }
 ```
 
-The grammar text normally comes from [corbo.ebnf](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf). This
+The grammar text normally comes from [corbo.ebnf](../../compiler/src/corbo.ebnf). This
 function supports the resolver's current subset; successful parsing alone does
 not imply successful semantic analysis.
 The resulting Program has completed the type-resolution passes and completion
@@ -189,7 +189,7 @@ pointer-sized literal ranges or target conditions. See the
 [completion contract](30-type-analysis.md) for supported capabilities and the
 [remaining stages](11-planned-stages.md) for ownership, flow and backend work.
 
-The current [CLI](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/main.rs) invokes the shared driver pipeline for
+The current [CLI](../../compiler/src/main.rs) invokes the shared driver pipeline for
 check, C++ emission and native builds. It also provides packages and check/watch;
 see [Stage 54](54-package-driver.md). The snippet above illustrates type analysis
 only and is not an alternate executable pipeline.

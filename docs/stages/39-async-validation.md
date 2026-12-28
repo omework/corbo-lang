@@ -38,7 +38,7 @@ annotations is not imported.
 
 ## Source and saved types
 
-[Grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf) adds `AWAIT`, `YIELD`, `await_expression` and
+[Grammar](../../compiler/src/corbo.ebnf) adds `AWAIT`, `YIELD`, `await_expression` and
 `yield_instruction`. Await accepts a call, reference expression or parenthesized
 expression, and can precede a question suffix. Parentheses can delimit nested
 await operands. The existing member-name production excludes the await suffix.
@@ -46,8 +46,8 @@ Exact terminal exclusion uses already recognized lexical spelling; syntactic
 CST trees remain opaque. This is general `ExceptMatcher` behavior, not a
 keyword list in the parser.
 
-The [AST](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/expressions.rs) adds `AwaitExpression`; the
-[statement model](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/statements.rs) adds `YieldInstruction`. Both
+The [AST](../../compiler/src/ast/expressions.rs) adds `AwaitExpression`; the
+[statement model](../../compiler/src/ast/statements.rs) adds `YieldInstruction`. Both
 retain the original CST/span and receive normal Program node/scope identities.
 
 `Type::Future(CallableType)` is a per-definition generated state type:
@@ -66,7 +66,7 @@ generic arguments and qualified method names. Name resolution binds the
 existing async declaration; it does not manufacture another declaration.
 Actual capture layouts, including selected partial fields, are read from saved
 signatures and concrete body contexts by
-[the input-layout reader](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/asynchronous.rs). Later stages neither
+[the input-layout reader](../../compiler/src/types/asynchronous.rs). Later stages neither
 re-resolve those selections nor equate the whole base type with stored fields.
 
 `ValueTable::awaiting(node)` publishes `AwaitTyping { node_id, future, result }`
@@ -77,10 +77,10 @@ concrete contexts using the existing body-typing machinery.
 
 ## Shared flow operations
 
-Implementation: [deferred.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/deferred.rs),
-[async lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering/asynchronous.rs),
-[flow runner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/flow.rs), and
-[callable effects](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/effects.rs).
+Implementation: [deferred.rs](../../compiler/src/ownership/deferred.rs),
+[async lowering](../../compiler/src/ownership/lowering/asynchronous.rs),
+[flow runner](../../compiler/src/ownership/flow.rs), and
+[callable effects](../../compiler/src/ownership/effects.rs).
 
 | Operation | Representation and transition |
 | --- | --- |
@@ -130,7 +130,7 @@ stable runtime storage for values surviving suspension.
 
 ## Send inventory
 
-[Send checking](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/send_checker.rs) applies ordinary structural
+[Send checking](../../compiler/src/send_checker.rs) applies ordinary structural
 propagation. Async does not imply send. `SendTable::future_fields(type_id)`
 retains source NodeId/type pairs for:
 
@@ -170,16 +170,16 @@ Full regression: **838 unit tests and 2 doctests pass**, including 167 ownership
 tests. Changed Rust modules pass targeted formatting checks; Markdown links and
 fences and `git diff --check` pass.
 
-- [Primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/deferred.rs): stored
+- [Primitive tests](../../compiler/src/ownership/validation_tests/deferred.rs): stored
   acquisition identity, exact restitution, opening without copying or early
   restitution, and destruction proofs that leave resumption state unchanged.
-- [Async integration tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/async_tests.rs): immediate/lazy
+- [Async integration tests](../../compiler/src/ownership/async_tests.rs): immediate/lazy
   capture, consuming await, read propagation, methods, partials, generic bodies,
   synchronous factories/helpers, returned obligations, constants, question
   extraction, recursive contracts, send propagation, and publication/invalidation.
-- [AST tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/tests.rs): source CST, spans, postfix ordering
+- [AST tests](../../compiler/src/ast/builder/tests.rs): source CST, spans, postfix ordering
   and named generated types.
-- [Matcher regression](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/matcher_tests.rs): lexical terminal
+- [Matcher regression](../../compiler/src/cst/consumer/matcher_tests.rs): lexical terminal
   exclusion and syntax opacity.
 
 The two-name argument fixture composes parsed AST components to avoid an existing

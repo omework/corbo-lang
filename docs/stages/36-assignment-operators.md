@@ -1,11 +1,11 @@
 # 36 — Assignment operators and destination initialization
 
 Normative amendment: [ASSIGNMENT_OPERATORS_REVISION.md](../../specs/ASSIGNMENT_OPERATORS_REVISION.md).
-Implementation: [grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf),
-[AST builder](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/statements.rs),
-[value typing](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/values.rs),
-[lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering.rs), and
-[shared assignment transitions](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/assignment.rs).
+Implementation: [grammar](../../compiler/src/corbo.ebnf),
+[AST builder](../../compiler/src/ast/builder/statements.rs),
+[value typing](../../compiler/src/types/values.rs),
+[lowering](../../compiler/src/ownership/lowering.rs), and
+[shared assignment transitions](../../compiler/src/ownership/evolving/assignment.rs).
 
 [CORE-07](../../specs/RULES_REVISION.md) makes struct fields ineligible as temporary
 destinations even during construction. It also excludes external restitution
@@ -157,15 +157,15 @@ No assignment-specific restitution implementation or second obligation table exi
 
 ## Tests
 
-- [AST tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/tests.rs): declaration, typed declaration,
+- [AST tests](../../compiler/src/ast/builder/tests.rs): declaration, typed declaration,
   tuple binding and reassignment operators, original CST nodes and exact spans.
-- [Value typing tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/value_typer/tests.rs): saved operators and type
+- [Value typing tests](../../compiler/src/value_typer/tests.rs): saved operators and type
   links; initialized destination rejection remains an ownership responsibility.
-- [Assignment primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/assignment.rs):
+- [Assignment primitive tests](../../compiler/src/ownership/validation_tests/assignment.rs):
   source consumption, restitution, scalar behavior, destination states, partial
   sources, construction, indexed slots, saved dynamic selection, inherited read,
   component debts, fresh-origin rejection, boundary rebasing and rollback.
-- [Ownership integration tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/integration_tests.rs): normal
+- [Ownership integration tests](../../compiler/src/ownership/integration_tests.rs): normal
   pipeline behavior, returned acquisitions, temporary scalars, tuple destructuring,
   partial extraction, indexed replacement and unchanged argument contracts.
 

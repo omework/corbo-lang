@@ -89,5 +89,5 @@ convergence rounds, publication and temporary-data destruction are not yet timed
 separately. These results establish the costly stages, not the particular loop
 or data structure responsible inside them. PERF-001 remains open.
 
-[Raw measurements and source/compiler hashes](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-hex-stage-times.json) ·
-[Complete timing/diagnostic log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-hex-stage-times.stderr.log).
+[Raw measurements and source/compiler hashes](80-hex-stage-times.json) ·
+[Complete timing/diagnostic log](80-hex-stage-times.stderr.log).

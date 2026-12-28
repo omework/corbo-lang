@@ -1,0 +1,13 @@
+fn area(width: read i64, height: read i64) i64 {
+    let result: i64 = 0;
+    unchecked {
+        @c++(includes={"geometry/rectangle.hpp"}) {
+            ${result} = geometry::area(${width}, ${height});
+        }
+    }
+    return result;
+}
+
+fn main() i64 {
+    return area(6, 7);
+}

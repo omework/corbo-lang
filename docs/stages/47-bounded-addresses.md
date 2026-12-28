@@ -183,12 +183,12 @@ async-region ownership rule and no reanalysis of an async body at each use.
 
 ## Tests and publication
 
-[Address tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/address_tests.rs) cover static proofs, unknown
+[Address tests](../../compiler/src/memory/address_tests.rs) cover static proofs, unknown
 bounds, nested narrowing, alignment evidence, overflow, dead/reused addresses,
 forbidden-tail exclusion and bypass attempts, symbol lookup/masking, ordinary
 region dependencies, constructor/result forwarding, transactional invalid bindings,
 async lifetime stability, nested futures, capacity contexts and invalidation.
-[Existing memory tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/tests.rs) execute guarded regions through
+[Existing memory tests](../../compiler/src/memory/tests.rs) execute guarded regions through
 the ordinary reservation stream and cover scope reset and whole-region release.
 
 AddressResource and MemoryInfo publish together only after dependency expansion

@@ -17,7 +17,7 @@ The Rust compiler uses the dev profile, as in measurement 96. Native compilation
 uses the ordinary release C++ configuration. No compiler build/test overlapped
 this measured invocation. There is no count-only endpoint or stage bypass.
 The complete client, hex module and Result source are unchanged. The
-[manifest](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-mutation-cutover-inputs.json) records compiler binary/source,
+[manifest](97-mutation-cutover-inputs.json) records compiler binary/source,
 runtime and three input hashes; no shorter client or new annotation was used.
 
 | Stage | Elapsed seconds |
@@ -40,19 +40,19 @@ boundary remains unfinished: this is not evidence that equivalent complete
 feature support has been made faster.
 
 Build exited 0; the generated binary exited **42**, with empty stdout/stderr.
-The binary hash and exact spans are in [the result record](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-hex-result.json).
-Raw [build stdout](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-hex-build.stdout.log), [timing/stderr](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-hex-build.stderr.log),
-[native stdout](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-hex-run.stdout.log) and [native stderr](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-hex-run.stderr.log)
+The binary hash and exact spans are in [the result record](97-hex-result.json).
+Raw [build stdout](97-hex-build.stdout.log), [timing/stderr](97-hex-build.stderr.log),
+[native stdout](97-hex-run.stdout.log) and [native stderr](97-hex-run.stderr.log)
 are retained.
 
 Verification at this checkpoint:
 
-- [Focused mutation integration](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-focused-tests.log): 15 passed.
-- [Returned sequence native test](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-native-result-test.log) and
-  [scalar constant native test](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-native-constant-test.log): passed.
-- [Inherited external child restoration](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-external-restoration-test.log) and
-  [live empty-loan rejection/rollback](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-external-empty-loan-test.log): passed.
-- [Interim full library run](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/97-interim-full-library-tests.log): 1,547 passed,
+- [Focused mutation integration](97-focused-tests.log): 15 passed.
+- [Returned sequence native test](97-native-result-test.log) and
+  [scalar constant native test](97-native-constant-test.log): passed.
+- [Inherited external child restoration](97-external-restoration-test.log) and
+  [live empty-loan rejection/rollback](97-external-empty-loan-test.log): passed.
+- [Interim full library run](97-interim-full-library-tests.log): 1,547 passed,
   **62 failed**. Subsequent targeted fixes and fail-closed recursive publication
   checks were added after that run. It is not a final suite result. Rerun the
   complete library and normal evolving integration target when the remaining

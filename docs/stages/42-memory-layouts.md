@@ -2,12 +2,12 @@
 
 ## Input and publication
 
-[MemoryPlanner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner.rs) requires an explicitly targeted
+[MemoryPlanner](../../compiler/src/memory/planner.rs) requires an explicitly targeted
 Program with successful, current ownership validation. It reads canonical
 semantic TypeIds, saved ownership shapes, concrete BodyKeys and saved future
 state fields. It does not rerun inference, ownership validation or an AST builder.
 
-The planner builds [LayoutTable](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/layout.rs) as part of a draft
+The planner builds [LayoutTable](../../compiler/src/memory/layout.rs) as part of a draft
 MemoryInfo. All four memory layers publish together through `Program::memory()`;
 a layout, placement or reclamation failure publishes no partial resource.
 The saved ownership resource is retained by Arc. Replacing ownership, types,
@@ -131,7 +131,7 @@ and async_pool produce source-linked UnsupportedResource diagnostics. Their
 policies are never silently ignored. Runtime region execution and pool internals
 remain separate work; ordinary nominal names do not identify either.
 
-[Memory tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/tests.rs) verify scalar and aggregate sizes,
+[Memory tests](../../compiler/src/memory/tests.rs) verify scalar and aggregate sizes,
 field padding, enum union offsets, recursive-layout rejection in either build order, closures,
 futures, concrete generic contexts, invalid layouts and transactional publication.
 See [baseline storage](43-memory-storage.md), [reclamation](44-memory-reclamation.md)

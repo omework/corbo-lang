@@ -1,8 +1,8 @@
 # 02 — Source reading, buffering and locations
 
 Implementation: `Source` and `SourceError` in
-[consumer.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer.rs), and
-[source::Span](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/source.rs).
+[consumer.rs](../../compiler/src/cst/consumer.rs), and
+[source::Span](../../compiler/src/source.rs).
 
 ## Input and output
 
@@ -73,7 +73,7 @@ replaces its end with `last.end`. It does not validate ordering or file identity
 
 ## Tests
 
-[source_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/source_tests.rs) covers buffering,
+[source_tests.rs](../../compiler/src/cst/consumer/source_tests.rs) covers buffering,
 rewinding, commit boundaries, lookahead and Unicode offsets.
 
 ```sh

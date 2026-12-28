@@ -6,8 +6,8 @@ Previously it repeatedly walked the visible bindings and owner stacks of
 the caller as well. A small child scope could pay for the caller's entire
 history of conditional bindings each time it finished one local.
 
-The [evolving state](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving.rs) now maintains these
-[reverse lookups](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/exit_index.rs) with the
+The [evolving state](../../compiler/src/ownership/evolving.rs) now maintains these
+[reverse lookups](../../compiler/src/ownership/evolving/exit_index.rs) with the
 ordinary mutations. They supply candidates. The current binding, reach,
 structural facts and conditional stack still decide each answer.
 
@@ -28,11 +28,11 @@ parent binding from becoming active.
 
 ## Settlement and cleanup
 
-- [Settlement](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/settlement.rs) refreshes the
+- [Settlement](../../compiler/src/ownership/evolving/settlement.rs) refreshes the
   ending activation after cleanup effects, which can create owners. It
   checks presence and readiness under the actual ending guards and keeps
   the existing reverse owner order. Pending owners still prevent exit.
-- [Boundary checks](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/boundary.rs) look up
+- [Boundary checks](../../compiler/src/ownership/evolving/boundary.rs) look up
   possible targets for survivor rebasing and dangling debts. An external
   transfer that must also examine contained holders queries all memberships.
   The stack walk visits each shared node once per role (top or covered),
@@ -43,7 +43,7 @@ parent binding from becoming active.
   the correct region for every arm. A region without that guarantee stays
   in every candidate set for the ordinary live check. An invalid link on a
   dead path can therefore be rejected later if that path becomes live.
-- [Selection cleanup](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/projections.rs) uses
+- [Selection cleanup](../../compiler/src/ownership/evolving/projections.rs) uses
   the complete component key, including interval bounds and selection
   identity. It rechecks the visible root, address, path, active ancestors
   and child guard before testing whether a projection is free. Parent and
@@ -59,7 +59,7 @@ A single lookup can still have multiple guarded answers.
 
 ## Verification
 
-[Focused tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/exit_index_tests.rs) cover
+[Focused tests](../../compiler/src/ownership/evolving/exit_index_tests.rs) cover
 conditional targets, nested rollback, a bad link on an unrelated stack and
 selection identity across overlays. Unit-test builds also compare activation
 and surviving owner sets against full scans, check candidate coverage for

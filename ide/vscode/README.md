@@ -38,7 +38,7 @@ Corbo Night uses a charcoal editor with mint keywords and contracts, pale blue
 types, gold functions, lilac fields and constants, pink strings and green
 annotations. Struct declarations and uses keep the same pale blue in
 Corbo Night whether the server is running or the grammar is working alone.
-Try the [batch example](../../examples/current/src/main.crb)
+Try the [batch example](../../examples/ownership/batch/src/main.crb)
 or [Vector](../../stdlib/src/collections.crb).
 
 ```corbo
@@ -68,7 +68,7 @@ From the repository root, open a development window.
 
 ```sh
 npm ci --prefix ide/vscode
-code --extensionDevelopmentPath="$PWD/ide/vscode" examples/current/src/main.crb
+code --extensionDevelopmentPath="$PWD/ide/vscode" examples/ownership/batch/src/main.crb
 ```
 
 To install a persistent copy, use Node.js 22 or newer and the VS Code CLI.

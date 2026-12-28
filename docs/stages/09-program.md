@@ -1,11 +1,11 @@
 # 09 — Program, identities and symbol storage
 
-Implementation: [program.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program.rs),
-[types/info.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/info.rs),
-[program/types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/types.rs),
-[symbol/mod.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/symbol/mod.rs),
-[symbol/scope.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/symbol/scope.rs), and
-[ast/children.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/children.rs).
+Implementation: [program.rs](../../compiler/src/program.rs),
+[types/info.rs](../../compiler/src/types/info.rs),
+[program/types.rs](../../compiler/src/program/types.rs),
+[symbol/mod.rs](../../compiler/src/symbol/mod.rs),
+[symbol/scope.rs](../../compiler/src/symbol/scope.rs), and
+[ast/children.rs](../../compiler/src/ast/children.rs).
 
 ## Program construction
 
@@ -263,9 +263,9 @@ results. Existing canonical TypeIds and prior declaration resources remain valid
 
 ## Tests
 
-[program/tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/tests.rs) covers indexing, object identity,
+[program/tests.rs](../../compiler/src/program/tests.rs) covers indexing, object identity,
 scope-map consistency, invalid operations, clone independence and declaration
-navigation. [symbol/tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/symbol/tests.rs) covers lexical lookup,
+navigation. [symbol/tests.rs](../../compiler/src/symbol/tests.rs) covers lexical lookup,
 shadowing, duplicate detection, stable IDs and scope hierarchy.
 
 ```sh

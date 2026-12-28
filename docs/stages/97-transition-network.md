@@ -15,7 +15,7 @@ child sequence until the requested root covers the remaining input.
 
 ## Compiling the grammar
 
-[The builder](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/network.rs) assigns a local rule ID
+[The builder](../../compiler/src/cst/consumer/network.rs) assigns a local rule ID
 to each reachable name. It validates the same normalized grammar factors
 as the standalone matchers. Unreachable invalid definitions do not block
 an independent root. Missing and unsupported productions are diagnosed
@@ -61,7 +61,7 @@ at one. If the leaf completed first, registering a caller also checks
 the existing completions. A lookup never scans callers waiting for
 unrelated names at the same offset.
 
-[The parser](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/parser.rs) keeps these identities
+[The parser](../../compiler/src/cst/consumer/parser.rs) keeps these identities
 separate across work items.
 
 - The rule, starting position and current state describe the active

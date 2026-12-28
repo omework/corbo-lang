@@ -1,13 +1,13 @@
 # Byte intervals and label-bound storage positions
 
-Implementation: [bounds](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/bounds.rs),
-[owner trees](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/tree.rs),
-[scope maps](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/state.rs),
-[shared transitions](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/engine.rs),
-[byte member interfaces](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/byte_ops.rs),
-[primitive lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering/protocols.rs),
-[backing plans](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/backing.rs),
-[numeric sequence bounds](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/regions.rs) and
+Implementation: [bounds](../../compiler/src/ownership/bounds.rs),
+[owner trees](../../compiler/src/ownership/tree.rs),
+[scope maps](../../compiler/src/ownership/state.rs),
+[shared transitions](../../compiler/src/ownership/engine.rs),
+[byte member interfaces](../../compiler/src/types/byte_ops.rs),
+[primitive lowering](../../compiler/src/ownership/lowering/protocols.rs),
+[backing plans](../../compiler/src/memory/planner/backing.rs),
+[numeric sequence bounds](../../compiler/src/memory/regions.rs) and
 [generated access helpers](../../stdlib/native/compiler-support.hpp).
 Normative model: [PARTIAL_RESOURCES.md](../../specs/PARTIAL_RESOURCES.md).
 

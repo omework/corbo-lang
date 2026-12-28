@@ -107,16 +107,16 @@ regions remain explicit unsupported boundaries (Stages 71 and 74). Dynamic
 composite indexing rejects even for an unrepresented incoming prefix; it cannot
 substitute a debt-free placeholder for an unknown stored item. Pop is not approved.
 
-[Backend source regressions](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_sequences.rs) cover raw
+[Backend source regressions](../../tests/support/backend_sequences.rs) cover raw
 bytes, padded scalar cells, helpers, frozen indices, disjoint ranges, stable
 composite addresses/cleanup/restitution, recursion and overlapping boolean facts.
 Isolated native failures cover dynamic indices into original/derived empty
 storage, out-of-length access and a first cell larger than its region.
-[Primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/regions.rs) cover read
+[Primitive tests](../../compiler/src/ownership/validation_tests/regions.rs) cover read
 projection pruning, predecessor receipts and empty-target rebasing.
-[Ownership integration](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/integration_tests.rs) checks query
+[Ownership integration](../../compiler/src/ownership/integration_tests.rs) checks query
 contracts, saved typing/read effects and transactional receiver-replacement
-rejection. [Driver tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs) check/emit/build/run finite
+rejection. [Driver tests](../../tests/packages.rs) check/emit/build/run finite
 append/index programs and the actual migrated std byte-comparison source,
 including empty data, mismatches and narrowed capacity.
 

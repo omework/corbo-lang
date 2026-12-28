@@ -19,7 +19,7 @@ inferred from a mixed availability cache.
 
 ## Representation
 
-[can_be.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/can_be.rs) implements a reduced ordered decision
+[can_be.rs](../../compiler/src/ownership/can_be.rs) implements a reduced ordered decision
 graph with known, choice and unreachable nodes. `ChoiceDomain` gives all columns
 of a joined state the same compiler-only decision variables. Non-power-of-two
 input counts have unreachable arms; three inputs cannot produce a fourth outcome.
@@ -27,7 +27,7 @@ input counts have unreachable arms; three inputs cannot produce a fourth outcome
 variables. Combining unrelated domains is rejected. Choice IDs are not storage,
 owner, source-node or runtime identities.
 
-[conditional.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/conditional.rs) saves:
+[conditional.rs](../../compiler/src/ownership/conditional.rs) saves:
 
 ```text
 ConditionalStates
@@ -158,7 +158,7 @@ caller state with a symbolic callee postcondition.
   and four-callee-construction/two-caller-outcome regressions remain required.
 
 The larger guarded native verification fixture is preserved at
-[expanded-guards.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/ownership-canbe/expanded-guards.crb). Its analysis
+[expanded-guards.crb](../reproducers/ownership-canbe/expanded-guards.crb). Its analysis
 was interrupted during development after several minutes, not accepted or claimed
 fixed. The active native test uses the same four ownership combinations with a
 checksum asserted by the Rust harness, avoiding extra numeric validation branches.
@@ -184,7 +184,7 @@ representative speedup or complexity claim. The new compiler also preserves
 boolean predicates omitted by the old one; this is not a storage-only A/B test.
 
 
-[The measurement record](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/79-canbe-ownership-hex.json) contains
+[The measurement record](../measurements/79-canbe-ownership-hex.json) contains
 commands, diagnostics, per-process rusage, fixture/compiler/source hashes, serial
 run order and verification counts.
 

@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::Handle;
+
+struct Parts: scope !send {
+    source: Handle<[u8]>;
+
+    new(source: retain Handle<[u8]>)
+    from source {
+        self.source = source;
+    }
+
+    fn first(self) [u8]
+    from self.source {
+        let bytes := *self.source;
+        return bytes[0..1];
+    }
+}
+
+struct Data {
+    bytes: [u8];
+    new() { self.bytes.push(42); }
+
+    fn split(self: read) scope Parts
+    from self.bytes {
+        return Parts::new(Handle<[u8]>::new(self.bytes));
+    }
+}
+
+#(datastack:region_size=4K)
+fn main() i64 {
+    let data = Data::new();
+    {
+        let it = data.split();
+        let first = it.first();
+        if first[0] != 42 { return 1; }
+    }
+    data.bytes[0] = 7;
+    return 42;
+}

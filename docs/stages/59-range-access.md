@@ -1,12 +1,12 @@
 # Bracket ranges as ordinary method calls
 
-Implementation: [grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf),
-[AST expressions](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/expressions.rs),
-[AST builder](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/expressions.rs),
-[expression constraints](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/expression_typer.rs),
-[shared call execution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/execution.rs),
-[value protocols](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/values.rs) and
-[ownership lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering.rs).
+Implementation: [grammar](../../compiler/src/corbo.ebnf),
+[AST expressions](../../compiler/src/ast/expressions.rs),
+[AST builder](../../compiler/src/ast/builder/expressions.rs),
+[expression constraints](../../compiler/src/expression_typer.rs),
+[shared call execution](../../compiler/src/types/execution.rs),
+[value protocols](../../compiler/src/types/values.rs) and
+[ownership lowering](../../compiler/src/ownership/lowering.rs).
 
 ## Syntax and dispatch
 

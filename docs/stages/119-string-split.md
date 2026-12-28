@@ -60,7 +60,7 @@ cargo build
 python3 stdlib/tests/run.py --compiler target/debug/corboc string_split split split_public text_owned string_range string pool
 ```
 
-The [factory](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-string-split/factory.crb) isolates the rule
+The [factory](../reproducers/std-string-split/factory.crb) isolates the rule
 from std text processing. Package tests exercise multiple retained layers,
 mutable targets, rejected local and forwarded handles, and rejected local
 targets. The [native client](../../stdlib/tests/string_split.crb) compares

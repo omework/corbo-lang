@@ -13,7 +13,7 @@ signatures does not count as completion. A completed API must pass the shared
 source-to-binary pipeline and have meaningful behavior tests.
 
 From the repository root, run
-`python3 stdlib/tests/inventory.py ../corboc-rs/target/release/corboc`.
+`python3 stdlib/tests/inventory.py target/release/corboc`.
 Adding `--reference /path/to/original/stdlib/src` also verifies the historical
 digest if you have the pre-migration tree.
 

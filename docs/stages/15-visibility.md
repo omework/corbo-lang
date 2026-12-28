@@ -1,8 +1,8 @@
 # Module visibility
 
-Implementation: [resolver/visibility.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/visibility.rs),
-[paths.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/paths.rs) and
-[imports.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/imports.rs).
+Implementation: [resolver/visibility.rs](../../compiler/src/resolver/visibility.rs),
+[paths.rs](../../compiler/src/resolver/paths.rs) and
+[imports.rs](../../compiler/src/resolver/imports.rs).
 
 ## Stored declaration metadata
 
@@ -54,7 +54,7 @@ operation and does not itself enforce visibility.
 
 ## Tests
 
-[visibility.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/visibility.rs) covers same-module private
+[visibility.rs](../../compiler/src/resolver/tests/visibility.rs) covers same-module private
 members, cross-module owner/member checks, private top-level declarations, public
 enum variants, private import aliases, module boundaries and transactional errors.
 

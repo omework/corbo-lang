@@ -105,14 +105,14 @@ or pretend to satisfy the downstream proof boundary.
 
 ## Verification records
 
-- [Same-executable/fixture verification](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-state-only-verification.json).
-- [Machine-readable timings and nested spans](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-state-only-timings.json).
-- [Existing endpoint timing log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-state-only-legacy.stderr.log) and [JSON result](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-state-only-legacy.stdout.log).
-- [State endpoint timing log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-state-only-state.stderr.log) and [JSON result](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-state-only-state.stdout.log).
-- [First failed run](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-state-only-failed-prefix.stderr.log) and [second failed run](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-state-only-failed-enum.stderr.log).
-- [Full regression run](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-tests-library-and-evolving.log): 1,588 library tests and 26 evolving integration tests passed.
-- [Final targeted run](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-tests-state-stage.log): all 15 state-stage tests passed after adding the explicit await mapping boundary. The last change is confined to this endpoint.
-- [Native regression](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/95-tests-native.log): the existing with-self pipeline builds/runs successfully and exits 42.
+- [Same-executable/fixture verification](95-state-only-verification.json).
+- [Machine-readable timings and nested spans](95-state-only-timings.json).
+- [Existing endpoint timing log](95-state-only-legacy.stderr.log) and [JSON result](95-state-only-legacy.stdout.log).
+- [State endpoint timing log](95-state-only-state.stderr.log) and [JSON result](95-state-only-state.stdout.log).
+- [First failed run](95-state-only-failed-prefix.stderr.log) and [second failed run](95-state-only-failed-enum.stderr.log).
+- [Full regression run](95-tests-library-and-evolving.log): 1,588 library tests and 26 evolving integration tests passed.
+- [Final targeted run](95-tests-state-stage.log): all 15 state-stage tests passed after adding the explicit await mapping boundary. The last change is confined to this endpoint.
+- [Native regression](95-tests-native.log): the existing with-self pipeline builds/runs successfully and exits 42.
 
 The tests cover conservative return sources, later body conformance, recursion
 without body reentry, loop reentry/repeated consumption, unused invalid bodies,

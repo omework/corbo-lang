@@ -71,7 +71,7 @@ CORBO_TIMINGS=1 CORBO_ADDRESS_TIMINGS=0 "$compiler" build "$dir/client.crb" \
   --stdlib-dir "$dir/stdlib" -o "$dir/hex" 2>"$dir/timings.log"
 ```
 
-[Raw observations](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/107-ownership-exits.json) include input and compiler
+[Raw observations](107-ownership-exits.json) include input and compiler
 hashes, all ordinary stage times, separate probe timings and visit counts.
 The normal compiler emits stage timings. Only the measurement copies had
 the internal probes. These measurements cover one workload and include

@@ -1,0 +1,20 @@
+[package]
+name = "corboc"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "corboc_rs"
+path = "compiler/src/lib.rs"
+
+[[bin]]
+name = "corboc"
+path = "compiler/src/main.rs"
+
+[[example]]
+name = "profile_ownership_state"
+path = "benchmarks/compilation/profile_ownership_state.rs"
+
+[dependencies]
+serde_json = "1"
+url = "2"

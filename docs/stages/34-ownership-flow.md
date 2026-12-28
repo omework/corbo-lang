@@ -1,9 +1,9 @@
 # 34 — Guarded ownership flow
 
-Normal implementation: [evolving_flow.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving_flow.rs),
-[flow_schedule.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/flow_schedule.rs),
-[evolving.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving.rs), and
-[guarded_proof.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/guarded_proof.rs).
+Normal implementation: [evolving_flow.rs](../../compiler/src/ownership/evolving_flow.rs),
+[flow_schedule.rs](../../compiler/src/ownership/flow_schedule.rs),
+[evolving.rs](../../compiler/src/ownership/evolving.rs), and
+[guarded_proof.rs](../../compiler/src/ownership/guarded_proof.rs).
 [Stage 80](80-evolving-scope-state.md) records the replacement's integration status.
 The subsequent main-first signature/mutation cutover is in progress in
 [Stage 90](90-normal-mutation-cutover.md). Its normal driver is switched, but

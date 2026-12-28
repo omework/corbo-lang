@@ -1,7 +1,7 @@
 # 06 — Tree construction
 
 Implementation: `TreeConsumer`, `TreeCandidate` and `State` in
-[consumer.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer.rs).
+[consumer.rs](../../compiler/src/cst/consumer.rs).
 
 ## Input and output
 
@@ -70,7 +70,7 @@ IDs and resolves ambiguity at the complete root. The standalone
 
 ## Tests
 
-[tree_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/tree_tests.rs) covers production selection,
+[tree_tests.rs](../../compiler/src/cst/consumer/tree_tests.rs) covers production selection,
 locations, EOF, ambiguity, reset, invalid definitions and reusable results.
 
 ```sh

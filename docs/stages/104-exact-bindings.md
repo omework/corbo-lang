@@ -8,7 +8,7 @@ it visits each instruction. It retains a mapping from each full
 in a child activation, cancellation and repeated execution of the same
 instruction. The index is populated during the existing placement walk.
 
-[Address construction](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/address.rs) registers reservations,
+[Address construction](../../compiler/src/memory/address.rs) registers reservations,
 value addresses, dependencies and bounds. A sequence descriptor has a
 separate initialized-data address with the saved cell layout. A zero-sized
 position keeps its own identity. A vacant nonempty destination supplies no
@@ -17,7 +17,7 @@ list of available components or conditional hole calculation.
 
 ## Reading one binding
 
-[Program::bindings](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/bindings.rs) borrows the concrete
+[Program::bindings](../../compiler/src/memory/bindings.rs) borrows the concrete
 body's saved execution flow and its address table. The caller supplies the
 location and side. For example, a consumer with a resolved `Place` can write
 
@@ -43,7 +43,7 @@ The [holder map](103-mask-origins.md) is populated on use. A miss cannot
 authorize access. The existing per-position availability predicate supplies
 the membership check, including its branch guard.
 
-[Partial descriptor lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/lower/views.rs) requests the
+[Partial descriptor lowering](../../compiler/src/backend/lower/views.rs) requests the
 selected target fields after the view instruction. It uses their actual
 storage and the existing descriptor layout. Missing fields stop lowering.
 No enclosing span can confer access to a sibling.
@@ -66,14 +66,14 @@ identity even when a sequence position selects a separate reservation.
 
 ## Verification
 
-[Binding tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/binding_tests.rs) cover partial fields, tuples,
+[Binding tests](../../compiler/src/memory/binding_tests.rs) cover partial fields, tuples,
 zero-sized components, guarded variants, nested holders, reverse visits,
 indices, empty ranges, overlap, relative bounds, padded stride, dead storage
-and reused addresses. [Program tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/tests.rs) compare
+and reused addresses. [Program tests](../../compiler/src/program/tests.rs) compare
 plans, physical addresses and input lookups after dropping ownership proofs.
-[Backend tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_partials.rs) inspect the selected
+[Backend tests](../../tests/support/backend_partials.rs) inspect the selected
 descriptor fields and run disjoint acquisitions through native execution.
-The [driver test](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs) requires the four address timing
+The [driver test](../../tests/packages.rs) requires the four address timing
 rows and identical C++ with timing on or off.
 
 [Measurement 108](../measurements/108-exact-bindings.md) compares the

@@ -57,10 +57,10 @@ An existing address qualifies for direct inline access only when its stack,
 live reservation, start and extent match the planned field. Numerical pointer
 equality alone cannot establish this.
 
-The [native access test](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/access_runtime.cpp) disables
+The [native access test](../../tests/support/access_runtime.cpp) disables
 allocation during ordinary inline binding. The [C ABI test](../../stdlib/native/runtime/tests/c_abi.c)
 checks a one-byte field and preservation of descriptor growth authority at
-the same position. [Source tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_composites.rs)
+the same position. [Source tests](../../tests/support/backend_composites.rs)
 check nested field updates, adjacent bytes, enum layout and tuple size.
 
 Restricted/non-null roots apply systematically to supported aggregate as well

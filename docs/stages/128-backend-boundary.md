@@ -38,16 +38,16 @@ The uniform callable adapter forwards the continuation to indirect callers.
 
 ### From proof to executable blocks
 
-1. [Lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/lower.rs) consumes the converged body
+1. [Lowering](../../compiler/src/backend/lower.rs) consumes the converged body
    certificate, typed component paths, ordered callbacks and the memory
    plan. The body’s actual return edges determine continuations.
    The public contract alone may permit more results.
-2. [Block construction](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/cleanup_plan/blocks.rs) turns an
+2. [Block construction](../../compiler/src/backend/cleanup_plan/blocks.rs) turns an
    acquired assignment into ordinary control flow. A single destination
    needs no search. Multiple possible cells use saved guards and the
    already evaluated receipt. Both retirement and replacement occur on
    the same selected edge. A missing target has no default write.
-3. [Cleanup scheduling](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/cleanup_plan.rs) resolves draft
+3. [Cleanup scheduling](../../compiler/src/backend/cleanup_plan.rs) resolves draft
    evidence simultaneously at each instruction. A sparse tree records
    differences from normal destruction at the compiler's current position.
    Only inputs that affect executable cleanup specialize an entry. Each
@@ -59,7 +59,7 @@ The uniform callable adapter forwards the continuation to indirect callers.
    reads through loop back edges and cancellation. Successors share code
    once later instructions can no longer observe a difference. Seven
    successive two-way results in the regression need at most 15 blocks.
-5. [Finalizer construction](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/finalization.rs) removes
+5. [Finalizer construction](../../compiler/src/backend/finalization.rs) removes
    empty actions transitively, including cycles with no cleanup work. A
    specialized finalizer keeps the original child order, active variant
    tests, region capacities and callback attachments. Growing sequences
@@ -67,7 +67,7 @@ The uniform callable adapter forwards the continuation to indirect callers.
    specifies reservation release.
 6. Publication rejects unresolved recipes, including those for cancellation.
    Missing physical assignment witnesses are lowering
-   errors. The [C++ emitter](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/cpp.rs) receives ordinary
+   errors. The [C++ emitter](../../compiler/src/backend/cpp.rs) receives ordinary
    operations, direct calls and control flow. It cannot evaluate evidence.
 
 ### Suspension and completion

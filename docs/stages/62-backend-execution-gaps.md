@@ -73,7 +73,7 @@ the surviving predecessor; links already redirected to a survivor stay there.
 This preserves both available children and outgoing partial acquisitions. It is
 a boundary transition, not an assignment-only validation rule.
 
-[Native source tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_partials.rs) cover both scalar
+[Native source tests](../../tests/support/backend_partials.rs) cover both scalar
 and composite candidates, exactly-once getter effects, nested enum payloads with
 different layouts, and exactly-once replacement/end-of-scope cleanup with contained
 restitution obligations. The ownership primitive regression checks outgoing and
@@ -112,9 +112,9 @@ pages. Native emission
 uses the existing attachment ABI; callbacks do not allocate a replacement resource
 or reinterpret proof witnesses as executable instructions.
 
-The [numeric regression](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/deferred_tests.rs) checks the lifetime
+The [numeric regression](../../compiler/src/memory/deferred_tests.rs) checks the lifetime
 anchor, bound identity, zero commitment on forwarding and access after frame
-release. [Source/native tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_async.rs) cover a child
+release. [Source/native tests](../../tests/support/backend_async.rs) cover a child
 async replacement awaited by another generated body, further suspension and use,
 and separate completion, suspended cancellation and lazy drop with the captured
 input surviving frame destruction. The combined indexed-receiver regression

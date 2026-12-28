@@ -13,7 +13,7 @@ storage of field 0 on one branch. Field 1 keeps its address on both branches.
 The tuple's root still has the same identity. A root lookup alone cannot
 answer which address field 0 has at the next instruction.
 
-[LocalEvolution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/local_evolution.rs) applies
+[LocalEvolution](../../compiler/src/ownership/evolving/local_evolution.rs) applies
 each committed `ResourceChange::Structural(position, Storage)` directly to
 a dedicated storage column. The following diagram shows the keys and the
 values retained by that column.
@@ -43,10 +43,10 @@ predicate domain even on a hit.
 
 A live address alone grants no permission. For example, temporarily
 acquiring field 1 can mask it without changing C. The
-[shared change index](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/local_evolution/query.rs)
+[shared change index](../../compiler/src/ownership/evolving/local_evolution/query.rs)
 is derived once on demand from the committed deltas. Both the
-[binding cursor](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/local_evolution/columns.rs)
-and the [field readers](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/local_evolution/fields.rs)
+[binding cursor](../../compiler/src/ownership/evolving/local_evolution/columns.rs)
+and the [field readers](../../compiler/src/ownership/evolving/local_evolution/fields.rs)
 use it.
 
 1. Position, storage and other structural changes mark their owners. A
@@ -62,7 +62,7 @@ use it.
    exported IDs. Apply the caller's guard on every lookup, keeping all
    compatible addresses, initialization checks, bounds and holes.
 
-[Predicate comparisons](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/guard_proof.rs) use a separate
+[Predicate comparisons](../../compiler/src/ownership/guard_proof.rs) use a separate
 map per immutable graph. A key retains the two ordered operands and whether
 the second is negated. This distinguishes overlap from implication. Domain
 checks precede shortcuts. The query caches clear at 65,536 entries. Clearing
@@ -75,14 +75,14 @@ state](99-independent-memory-flow.md) independently of ownership certificates.
 | Stage | Indexed relationship and remaining work |
 | --- | --- |
 | Grammar, parser and CST | Existing compiled transitions, token indexes and chart identities remain authoritative. Ambiguous alternatives still need grammar matching. |
-| AST and [Program](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program.rs) | A module path selects a module. A node ID selects its child path, preorder interval and enclosing callable. Descendant tests use interval endpoints. Retrieving the nested component follows the indexed path once per level. |
-| [Symbols](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/symbol/mod.rs) | A declaration and symbol kind select the first registered declaration of that kind. A scope and spelling select an inherited symbol with its binding origin or a known miss. A declaration or alias expires inherited answers for that spelling. Module boundaries, local shadowing and duplicate checks still apply. A cloned table starts with empty inherited answers. |
-| [Types](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/body_typer.rs) | Resolution saves formal positions for return contracts and concrete typing boundaries. Each syntax node and declaration indexes its applicable concrete body keys. Check substitutions within those candidates. Inherited template membership is computed in preorder once. A shared node may have different types in different bodies. |
-| [Ownership and execution flow](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis.rs) | A declaration indexes the concrete callable keys registered with the flow. Position changes and stack conditions use the shared revision mechanism above. |
-| [Memory](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner.rs) | A parent-first scope table supplies lexical block and global policies. Active frame overrides still take priority. Reservation candidates share a call path, body, node, origin, type, allocation kind and component path. Search the earlier candidates in original order and check invocation, site, lifetimes, copies and parent aliases as before. |
-| [Constant evaluation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/constant_eval.rs) | A concrete constant key points to its active stack offset. A cycle retains its complete ordered diagnostic path. Numeric checks and constant evaluation use the indexed subtree for each concrete context. |
-| [Backend IR](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/lower.rs) | Concrete callable keys map to first-discovery function numbers. Lowering indexes reservations, regions by descriptor, deferred results, resources and requirements. A local block and instruction select **all** matching local proof rows. Finalizers and callbacks use the same function identities. |
-| [C++ emission](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/cpp.rs) | A function indexes its resource IDs, parameter slots, suspension coordinates, snapshot flags and kinds. Existing instruction order determines resume numbering. Native compilation and linking use the same toolchain and flags. |
+| AST and [Program](../../compiler/src/program.rs) | A module path selects a module. A node ID selects its child path, preorder interval and enclosing callable. Descendant tests use interval endpoints. Retrieving the nested component follows the indexed path once per level. |
+| [Symbols](../../compiler/src/symbol/mod.rs) | A declaration and symbol kind select the first registered declaration of that kind. A scope and spelling select an inherited symbol with its binding origin or a known miss. A declaration or alias expires inherited answers for that spelling. Module boundaries, local shadowing and duplicate checks still apply. A cloned table starts with empty inherited answers. |
+| [Types](../../compiler/src/body_typer.rs) | Resolution saves formal positions for return contracts and concrete typing boundaries. Each syntax node and declaration indexes its applicable concrete body keys. Check substitutions within those candidates. Inherited template membership is computed in preorder once. A shared node may have different types in different bodies. |
+| [Ownership and execution flow](../../compiler/src/ownership/analysis.rs) | A declaration indexes the concrete callable keys registered with the flow. Position changes and stack conditions use the shared revision mechanism above. |
+| [Memory](../../compiler/src/memory/planner.rs) | A parent-first scope table supplies lexical block and global policies. Active frame overrides still take priority. Reservation candidates share a call path, body, node, origin, type, allocation kind and component path. Search the earlier candidates in original order and check invocation, site, lifetimes, copies and parent aliases as before. |
+| [Constant evaluation](../../compiler/src/constant_eval.rs) | A concrete constant key points to its active stack offset. A cycle retains its complete ordered diagnostic path. Numeric checks and constant evaluation use the indexed subtree for each concrete context. |
+| [Backend IR](../../compiler/src/backend/lower.rs) | Concrete callable keys map to first-discovery function numbers. Lowering indexes reservations, regions by descriptor, deferred results, resources and requirements. A local block and instruction select **all** matching local proof rows. Finalizers and callbacks use the same function identities. |
+| [C++ emission](../../compiler/src/backend/cpp.rs) | A function indexes its resource IDs, parameter slots, suspension coordinates, snapshot flags and kinds. Existing instruction order determines resume numbering. Native compilation and linking use the same toolchain and flags. |
 
 Indexes reduce the scope of searches. Traversing the selected control flow,
 testing competing candidates, checking liveness and emitting each instruction
@@ -90,14 +90,14 @@ still require work. A hash lookup does not make these operations constant time.
 
 ## Verification
 
-- [Publication tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/publication_tests.rs)
+- [Publication tests](../../compiler/src/ownership/evolving/publication_tests.rs)
   compare saved columns against the independent test oracle with reuse
   enabled. A guarded replacement test visits both directions, checks an
   unchanged sibling, clears cached answers and rejects a foreign guard.
-- [Guard tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/guard_query.rs) compare repeated ordered
+- [Guard tests](../../compiler/src/ownership/guard_query.rs) compare repeated ordered
   pairs with the live predicate arena, including negation and foreign IDs.
-- [Program](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/tests.rs), [symbol](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/symbol/tests.rs)
-  and [body tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/body_typer/tests.rs) check ancestry across modules,
+- [Program](../../compiler/src/program/tests.rs), [symbol](../../compiler/src/symbol/tests.rs)
+  and [body tests](../../compiler/src/body_typer/tests.rs) check ancestry across modules,
   cached misses, shadowing, aliases, clone isolation and multiple concrete
   types for one expression.
 - In unit test builds the planner compares indexed policy answers with

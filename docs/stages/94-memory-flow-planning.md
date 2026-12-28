@@ -1,6 +1,6 @@
 # 94 — Scope planning and conditional return storage
 
-[MemoryPlanner::plan](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner.rs) builds one physical plan
+[MemoryPlanner::plan](../../compiler/src/memory/planner.rs) builds one physical plan
 per concrete `BodyKey`. A branch selects instructions in that same plan.
 The caller supplies storage before entering the callee and receives the
 selected binding after the callee has completed its exit actions.
@@ -11,7 +11,7 @@ selected binding after the callee has completed its exit actions.
 declaration can produce several instructions. Only the instruction that
 performs the initialization consumes the declaration's storage update.
 
-[Flow preparation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/flow.rs) visits the saved
+[Flow preparation](../../compiler/src/memory/planner/flow.rs) visits the saved
 graph from entry in depth-first order. It processes child scopes as reached,
 keeps shared continuations once and stops revisiting blocks at back-edges.
 A fresh execution of a block can create a fresh reservation instance.
@@ -35,7 +35,7 @@ reservation schedules at a shared execution point.
 
 ## State and publication
 
-[ScopeStack](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/scope.rs) indexes entry reservations
+[ScopeStack](../../compiler/src/memory/planner/scope.rs) indexes entry reservations
 by `ScopeInstance`, construction reservations by proof step and resident
 addresses by reservation. The shared address table maps values to places.
 `ScopeRange` records the entry mark and the current top symbolically.
@@ -47,7 +47,7 @@ use the same check. A suspended scope remains live. Cleanup and restitution
 retain their original proof coordinates and order.
 
 After resolving supplied destinations, linked storage and future requirements,
-the planner freezes the following tables in [BodyMemoryPlan](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/mod.rs).
+the planner freezes the following tables in [BodyMemoryPlan](../../compiler/src/memory/mod.rs).
 
 - `blocks[block].instructions[index]` and `terminator` contain the ordered
   executable reservations and releases. Step indices keep every corresponding
@@ -62,7 +62,7 @@ the planner freezes the following tables in [BodyMemoryPlan](https://github.com/
   release on that call's return. The list follows reservation order.
 
 A call can also install storage into an existing input while returning unit.
-[Requirement linking](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/owned.rs) charges the additional
+[Requirement linking](../../compiler/src/memory/planner/owned.rs) charges the additional
 storage to the input's existing reservation when all witnesses agree on that
 local holder. Distinct calls keep their invocation paths. This rule cannot
 infer storage reuse across a loop or pick one of several possible input roots.
@@ -81,8 +81,8 @@ fn choose(x: i64, y: i64) Item {
 Both values must exist for the comparison. The caller reserves two slots.
 The callee constructs directly in them, evaluates the comparison once,
 finalizes the unselected value and transfers the survivor's binding.
-[Lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/lower.rs) emits `ReleaseUnselected` after the
-call. [C++ emission](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/cpp.rs) checks the selected stack and
+[Lowering](../../compiler/src/backend/lower.rs) emits `ReleaseUnselected` after the
+call. [C++ emission](../../compiler/src/backend/cpp.rs) checks the selected stack and
 slot against the supplied resources before releasing anything. Equal numeric
 addresses alone cannot identify a reservation. The release runs no destructor.
 
@@ -113,10 +113,10 @@ cargo test --test evolving -- physical_interference one_declared_result
 cargo test --test backend -- conditional_result_cleanup conditional_returns_use caller_reserves_distinct forwarded_result_choices async_return_choices known_variant_return linked_requirements_forward_through_input_calls constructs_and_reads_fixed branch_initialization_and_repeated evolving_loop_reentry
 ```
 
-[Planner tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/result_tests.rs) check address identity,
+[Planner tests](../../compiler/src/memory/result_tests.rs) check address identity,
 uncommitted reservations, both cursor outcomes, shared destinations, nested
 forwarding, repeated exits, scalar updates and input restitution.
-[Native tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_composites.rs) compare live
+[Native tests](../../tests/support/backend_composites.rs) compare live
 candidates and exercise both selections. The cleanup trace `XAXXBX` marks
 destruction with `X` and the caller's first observation with `A` or `B`.
 Each unselected value ends before its marker and each survivor ends after it.

@@ -3,7 +3,7 @@
 **Status** — Growing sequence providers are implemented through native
 execution. Single-value and fixed-array targets are approved for future
 implementation. See
-[Stage 114](docs/stages/114-storage-providers.md) for the data flow, tests
+[Stage 114](../docs/stages/114-storage-providers.md) for the data flow, tests
 and limits on items that require individual lifetime tracking.
 
 ## Construction and ownership
@@ -124,7 +124,7 @@ through a provider remains open.
 
 ## Vector implementation
 
-The installed [std::Vector](stdlib/src/collections.crb) is a provider.
+The installed [std::Vector](../stdlib/src/collections.crb) is a provider.
 Vector computes the byte offset from the initialized count. It needs no
 separate cursor, address manipulation or `unchecked` block.
 
@@ -207,9 +207,9 @@ the value, the synchronization state and the descriptors separately.
 This supersedes the earlier mutex storage provider, separate `SharedMutex`,
 and last-release counter designs, including older examples in the
 [placement notes](MEMORY_ALLOCATION.md#471-scope-bound-mutex-storage) and
-[async API notes](docs/design/stdlib-async.md). The installed
-[blocking](stdlib/src/sync/mutex.crb) and [async](stdlib/src/sync/asyn/mutex.crb)
-implementations still use the integer-only [native gate](stdlib/native/runtime/include/corbo/sync.hpp).
+[async API notes](../docs/design/stdlib-async.md). The installed
+[blocking](../stdlib/src/sync/mutex.crb) and [async](../stdlib/src/sync/asyn/mutex.crb)
+implementations still use the integer-only [native gate](../stdlib/native/runtime/include/corbo/sync.hpp).
 
 ```corbo
 let value = 40;
@@ -569,7 +569,7 @@ struct AsyncLock {
 ```
 
 The `async_leave` helper calls `leave()` on the inline async lock. The wait operation uses the existing
-[runtime poll and wake interface](stdlib/native/runtime/include/corbo/runtime.h).
+[runtime poll and wake interface](../stdlib/native/runtime/include/corbo/runtime.h).
 Its proposed typed behavior is as follows.
 
 1. Keep the state and the receiver live through the complete attempt. Initialize one waiter at a stable address.
@@ -648,10 +648,10 @@ reservation and byte offset. Removing the item finalizes it before releasing
 the child and retiring the slot metadata. This permits repeated construction
 without sharing one backing reservation among live items. Scoped receipts
 and other outstanding external identities still require individual evidence.
-See [Stage 115](docs/stages/115-stdlib-completion.md) for the review decisions.
+See [Stage 115](../docs/stages/115-stdlib-completion.md) for the review decisions.
 The existing raw sequence operation `[T].push(value)` retains its own
-contract. The [raw sequence reproducer](docs/reproducers/std-freeze/clients/repeat.crb)
-and the [Vector loop](stdlib/tests/vector.crb) exercise different operations.
+contract. The [raw sequence reproducer](../docs/reproducers/std-freeze/clients/repeat.crb)
+and the [Vector loop](../stdlib/tests/vector.crb) exercise different operations.
 
 ## Acceptance checks
 

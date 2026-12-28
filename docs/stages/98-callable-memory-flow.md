@@ -19,7 +19,7 @@ body. The caller supplies two slots before the call. The executed return
 selects one. Cleanup precedes reclamation of any unused slot. A hole below
 a live slot cannot rewind the cursor.
 
-The [walker](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/flow.rs) uses a stack of frames.
+The [walker](../../compiler/src/memory/planner/flow.rs) uses a stack of frames.
 Each frame holds its block cursor, pending successors and evolving state.
 It starts at main when present, then covers remaining concrete roots.
 An invocation suspends the current frame at its continuation. The first
@@ -65,7 +65,7 @@ specialization cannot select this body's local slot by coincidence.
 
 The walker indexes visits by flow coordinate when it opens a frame. At a
 witnessed instruction, `Frame::apply` resolves the AST mutation and passes
-it directly to [FlowState::apply](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/state.rs).
+it directly to [FlowState::apply](../../compiler/src/memory/planner/state.rs).
 A batch runs in order. The next instruction sees the updated symbolic
 state. The schedule retains the mutation for inspection. There is no queue
 of AST mutations to replay at the end of the function.
@@ -96,8 +96,8 @@ backend consumed the operations separately. The physical event stream now
 records only scope entry, reserve, pin, unpin, component binding, release
 and reset. Each cancellation outcome retains its own settlement. An empty
 settlement never suppresses a finalizer. The backend executes cleanup
-before releasing the selected storage. See [lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/lower.rs)
-and [cancellation tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_async.rs).
+before releasing the selected storage. See [lowering](../../compiler/src/backend/lower.rs)
+and [cancellation tests](../../tests/support/backend_async.rs).
 
 Both `StepPlan` and `SequenceInsertion` use `MemoryLocation`. The indices
 in `InstructionMemoryPlan.steps` select entries in this body's own memory

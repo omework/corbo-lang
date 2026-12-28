@@ -9,9 +9,9 @@ resources. It never invokes a parser, resolver, type analyzer or ownership runne
 to reconstruct missing work. Failed planning remains transactional; stale resources
 remain hidden after upstream invalidation.
 
-The implementation is in [fallback selection](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/fallback.rs),
-[ordinary dependency instantiation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/owned.rs), and
-[bounded ABI forwarding](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/address.rs). It does not add a language
+The implementation is in [fallback selection](../../compiler/src/memory/planner/fallback.rs),
+[ordinary dependency instantiation](../../compiler/src/memory/planner/owned.rs), and
+[bounded ABI forwarding](../../compiler/src/memory/address.rs). It does not add a language
 operation or a constructor/assignment-specific ownership validator.
 
 ## Storage problem
@@ -151,7 +151,7 @@ C++ emitter here. The constant policy remains **provisional and to be challenged
 
 ## Tests
 
-[Fallback tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/fallback_tests.rs) cover successive and branching
+[Fallback tests](../../compiler/src/memory/fallback_tests.rs) cover successive and branching
 replacement, generic result wrappers, composed tuples, repeated helper calls,
 input forwarding, nested scopes and results, persistent async frames, nested
 sequence regions with caller/body capacity overrides, guard preservation,
@@ -160,7 +160,7 @@ Numeric executions exercise ordinary reserve/release, bounded accesses and page
 reclamation; tests check link updates before reclamation and release dependents before their owner.
 
 The original rejected-replacement regression in
-[memory tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/tests.rs) now requires a successful linked plan
+[memory tests](../../compiler/src/memory/tests.rs) now requires a successful linked plan
 while retaining the exact immutable ownership resource.
 
 

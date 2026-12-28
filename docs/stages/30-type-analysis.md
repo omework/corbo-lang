@@ -67,7 +67,7 @@ the source never calls `v.index(i)` explicitly. The queue binds the receiver's
 generic arguments and schedules that method through the ordinary body queue.
 It does this again for index uses inside a specialized generic body. Repeated
 uses share one body per concrete key. Built-in sequence indices have no
-method to schedule. See the [body tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/body_typer/tests.rs).
+method to schedule. See the [body tests](../../compiler/src/body_typer/tests.rs).
 
 ## Shared type shapes
 

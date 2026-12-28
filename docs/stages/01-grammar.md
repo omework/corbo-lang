@@ -1,7 +1,7 @@
 # 01 — Grammar preparation
 
-Implementation: [grammar.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/grammar.rs).
-Language grammar: [corbo.ebnf](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf).
+Implementation: [grammar.rs](../../compiler/src/grammar.rs).
+Language grammar: [corbo.ebnf](../../compiler/src/corbo.ebnf).
 
 ## Interface and lifetime
 
@@ -87,7 +87,7 @@ admits two distinct complete CSTs can still fail later with `ParseError::Ambiguo
 ## Tests
 
 Grammar parsing, normalization, classification and index tests live in
-[grammar.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/grammar.rs).
+[grammar.rs](../../compiler/src/grammar.rs).
 
 ```sh
 cargo test grammar::

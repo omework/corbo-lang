@@ -1,7 +1,0 @@
-fn main() {
-    let result = {
-        let mut local = Pool<i32>::new(1);
-        local.new(42) // Refusé : local ne survit pas à ce bloc.
-    };
-    print(*result);
-}

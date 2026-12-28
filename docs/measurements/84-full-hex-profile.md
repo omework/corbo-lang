@@ -110,11 +110,11 @@ It requires no language change or new ownership rule.
 
 ## Artifacts and deferred questions
 
-- [Machine-readable timing/provenance](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/84-full-hex-current-stage-times.json)
-- [Complete timing and resource-stat log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/84-full-hex-current-stage-times.stderr.log)
-- [Sampling commands and active-stage coordinates](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/84-full-hex-samples.json)
-- [Ownership sampled stacks, demangled](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/84-full-hex-ownership.demangled.txt)
-- [Memory sampled stacks, demangled](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/84-full-hex-memory.demangled.txt)
+- [Machine-readable timing/provenance](84-full-hex-current-stage-times.json)
+- [Complete timing and resource-stat log](84-full-hex-current-stage-times.stderr.log)
+- [Sampling commands and active-stage coordinates](84-full-hex-samples.json)
+- [Ownership sampled stacks, demangled](84-full-hex-ownership.demangled.txt)
+- [Memory sampled stacks, demangled](84-full-hex-memory.demangled.txt)
 - [Deferred design questions](../design/deferred-contract-questions.md)
 
 Further language/API questions are recorded for later discussion. They do not

@@ -66,7 +66,7 @@ observed with Inactive, because the stored Item still possesses counter.
 Removing observed makes the append implementation pass: collection finalization
 restitutes counter before restored. All three are assertions in
 `same_signature_append_or_destroy_has_different_contained_restitution_effects`
-in `src/ownership/integration_tests.rs`.
+in `compiler/src/ownership/integration_tests.rs`.
 
 This example uses the approved push(retain item) contract and appends a new cell.
 It does not replace an already acquired element, make a permanent move out of an

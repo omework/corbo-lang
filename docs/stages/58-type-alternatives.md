@@ -1,11 +1,11 @@
 # Explicit allowed-type constraints
 
-Implementation: [grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf),
-[annotation AST](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/annotations.rs),
-[generic declaration registration](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/generics.rs),
-[declaration types](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/type_resolver.rs),
-[saved restrictions](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/signatures.rs) and
-[shared constraint checking](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/feature_ops.rs).
+Implementation: [grammar](../../compiler/src/corbo.ebnf),
+[annotation AST](../../compiler/src/ast/annotations.rs),
+[generic declaration registration](../../compiler/src/resolver/generics.rs),
+[declaration types](../../compiler/src/type_resolver.rs),
+[saved restrictions](../../compiler/src/types/signatures.rs) and
+[shared constraint checking](../../compiler/src/types/feature_ops.rs).
 
 ## Syntax and meaning
 

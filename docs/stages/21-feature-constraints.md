@@ -1,10 +1,10 @@
 # Feature constraint checking within type resolution
 
-Implementation: [feature_checker.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/feature_checker.rs),
-[types/features.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/features.rs),
-[types/selection.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/selection.rs) and
-[program/types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/types.rs) and
-[types/info.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/info.rs).
+Implementation: [feature_checker.rs](../../compiler/src/feature_checker.rs),
+[types/features.rs](../../compiler/src/types/features.rs),
+[types/selection.rs](../../compiler/src/types/selection.rs) and
+[program/types.rs](../../compiler/src/program/types.rs) and
+[types/info.rs](../../compiler/src/types/info.rs).
 
 ## Input and execution
 
@@ -184,7 +184,7 @@ pub fn check_features(program: &mut Program) -> Result<(), Vec<FeatureError>> {
 ```
 
 The [full pipeline](README.md) calls this explicitly after partial resolution.
-[Tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/feature_checker/tests.rs) cover concrete and abstract proofs,
+[Tests](../../compiler/src/feature_checker/tests.rs) cover concrete and abstract proofs,
 Self, correlated substitutions, static and generic methods, stronger bounds,
 async/type/contract mismatches, whole alternatives, dependent signatures, visibility,
 new partial contexts, nested materialized types, finite recursive types, explicit

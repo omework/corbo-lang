@@ -27,7 +27,7 @@ the cause of that increase.
 
 The [previous measurement](109-placement-queries.md) reported 843.300 ms
 for planning. The comparison above uses a fresh baseline with the same
-compiler binary, commit `19c07c0`. The [raw results](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/110-storage-mutations.json)
+compiler binary, commit `19c07c0`. The [raw results](110-storage-mutations.json)
 include both compiler hashes, fixture hashes and individual stage times.
 
 ## Where the remaining flow time goes

@@ -1,6 +1,6 @@
 # 32 — Validated ownership transitions
 
-Implementation: [ownership/engine.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/engine.rs).
+Implementation: [ownership/engine.rs](../../compiler/src/ownership/engine.rs).
 Input is the [state representation](31-ownership-state.md), existing semantic
 types and the existing symbol/scope table. No operation recognizes AST syntax.
 
@@ -83,7 +83,7 @@ and its compiled effect graph; the finalizer rereads metadata changed by cleanup
 
 ## Tests and boundary
 
-[validation_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests.rs) checks positive and
+[validation_tests.rs](../../compiler/src/ownership/validation_tests.rs) checks positive and
 negative primitive transitions, exact state changes, rollback of identities,
 partial siblings, nested restrictions, retain, composition, dynamic selection,
 and recursive finalization. Run `cargo test ownership::validation_tests`.

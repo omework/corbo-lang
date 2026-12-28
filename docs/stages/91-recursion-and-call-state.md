@@ -1,6 +1,6 @@
 # 91 — Recursive proofs and ownership state after a call
 
-The entry point is [OwnershipAnalyzer::resolve](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis/mutations.rs).
+The entry point is [OwnershipAnalyzer::resolve](../../compiler/src/ownership/analysis/mutations.rs).
 It consumes the prepared callable graph and input shapes. It publishes only
 after local validation, call binding, return conformance, recursive closure
 and finalizer discharge have succeeded. These checks use the same evolving
@@ -35,11 +35,11 @@ call. The runtime can execute any number of iterations.
 1. Main-first levels collect each concrete body and each invocation separately.
    Ordinary callers use the declared signature. Calls between recursive bodies
    begin with an explicit `ContractBottom` assumption.
-2. [The cycle solver](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis/mutations/cycles.rs) freezes
+2. [The cycle solver](../../compiler/src/ownership/analysis/mutations/cycles.rs) freezes
    one generation of models. Each cyclic body runs its own prepared mutations
    against that generation. A call never enters its callee's graph. Each
    validation has its own identity namespace.
-3. [Continuation binding](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/continuation.rs) imports
+3. [Continuation binding](../../compiler/src/ownership/evolving/continuation.rs) imports
    the union of reachable exits. It jointly binds Boolean values, tag predicates
    and input dispositions to the actual arguments before their contents change.
    The shared `bind_when` equation imposes equality only under the operand's
@@ -67,7 +67,7 @@ all actual local runs.
 
 A value predicate answers a question about current contents. The conditional
 owner stack answers who can use a storage region and who gets it back.
-[Signature application](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/signature_effects.rs)
+[Signature application](../../compiler/src/ownership/evolving/signature_effects.rs)
 freezes the input predicates for the receipt before it changes current ones.
 
 | Resource | Effect on the continuing guard |
@@ -106,10 +106,10 @@ The global `datastack.region_size` and nearest local `stack_region.max_size`
 configure the backing space. A default sequence starts with zero initialized
 items in either region. Reading index 0 before the first push is out of bounds.
 
-During [ownership preparation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis.rs), an empty
+During [ownership preparation](../../compiler/src/ownership/analysis.rs), an empty
 parameterless `new() {}` with direct sequence fields and no result clause
 uses the same saved construction mapping as compiler-generated variants.
-[Signature application](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving_flow/signatures.rs) applies
+[Signature application](../../compiler/src/ownership/evolving_flow/signatures.rs) applies
 the mapping through the ordinary initialization primitives. Each direct field
 receives its own zero count. The constructor still gets its own local proof.
 No call site walks the constructor body or computes a physical region size.
@@ -140,7 +140,7 @@ and `sequence_scalar_reads_and_disjoint_element_ranges_keep_partial_availability
 The other failures are in 20 memory tests and one backend test.
 
 The two ownership regressions above were subsequently fixed in OWN-084.
-The [source tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/integration_tests.rs) also exercise a
+The [source tests](../../compiler/src/ownership/integration_tests.rs) also exercise a
 local capacity override, independent fields, an index at the initialized end
 and a constructor that inserts an item. Exact composite selection after a
 genuinely unknown prefix remains unresolved. The ownership check for
@@ -155,7 +155,7 @@ This change leaves the field-placement question open.
 
 ## Call results across independent body proofs
 
-The [interface preparation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis/interfaces.rs)
+The [interface preparation](../../compiler/src/ownership/analysis/interfaces.rs)
 works from typed flow slots before main-first scheduling. It records two
 facts that the caller can use without entering the callee.
 
@@ -168,12 +168,12 @@ facts that the caller can use without entering the callee.
 * An operation requiring a position can depend on several calls.
   For `let part := pass(pass(first(item)));`, follow whole-slot acquisitions
   and single whole-input forwarding contracts backward. Each marked call must
-  satisfy the [position check](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis/mutations/result_requirements.rs)
+  satisfy the [position check](../../compiler/src/ownership/analysis/mutations/result_requirements.rs)
   on every returning path. If `first` can return a fresh item, the check
   fails even when both `pass` calls return their inputs. Optional independent
   results stay legal when the operation does not require a position.
 
-The [output binder](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/call_proof_binding/outputs.rs) keeps
+The [output binder](../../compiler/src/ownership/call_proof_binding/outputs.rs) keeps
 the full source path on a narrowed byte result. For a selection inside
 `self.second` it binds the existing storage of `self.second` and preserves
 the exact evaluated selection ID or interval. Only byte selections may

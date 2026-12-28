@@ -12,10 +12,10 @@ ctest --test-dir build/runtime --output-on-failure
 
 Include `corbo/runtime.h` and link `corbo_runtime` plus the platform thread/C++
 libraries. CMake propagates the required linkage. ABI version is currently **5**;
-this is independent of the sibling project's runtime ABI. Public runtime records
+the compiler embeds these sources at build time. Public runtime records
 are opaque capabilities and callback metadata, not language object layouts.
 
-`cargo test --manifest-path ../corboc-rs/Cargo.toml --test runtime` also compiles and executes the native tests on Unix (requires a
+`cargo test --test runtime` also compiles and executes the native tests on Unix (requires a
 C++17 compiler; `CXX` selects its executable). CMake additionally checks a genuine
 C caller. Explicit `SDKROOT` is honored on macOS. If an installed Apple linker
 cannot read a newer default SDK's TAPI format, the Rust harness can select a

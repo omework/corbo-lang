@@ -77,12 +77,12 @@ future work. Ordinary declared enum layout tests remain separate from this model
 
 ## Verification
 
-Eight primitive tests in src/types/error_sets/tests.rs cover union normalization,
+Eight primitive tests in compiler/src/types/error_sets/tests.rs cover union normalization,
 source-site preservation, indirect and seedless cycles, handled local errors,
 context/cause propagation, repeated causal types, concrete generic contexts,
 nominal identity and transactional failure.
 
-Four resource tests in src/error_inference/tests.rs cover publication with saved
+Four resource tests in compiler/src/error_inference/tests.rs cover publication with saved
 Program identities, read-only getters, prerequisites/body contexts, invalid
 facts, dependency invalidation and preservation of existing proofs on failure.
 Their equations are supplied explicitly: these tests do not claim that Corbo

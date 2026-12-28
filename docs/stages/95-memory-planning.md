@@ -32,7 +32,7 @@ endpoints needed for unwind and cancellation.
    candidate. Only the actual endpoints can establish a release or new link.
    The same rule works for back edges and branches that skip observations.
 
-[ScopeStack](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/scope.rs) looks up each affected
+[ScopeStack](../../compiler/src/memory/planner/scope.rs) looks up each affected
 reservation by address and includes reservations created on this step.
 The creation index covers a value constructed and ended within one operation.
 A release requires that the reservation was live or created here and that
@@ -69,7 +69,7 @@ On success the wrapper can end before the returned item. Its payload
 denotes the caller's existing input. The alternative construction has
 separate result storage. Both exit witnesses remain in the plan.
 
-[Component binding](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/bindings.rs) uses the resolved
+[Component binding](../../compiler/src/memory/planner/bindings.rs) uses the resolved
 call's output paths, logical components and actual input storage. A static
 substitution requires agreement on one typed address. A membership without
 a path, competing origins, constants and missing alternatives cannot justify
@@ -83,7 +83,7 @@ If accepted, the containing reservation can start before its constructor.
 A temporary input keeps its original location. Bindings follow final
 placement changes, including linked fallback. There is no payload relocation.
 
-The [metadata pass](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/ownership_metadata.rs) checks the
+The [metadata pass](../../compiler/src/backend/ownership_metadata.rs) checks the
 written path before invalidating an ancestor's disposition. An unchanged
 ancestor requires equivalent guarded modes in both directions. A successful
 return from a closed activation with no incoming owners can settle a local
@@ -104,7 +104,7 @@ fn forward(store: Store) {
 ```
 
 `append` owns the insertion instruction. Its actual element must survive
-the call. [Requirement linking](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/owned.rs) follows
+the call. [Requirement linking](../../compiler/src/memory/planner/owned.rs) follows
 the formal input to the holder. A local holder supplies the reservation.
 An external holder forwards the requirement through its physical input,
 result or frame. Each projected step records the parent place, concrete
@@ -127,7 +127,7 @@ contents check. The planner cannot supply missing ownership evidence.
 ## 4. Keep every deferred result slot
 
 A single logical await result can have multiple co-live physical candidates.
-[DeferredResult](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/mod.rs) keeps caller identities in
+[DeferredResult](../../compiler/src/memory/mod.rs) keeps caller identities in
 `outputs` and maps each fresh producer witness to its supplied place in
 `supplied_returns`. The latter exists even before the first poll. A result
 acquired from an input keeps the input binding. A unit completion needs no
@@ -154,23 +154,23 @@ ends before the new binding is installed. A method, including `clean`, holds
 `self` temporarily. Testing the whole receiver's definitive flag would skip
 the old leaf's cleanup.
 
-[Callback lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/lower/callbacks.rs) reads the target of
+[Callback lowering](../../compiler/src/backend/lower/callbacks.rs) reads the target of
 the saved assignment or replacement. For an acquired target it uses the
 selected predecessor and keeps the receipt comparison. The
-[compiler recipe](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/lower/ownership.rs) covers the retiring
+[compiler recipe](../../compiler/src/backend/lower/ownership.rs) covers the retiring
 position and every component below it on the path to the callback. The full
 place still supplies the enum tag guards. An unrelated callback or ordinary
 scope exit retains the checks from the slot root.
 
 ### Extraction
 
-The [unpack primitive](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/unpack.rs) cleans the
+The [unpack primitive](../../compiler/src/ownership/evolving/unpack.rs) cleans the
 wrapper, transfers selected children and ends the remaining contents.
 A typed whole-value finalizer walks the contents visible before the
 instruction. Calling it for a dismantled wrapper would finalize the children
 that are about to survive in new bindings.
 
-[Callback preparation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/ownership_metadata.rs) checks the
+[Callback preparation](../../compiler/src/backend/ownership_metadata.rs) checks the
 saved source positions of moves in the same step. If a move leaves a strict
 descendant of the ending position under a compatible guard, preparation
 keeps the individual cleanup actions for that wrapper and its remaining
@@ -188,12 +188,12 @@ cargo test --test evolving -- physical_interference one_declared_result
 cargo test --test backend -- inserted_items_outlive appended_composites finite_scalar_cells question_failure_payloads composite_parameters_methods return_source_alternatives scalar_arithmetic_calls generated_await async_return_choices conditional_result_cleanup
 ```
 
-The [lifetime oracle](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/lifetime_query_tests.rs)
+The [lifetime oracle](../../compiler/src/memory/planner/lifetime_query_tests.rs)
 compares both traversal directions with exhaustive guarded observations.
-[Enum tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/binding_tests.rs) check that guarded payloads
+[Enum tests](../../compiler/src/memory/binding_tests.rs) check that guarded payloads
 require the corresponding active variant. The numeric tests check both direct
 and factory-supplied slots, including rejected capture selections. The
-[native sequence tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_sequences.rs) observe
+[native sequence tests](../../tests/support/backend_sequences.rs) observe
 stable addresses, restored element updates and exactly-once cleanup.
 The trace `AXX` records the caller observing two live items before their
 two cleanup callbacks.
@@ -228,7 +228,7 @@ The [CORE-07 fixture migration](92-definitive-fields.md#backend-fixtures)
 removed the 26 field rejections and exposed four later failures. The two
 native cleanup failures now pass. The replacement and propagation examples
 produced the same traces in debug CLI builds and optimized native tests.
-The [additional native tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_composites.rs)
+The [additional native tests](../../tests/support/backend_composites.rs)
 verify replacement through a temporary method receiver and separate
 destruction of unpacked tuple children.
 
@@ -246,21 +246,21 @@ and installs them in reverse order. A forwarding method returns the
 constructor's result. The caller needs a destination for each original
 value before either is constructed.
 
-1. The [output binder](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/call_proof_binding/outputs.rs)
+1. The [output binder](../../compiler/src/ownership/call_proof_binding/outputs.rs)
    saves the holder position when it visits a guarded resource membership.
    A result created inside the forwarding body can have no matching caller
    input. Its projection then names the enclosing result's actual binding
    under the same return event and covering holder guard. The empty relative
    path records membership only. The member keeps its separate storage ID
    and construction witness.
-2. [Component placement](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/bindings.rs) follows the
+2. [Component placement](../../compiler/src/memory/planner/bindings.rs) follows the
    saved invocation and component path through each forwarding body. It
    checks the logical slot identity, the nested formal input and its actual
    storage against the forwarding body's entry origins. Every applicable
    witness must agree. Cycles, missing identities and conflicting choices
    yield no static source. The existing placement checks still decide
    whether a retained root can use the destination.
-3. [Runtime metadata](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/ownership_metadata.rs) uses covered
+3. [Runtime metadata](../../compiler/src/backend/ownership_metadata.rs) uses covered
    retain actions to determine whether a disposition update is needed.
    For a conditional update it compares the original address-tagged modes
    to find the runtime witness, preserving the selected producer. An enum

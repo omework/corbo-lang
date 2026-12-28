@@ -1,11 +1,11 @@
 # 10 — Symbol resolution
 
-Implementation: [resolver.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver.rs).
-Type/member registration: [declarations.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/declarations.rs).
-Qualified lookup: [paths.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/paths.rs).
-Type-name lookup: [named_types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/named_types.rs).
-Result storage: [ResolutionTable](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/symbol/resolution.rs) and
-[Program](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program.rs).
+Implementation: [resolver.rs](../../compiler/src/resolver.rs).
+Type/member registration: [declarations.rs](../../compiler/src/resolver/declarations.rs).
+Qualified lookup: [paths.rs](../../compiler/src/resolver/paths.rs).
+Type-name lookup: [named_types.rs](../../compiler/src/resolver/named_types.rs).
+Result storage: [ResolutionTable](../../compiler/src/symbol/resolution.rs) and
+[Program](../../compiler/src/program.rs).
 
 ## Entry point and publication contract
 
@@ -252,7 +252,7 @@ path. For a bare constructor call the callable resolver gets the generic
 parameters from the enum in the saved variant signature. Argument and expected
 result types drive ordinary inference, including `Ok(None)` in a function
 returning `Result<Option<i64>, i64>`. An unconstrained type argument can still
-require an explicit type. See the [package tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs)
+require an explicit type. See the [package tests](../../tests/packages.rs)
 for native execution with both enum types and nested patterns.
 
 No expression types, call arity, move availability, ownership contracts or
@@ -261,23 +261,23 @@ resolve as a call target; a later type check must establish that it is callable.
 
 ## Tests
 
-[resolver/tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests.rs) exercises forward/recursive
+[resolver/tests.rs](../../compiler/src/resolver/tests.rs) exercises forward/recursive
 calls, parameters, tuple bindings, declaration order, shadowing, closure captures,
 loop/condition/pattern scopes, assignment and ownership targets, diagnostics,
 transactional failure and deterministic reruns.
 
-[tests/declarations.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/declarations.rs) covers struct
+[tests/declarations.rs](../../compiler/src/resolver/tests/declarations.rs) covers struct
 and enum registration, member isolation, enum parameters, local type shadowing,
 method lexical scopes and receivers, associated constants, duplicate diagnostics,
 declaration identity and repeatable member-scope links.
 
-Additional tests cover [qualified paths](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/paths.rs),
-[top-level constants](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/constants.rs),
-[modules/imports](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/imports.rs),
-[generic annotations](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/generics.rs),
-[target selection](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/conditional.rs) and
-[visibility](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/visibility.rs).
-[Named-type tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/named_types.rs) cover type-position
+Additional tests cover [qualified paths](../../compiler/src/resolver/tests/paths.rs),
+[top-level constants](../../compiler/src/resolver/tests/constants.rs),
+[modules/imports](../../compiler/src/resolver/tests/imports.rs),
+[generic annotations](../../compiler/src/resolver/tests/generics.rs),
+[target selection](../../compiler/src/resolver/tests/conditional.rs) and
+[visibility](../../compiler/src/resolver/tests/visibility.rs).
+[Named-type tests](../../compiler/src/resolver/tests/named_types.rs) cover type-position
 bindings, recursive types, nested arguments, Self, local order, visibility,
 transactional failure and retained source origins.
 

@@ -62,7 +62,7 @@ continue. The application chooses a provider at each call site.
 ## Partial inputs across suspension
 
 A generated Future uses the base input type in its identity. Its stored
-capture can have a narrower type. The [layout lookup](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/layout.rs)
+capture can have a narrower type. The [layout lookup](../../compiler/src/memory/layout.rs)
 matches the declaration, generic arguments and output, then compares each
 ordered capture field with the corresponding concrete body parameter. Both
 memory planning and backend lowering read this same layout. Comparing the
@@ -76,7 +76,7 @@ After join, indexing and removal use the original backing region.
 
 ## Choosing storage before construction
 
-The [planner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/executions.rs) uses resolved call inputs,
+The [planner](../../compiler/src/memory/planner/executions.rs) uses resolved call inputs,
 consuming waits, flow edges and existing physical roots. A wait must occur on
 every continuation before leaving the scope or starting another occurrence.
 The analysis grows a set of proven blocks from waits backwards. Unknown cycles

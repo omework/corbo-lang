@@ -155,7 +155,7 @@ of RAM. A task workspace is opened lazily on its first poll and keeps that capac
 and mapping across suspension/migration. Default poll workers start lazily on first
 spawn. Blocking tasks run on separate dedicated threads.
 
-[Rust RuntimeConfig::from_program](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/runtime.rs) reads the current saved
+[Rust RuntimeConfig::from_program](../../compiler/src/runtime.rs) reads the current saved
 selected entry module's datastack policy without invoking memory planning or querying the compiler
 host. It leaves native defaults as zero; explicitly configured zero source capacity
 rejects. Region capacities and nearest-block overrides remain saved per-reservation
@@ -243,7 +243,7 @@ providers independently at each launch.
 
 See the [runtime build guide](../../stdlib/native/runtime/README.md). CMake builds a standalone
 static library, a native regression executable and a genuine C ABI caller.
-[Cargo integration tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/runtime.rs) build and run the native suite,
+[Cargo integration tests](../../tests/runtime.rs) build and run the native suite,
 exercise fatal failures in subprocesses, and compare actual cursor/backing
 transitions with the shared CursorModel using the actual OS page size.
 

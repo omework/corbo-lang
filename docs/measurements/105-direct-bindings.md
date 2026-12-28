@@ -103,7 +103,7 @@ and publication outside the individually timed queries.
 
 Follow the [paired build instructions](104-address-coverage.md#reproduction)
 with the same fixture in a fresh directory for each build. The suite
-finished before measurement began. The [raw observations](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/105-direct-bindings.json)
+finished before measurement began. The [raw observations](105-direct-bindings.json)
 include the compiler hash, input hashes, inclusive and self timings,
 instrumented counts, native hashes and exit codes. The baseline revision
 in that file is the parent of the working tree measured here.

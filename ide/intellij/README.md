@@ -12,7 +12,7 @@ compiler installed on your machine.
    enabled. Automatic compiler services need the platform's
    [LSP module](https://plugins.jetbrains.com/docs/intellij/language-server-protocol.html).
    Builds without that module can still load the grammar.
-2. Install [corboc](https://github.com/omework/corboc-rs#how-to-install).
+2. Install [corboc](../../compiler/README.md#how-to-install).
    If you previously added a Corbo bundle or language server by hand, disable
    those duplicate registrations.
 3. In **Settings → Plugins**, open the gear menu, choose **Install Plugin from

@@ -1,6 +1,6 @@
 # Generic annotation declaration registration
 
-Implementation: [resolver/generics.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/generics.rs).
+Implementation: [resolver/generics.rs](../../compiler/src/resolver/generics.rs).
 
 Annotations are processed in source order in their owner's generic scope:
 
@@ -63,8 +63,8 @@ block, then restores the outer feature's T. Leaving the outer feature restores
 the enclosing struct/enum, or no owner for a free function. Signature traversal
 reads existing AST/CST data and creates no replacement declarations.
 
-Tests: [generics.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/generics.rs) and
-[feature_self.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/feature_self.rs).
+Tests: [generics.rs](../../compiler/src/resolver/tests/generics.rs) and
+[feature_self.rs](../../compiler/src/resolver/tests/feature_self.rs).
 
 ```sh
 cargo test resolver::tests::generics

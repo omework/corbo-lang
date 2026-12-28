@@ -3,7 +3,7 @@
 Compared `56bdb2e2eb` with the [Stage 96 planner](../stages/96-flow-memory-state.md).
 The unchanged client, hex codec and Result module went through the normal
 build pipeline. Both binaries exited with **42**. Their SHA-256 digests
-match. The [measurement data](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/100-flow-memory.json) includes
+match. The [measurement data](100-flow-memory.json) includes
 the input and executable digests, host, per-stage call counts, inclusive
 times and self times in nanoseconds.
 
@@ -49,6 +49,6 @@ Use the [same staged fixture and build commands](99-memory-planning.md#reproduce
 in each checkout. Use Cargo's dev compiler and the default native profile
 on the same machine. Let other builds and tests finish first. Pass the
 contents of each timings.log to `parse_timings` in the
-[stage timer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-time-hex-stages.py). Compare its grouped `inclusive_ns`
+[stage timer](80-time-hex-stages.py). Compare its grouped `inclusive_ns`
 for compilation and memory. Check that the generated binary returns 42
 and neither former preparation timer appears in the new log.

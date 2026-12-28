@@ -133,7 +133,7 @@ framing conflicts, malformed lines, invalid chunks and forbidden trailers.
 
 All eight HTTP clients passed natively on macOS, including the negative
 compilation checks run by http_limits. The minimal
-[nested handle client](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/nested_handle.crb)
+[nested handle client](../reproducers/std-freeze/clients/nested_handle.crb)
 also compiled and exited 42 independently of HTTP.
 
 ## Related migration checks

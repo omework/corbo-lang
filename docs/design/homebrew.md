@@ -17,7 +17,7 @@ bin/corboc
 share/corbo/stdlib/src/
 ```
 
-The [package loader](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/package/graph.rs) already searches this layout
+The [package loader](../../compiler/src/package/graph.rs) already searches this layout
 relative to the resolved executable. The formula test should check a program
 that imports std through the linked executable with `CORBO_STDLIB_DIR` unset.
 

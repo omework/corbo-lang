@@ -1,7 +1,7 @@
 # Conditional compilation during resolution
 
-Implementation: [program/target.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/target.rs) and
-[resolver/conditional.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/conditional.rs).
+Implementation: [program/target.rs](../../compiler/src/program/target.rs) and
+[resolver/conditional.rs](../../compiler/src/resolver/conditional.rs).
 
 ## Input and target
 
@@ -68,7 +68,7 @@ downstream resources as well; failed operations preserve them.
 
 ## Tests
 
-[conditional.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/conditional.rs) covers selection before
+[conditional.rs](../../compiler/src/resolver/tests/conditional.rs) covers selection before
 hoisting, excluded diagnostics/imports, statement scope, missing targets,
 invalidation, stable IDs and typed target comparisons. These tests construct
 typed condition fixtures to isolate resolution from existing quoted-target CST

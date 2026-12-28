@@ -1,9 +1,9 @@
 # Handle<T> and scoped ownership
 
 **Status** — Agreed ownership rules. The implementation uses the shared
-pipeline through native execution. See [Stage 108](docs/stages/108-scoped-handles.md)
+pipeline through native execution. See [Stage 108](../docs/stages/108-scoped-handles.md)
 for the supported protocol and tests. The buffered reader here illustrates
-a client of the API. [Stage 109](docs/stages/109-buffered-streams.md)
+a client of the API. [Stage 109](../docs/stages/109-buffered-streams.md)
 covers the blocking and async implementations, including their owned
 byte windows and native stream restitution tests.
 
@@ -136,7 +136,7 @@ The constant binding prevents redirection. The owner stack enforces
 exclusivity. A numeric address alone cannot establish ownership, especially
 when a later reservation reuses an address. Arbitrary native operations
 inside `unchecked` remain the programmer's responsibility under the
-[native block contract](docs/stages/65-native-blocks.md).
+[native block contract](../docs/stages/65-native-blocks.md).
 
 For a method on File, all three spellings use the same target access.
 
@@ -215,14 +215,14 @@ local target survive, promote a previously created holder, or pass on another
 call's limited result for an additional level. A holder stored in an outer
 object still limits that object.
 
-The [nested construction amendment](docs/design/caller-scoped-construction.md)
+The [nested construction amendment](../docs/design/caller-scoped-construction.md)
 is **approved, to be challenged**. It lets
 a fresh constructor passed directly to a retained parameter of the returned
 constructor share the caller's scope limit. Existing values keep their limits.
 
 The standard pool follows the same contract with an indexed source. Ending
 its `A<T>` restores the selected item in place. The pool retains the initialized
-object and its state until clear or destruction. See [Stage 116](docs/stages/116-caller-scope.md).
+object and its state until clear or destruction. See [Stage 116](../docs/stages/116-caller-scope.md).
 
 ## Why the target outlives the handle
 
@@ -289,7 +289,7 @@ consumed bytes that remain in the reader's buffer.
 
 ### Standard library
 
-Both operations are visible in [the std source](stdlib/src/handle.crb).
+Both operations are visible in [the std source](../stdlib/src/handle.crb).
 ```corbo
 #(type:T)
 pub struct Handle: scope !send {

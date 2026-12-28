@@ -6,7 +6,7 @@ are unchanged. The planner uses the existing per-body physical memberships.
 
 ## Find unresolved addresses
 
-Previously the [planner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner.rs) scanned lifetime points
+Previously the [planner](../../compiler/src/memory/planner.rs) scanned lifetime points
 before looking up the address. It now removes bound IDs first, then collects
 the remaining IDs in deterministic order. An ID can occur in the resource,
 birth and hold indexes. Only one liveness query is needed for an unbound ID.
@@ -17,7 +17,7 @@ runs after the search.
 
 ## Reuse a reservation's scope
 
-The [fallback walk](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/fallback.rs) and final placement
+The [fallback walk](../../compiler/src/memory/planner/fallback.rs) and final placement
 used to compute the common enclosing scope independently. The walk now
 keeps one entry per dense reservation ID. An active entry still detects
 cycles. For a safe independent reservation without a suspension hold, the
@@ -37,8 +37,8 @@ plan.
 ## Check simultaneous presence
 
 Each address already has sorted, disjoint half-open intervals in
-[physical storage](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/storage_evidence.rs). The shared
-[membership primitive](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/storage_evidence.rs) advances
+[physical storage](../../compiler/src/memory/storage_evidence.rs). The shared
+[membership primitive](../../compiler/src/ownership/storage_evidence.rs) advances
 whichever interval ends first, or both on equal ends. Touching endpoints
 produce no overlap. It visits individual points only inside intersections
 and stops when the caller finds a conflict. For interval counts A and B
@@ -57,14 +57,14 @@ only when the complete placement rules permit it.
 
 ## Verification
 
-- [Planner tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/lifetime_query_tests.rs) compare
+- [Planner tests](../../compiler/src/memory/planner/lifetime_query_tests.rs) compare
   missing-address selection and simultaneous points against exhaustive
   searches, including suspension and cancellation. Scope reuse tests change
   the membership while keeping its count constant.
-- [Physical storage tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/storage_evidence.rs) compare
+- [Physical storage tests](../../compiler/src/memory/storage_evidence.rs) compare
   all 4,096 pairs of six-point lifetimes, including gaps and touching ranges,
   and exercise a late hold that joins two intervals.
-- The [native regression](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/backend.rs) combines an early result
+- The [native regression](../../tests/backend.rs) combines an early result
   with two simultaneously live alternatives and keeps three calls' results
   alive through the final calculation.
 - [Full hex profile](../measurements/109-placement-queries.md)

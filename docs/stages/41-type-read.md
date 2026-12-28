@@ -40,7 +40,7 @@ neither makes constants ownership positions nor adds implicit composite copies.
 
 ## Grammar and AST
 
-[Grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf) adds:
+[Grammar](../../compiler/src/corbo.ebnf) adds:
 
 ```ebnf
 READ_QUALIFIER = COLON, READ;
@@ -55,18 +55,18 @@ Both struct and enum definitions accept optional TYPE_QUALIFIERS. Existing
 Read does not imply send or non-send; stored-component send propagation remains
 unchanged.
 
-[ReadQualifier](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/declarations.rs) is a source component retained by
+[ReadQualifier](../../compiler/src/ast/declarations.rs) is a source component retained by
 StructDefinition/EnumDefinition. It carries its original CST, span, node identity
 and scope identity. A combined non-send qualifier retains its separate marker
 CST/span. Standalone `: !send` keeps its existing NON_SEND_QUALIFIER origin.
-[The resolver](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/declarations.rs) assigns scopes without
+[The resolver](../../compiler/src/resolver/declarations.rs) assigns scopes without
 manufacturing declarations for either qualifier.
 
 ## Saved type properties
 
-[Declaration type resolution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/type_resolver.rs) reads the indexed
+[Declaration type resolution](../../compiler/src/type_resolver.rs) reads the indexed
 qualifier once and saves its SymbolId/NodeId in
-[TypeTable](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/mod.rs). `read_origin(type_id)` returns that source
+[TypeTable](../../compiler/src/types/mod.rs). `read_origin(type_id)` returns that source
 identity; `is_read(type_id)` answers the intrinsic property for a nominal type or
 a partial selection of it. Generic instances preserve their declaration's
 property through ordinary substitution/canonical storage. Unqualified types,
@@ -79,13 +79,13 @@ resolver or type-inference pass to discover qualification.
 
 ## Shared initialization phase
 
-[OwnershipTree](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/tree.rs) now carries `initializing` separately
+[OwnershipTree](../../compiler/src/ownership/tree.rs) now carries `initializing` separately
 from field Initialization and Availability. This distinction matters after every
 field has been initialized but the construction phase has not completed.
 Canonical flow-state keys include the phase, so convergence cannot merge an
 unpublished instance with a completed one.
 
-[BeginInitialization](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/engine.rs) is a general region operation:
+[BeginInitialization](../../compiler/src/ownership/engine.rs) is a general region operation:
 
 - It starts only on whole, active, uninitialized, definitively owned storage.
 - It does not reopen a completed value, clear a read input contract or cancel debt.
@@ -133,12 +133,12 @@ Ownership publication remains transactional. Source-linked qualifiers and
 independent cloned Program resources survive reruns; upstream name publication
 invalidates dependent types/ownership rather than leaving stale qualification.
 
-- [AST tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/tests.rs) cover source origin and qualifier
+- [AST tests](../../compiler/src/ast/builder/tests.rs) cover source origin and qualifier
   combinations on structs/enums.
-- [Primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/read_types.rs) cover the
+- [Primitive tests](../../compiler/src/ownership/validation_tests/read_types.rs) cover the
   phase boundary, transactional rejection, ancestor-read acquisition, independent
   scalar copy, wrapper extraction and unfinished-storage finalization.
-- [Integration tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/read_type_tests.rs) cover constructor
+- [Integration tests](../../compiler/src/ownership/read_type_tests.rs) cover constructor
   writes, nested fields/calls/partials, read input restrictions, temporary fields,
   restitution, binding replacement, clean, generic types, enums, closures, async
   storage, send independence, reruns, clones and invalidation.

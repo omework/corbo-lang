@@ -1,0 +1,23 @@
+struct Buffer: storage<u8>(bytes) {
+    bytes: [u8];
+    new() {}
+    alias append = new;
+    system fn offset(self) usize { return self.bytes.len(); }
+}
+struct Text {
+    buffer: Buffer;
+    new() {self.buffer = Buffer::new();}
+    fn range(self:read, start:read usize, end:read usize) Text
+    from self.buffer.bytes {
+        let part=Text::new();
+        part.buffer.bytes = self.buffer.bytes[start..end];
+        return part;
+    }
+}
+fn main() i64 {
+    let source=Text::new();
+    source.buffer.append(42);
+    {let s=source[0..1]; if s.buffer.bytes[0]!=42 {return 1;}}
+    source.buffer.append(5);
+    return 42;
+}

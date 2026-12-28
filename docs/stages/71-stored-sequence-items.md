@@ -125,7 +125,7 @@ or native byte-writing shortcut is introduced.
 
 Build and emit-cpp now consume saved finite insertion witnesses, including raw
 bytes and retained composite cleanup. The driver regression runs the complete
-source-to-native pipeline on [the reproducer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/sequence-push.crb).
+source-to-native pipeline on [the reproducer](../reproducers/sequence-push.crb).
 The approved len/capacity queries also execute through the same pipeline.
 Pop extraction remains pending. The constant policy remains provisional and to
 be challenged.
@@ -133,7 +133,7 @@ be challenged.
 ## Verification
 
 The shared tests in
-[sequences.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/sequences.rs) cover independent
+[sequences.rs](../../compiler/src/ownership/validation_tests/sequences.rs) cover independent
 scalar initialization copies, nested obligations, multiple distinct restitution targets,
 temporary and definitive sequence transfers, scope lifetime failure, exactly-once
 finalization, dynamic masking and pruning, count overflow, read/partial/derived
@@ -141,7 +141,7 @@ rejection, duplicate insertion identity and transactional failure.
 
 The supplementary integration test
 stored_item_finalization_reuses_source_built_cleanup_effects_and_restitution in
-[integration_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/integration_tests.rs) builds actual
+[integration_tests.rs](../../compiler/src/ownership/integration_tests.rs) builds actual
 type/constructor/cleanup contracts from source, then exercises the storage
 primitive and common finalizer with those saved effects. It verifies one clean
 invocation, mutation of the captured value and subsequent restitution. This

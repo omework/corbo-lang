@@ -190,16 +190,16 @@ from the grammar and AST, as described in [Stage 35](35-ownership-analysis.md).
 
 ## Tests
 
-- [Constant primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/constants.rs):
+- [Constant primitive tests](../../compiler/src/ownership/validation_tests/constants.rs):
   owner-free repeated reads, mutation rejection/rollback, independent explicit
   materializations, invalid symbols, recorded scalar index destinations, and
   forgetting stale boolean facts when a constant has not been evaluated.
-- [Finalizer primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/finalizers.rs):
+- [Finalizer primitive tests](../../compiler/src/ownership/validation_tests/finalizers.rs):
   missing-contract rollback, exactly one recursive action, ordinary temporary
   restoration, reification of actual loans and inherited read restrictions.
-- [Flow tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests.rs): contract replay preserves
+- [Flow tests](../../compiler/src/ownership/validation_tests.rs): contract replay preserves
   actual nested loans rather than substituting a debt-free symbolic snapshot.
-- [Integration tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/integration_tests.rs): constant forwarding,
+- [Integration tests](../../compiler/src/ownership/integration_tests.rs): constant forwarding,
   scalar materialization, static-string/mutation/retain rejection, direct and
   indirect recursion, multiple return origins, invalid continuations,
   nonreturning read requirements, recursive schemas, mutually recursive types,

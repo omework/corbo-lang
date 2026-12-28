@@ -88,7 +88,7 @@ Use the source directory explicitly while working from this checkout:
 
 ```sh
 mkdir -p build
-compiler=../corboc-rs/target/release/corboc
+compiler=target/release/corboc
 "$compiler" check stdlib/tests/vector.crb --stdlib-dir stdlib/src
 "$compiler" build stdlib/tests/vector.crb --stdlib-dir stdlib/src -o build/vector
 ```
@@ -364,9 +364,9 @@ for failure semantics, target selection and certificate verification limits.
 ## Running the migration tests
 
 ```sh
-cargo build --manifest-path ../corboc-rs/Cargo.toml --locked --release
-compiler=../corboc-rs/target/release/corboc
-cargo test --manifest-path ../corboc-rs/Cargo.toml --test packages
+cargo build --locked --release
+compiler=target/release/corboc
+cargo test --test packages
 python3 stdlib/tests/run.py
 python3 stdlib/tests/run.py partial
 python3 stdlib/tests/run.py buffered_reader buffered_writer buffered_file async_buffered
@@ -401,7 +401,7 @@ The Linux runner needs Docker and supports `amd64` and `arm64`. It builds
 offline and runs loopback in an isolated container.
 
 The Windows runner uses the normal build command. On a native machine run
-`python3 stdlib/tests/windows.py ../corboc-rs/target/release/corboc.exe`. For compatibility
+`python3 stdlib/tests/windows.py target/release/corboc.exe`. For compatibility
 testing add `--cxx /absolute/path/to/mingw-wrapper --wine /path/to/wine64`.
 Use a POSIX-thread MinGW toolchain with runtime DLLs available or link them
 statically in the wrapper. The Wine set excludes the two strict ACL clients.

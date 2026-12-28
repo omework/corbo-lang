@@ -10,7 +10,7 @@ Both compilers used the Cargo dev profile and the default native profile.
 The baseline was built from `48b1b2e` before editing the planner. Six serial
 builds alternated the order of the two versions by pair. Each build used a
 fresh directory with identical source and std files. All six executables
-returned 42. The [raw observations](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/109-placement-queries.json) include the
+returned 42. The [raw observations](109-placement-queries.json) include the
 input hashes, compiler hashes, build order and individual timings.
 
 | Stage | Before (ms) | After (ms) | Change |

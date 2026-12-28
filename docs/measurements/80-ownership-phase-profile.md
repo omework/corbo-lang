@@ -89,7 +89,7 @@ not a performance improvement claim relative to the preceding runs.
 
 All **19 stage-result files** are complete in the run directory above; the index
 has `complete` status. Their combined size is recorded in
-[the output inventory](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-ownership-phase-output-inventory.json). The emitted
+[the output inventory](80-ownership-phase-output-inventory.json). The emitted
 C++ is 164,874 bytes, and the native executable copy is 175,704 bytes with its
 executable permissions retained. Both the normal executable and the persisted
 copy actually exit **42**. Their SHA-256 matches the preceding uninstrumented
@@ -101,5 +101,5 @@ sum exactly to the compilation-root duration. Reload/resume remains deferred;
 no standalone ownership execution from these inspection files is claimed.
 
 Raw files:
-[timing data](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-ownership-phase-times.json) and
-[complete diagnostic log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-ownership-phase-times.stderr.log).
+[timing data](80-ownership-phase-times.json) and
+[complete diagnostic log](80-ownership-phase-times.stderr.log).

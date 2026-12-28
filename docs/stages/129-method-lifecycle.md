@@ -46,7 +46,7 @@ passes it to the method body, then finalizes it immediately on return. This
 also covers a different consuming method triggering a still outstanding
 operation. Async consuming calls transfer the receiver to the lazy frame.
 
-[Lifecycle preparation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis/lifecycle.rs) resolves
+[Lifecycle preparation](../../compiler/src/ownership/analysis/lifecycle.rs) resolves
 the operation using the concrete member scope and type arguments.
 
 * With arguments, the caller provides every argument explicitly. After
@@ -70,7 +70,7 @@ A temporary acquisition ending in restitution alone never cleans the value.
 
 ## Selecting the cleanup path
 
-The compiler's [cleanup scheduler](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/cleanup_plan.rs)
+The compiler's [cleanup scheduler](../../compiler/src/backend/cleanup_plan.rs)
 specializes the existing cleanup recipes using the actual return edge.
 Each completed receiver selects the entry after the implicit operation.
 Nested projections and temporary argument receipts preserve that selection.

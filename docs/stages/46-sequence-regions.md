@@ -32,8 +32,8 @@ preserve both relationships.
 
 ## Pipeline and saved information
 
-[SEQUENCE_TYPE](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf) recognizes brackets around a TYPE.
-[SequenceType](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/types.rs) owns its element AST, originating CST,
+[SEQUENCE_TYPE](../../compiler/src/corbo.ebnf) recognizes brackets around a TYPE.
+[SequenceType](../../compiler/src/ast/types.rs) owns its element AST, originating CST,
 span and existing node/scope IDs. Ordinary component traversal resolves names
 and Self inside the element type. `types::Type::Sequence(element)` is interned
 and validated by the existing TypeTable.
@@ -44,7 +44,7 @@ Capacity does not participate in substitution, equality, generic arguments or
 TypeIds. Send propagates from potential stored elements, including through
 unqualified outer structs. Sequences do not become scalar-copy values.
 
-[ShapeTable](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/shapes.rs) saves the sequence/element relationship.
+[ShapeTable](../../compiler/src/ownership/shapes.rs) saves the sequence/element relationship.
 The finite owner mirror represents the descriptor and symbolic runtime contents;
 it does not enumerate every possible element. Recursive element schemas stay
 finite and retain their generated finalization contracts.
@@ -79,7 +79,7 @@ index or add independent element allocations merely because ownership changes.
 
 ## Compile-time policy resolution
 
-[AllocationPolicies](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/regions.rs) is published in MemoryInfo and
+[AllocationPolicies](../../compiler/src/memory/regions.rs) is published in MemoryInfo and
 retains annotation NodeIds. It reads active existing AST data once; no earlier
 compiler pass is rerun. Policy selection is:
 
@@ -176,12 +176,12 @@ and reuse of storage holding a still-live returned element.
 
 ## Tests
 
-- [AST tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/tests.rs): nested sequence syntax, element CST
+- [AST tests](../../compiler/src/ast/builder/tests.rs): nested sequence syntax, element CST
   and source spans.
-- [Primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/sequences.rs): empty versus
+- [Primitive tests](../../compiler/src/ownership/validation_tests/sequences.rs): empty versus
   unknown contents, transactional initialization, non-copy behavior, temporary
   restoration and content-finalization-before-destruction.
-- [Integration tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/tests.rs): generic substitution/inference,
+- [Integration tests](../../compiler/src/memory/tests.rs): generic substitution/inference,
   transitive send, independent same-type growing fields, nested descriptors,
   global/block/helper policies, returned capacities, caller result templates,
   lifetime-preserving transfers, invalidation/reruns, invalid configuration,

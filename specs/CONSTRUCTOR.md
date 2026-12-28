@@ -138,7 +138,7 @@ inputs and already constructed read values remain restricted. The shared phase
 ends at completion, and an unpublished self cannot escape as an ordinary value.
 Independent scalar copies remain writable. Whole-value transport, restitution
 and destruction retain their established ownership rules. See
-[the technical contract](docs/stages/41-type-read.md).
+[the technical contract](../docs/stages/41-type-read.md).
 
 ## 5. Constructor validation
 
@@ -330,7 +330,7 @@ generics, implicit defaults and fallible constructors remain unspecified.
 Visibility follows ordinary module rules, with optional `pub`.
 
 Implementation consumes existing typed layouts and lowers to shared reservation,
-assignment, completion and boundary primitives. [CORE-07 enforcement](docs/stages/92-definitive-fields.md)
+assignment, completion and boundary primitives. [CORE-07 enforcement](../docs/stages/92-definitive-fields.md)
 checks each staged value before any previous occupant is finalized. Even an
 empty field requires a definitively owned value. Physical placement and code
 generation remain separate. Type-level `read` in section 4 is
@@ -338,7 +338,7 @@ now implemented for structs and enums using shared initialization phases and
 transitive effective-read checks; it combines with `!send` as `: read !send`.
 Parameter contracts remain independent. Clean has no extra mutation privilege.
 
-See [the technical contract](docs/stages/40-constructors.md) for representation,
+See [the technical contract](../docs/stages/40-constructors.md) for representation,
 validation, publication, supported syntax and tests.
 
 ### 11.1 Repeated `new` declarations
@@ -383,7 +383,7 @@ An overloaded `Item::new` requires a call to select a declaration.
 The same rule applies to `items.new(...)` and a storage alias such as
 `items.push(...)`. Both select the constructor of the stored item using the
 arguments at that call. See [storage providers](STORAGE.md) and
-[the selection algorithm](docs/stages/126-constructor-overloads.md).
+[the selection algorithm](../docs/stages/126-constructor-overloads.md).
 
 ## 12. Deferred organization of constructors and methods
 

@@ -8,7 +8,7 @@ sequence elements using the existing cell ABI and scalar initialization copies. 
 source reference, allocator or payload relocation is introduced.
 
 The source reproducer is
-[sequence-push-retained.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/sequence-push-retained.crb).
+[sequence-push-retained.crb](../reproducers/sequence-push-retained.crb).
 The Item owns its inline scalar under CORE-07. The function inserts it and
 returns the Store. Ending the Store emits exactly one cleanup byte and
 the caller's original counter stays unchanged.
@@ -131,14 +131,14 @@ prepared destination is now executed through the normal native pipeline.
 
 ## Verification
 
-[Memory tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/sequence_tests.rs) cover returned items, two
+[Memory tests](../../compiler/src/memory/sequence_tests.rs) cover returned items, two
 distinct restitution origins and slots, incoming retained items, finite helper
 calls, runtime selectors, child scopes, input/frame-held items, unchanged ownership publication, linked
 payload coverage, nested growing fields and raw-byte scalar-copy placement.
 The numeric caller/result test checks address/token equality before and after a
 child reset, zero commitment during forwarding, access bounds and reclamation.
 
-[Driver tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs) check, emit, build and run the finite
+[Driver tests](../../tests/packages.rs) check, emit, build and run the finite
 retained-item and raw-byte reproducers. The former native boundary is implemented:
 saved sequence cells supply element access and exactly-once cleanup without
 fabricating descriptor fields. Stage 75 records executable coverage and limits.

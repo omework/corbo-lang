@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 STD = Path(__file__).resolve().parents[1]
-COMPILER = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else STD.parent.parent / "corboc-rs/target/release/corboc"
+COMPILER = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else STD.parent / "target/release/corboc"
 
 
 PLATFORM_CLIENTS = (

@@ -1,9 +1,9 @@
 # 31 — Ownership state primitives
 
-Implementation: [ownership/mod.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/mod.rs),
-[identities.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/identities.rs),
-[tree.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/tree.rs), and
-[state.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/state.rs).
+Implementation: [ownership/mod.rs](../../compiler/src/ownership/mod.rs),
+[identities.rs](../../compiler/src/ownership/identities.rs),
+[tree.rs](../../compiler/src/ownership/tree.rs), and
+[state.rs](../../compiler/src/ownership/state.rs).
 
 This implements **Stage A: state representation** of
 [OWNERSHIP_VALIDATION_PROCESS.md](../../specs/OWNERSHIP_VALIDATION_PROCESS.md).
@@ -211,7 +211,7 @@ hash-map iteration order is unspecified. `OwnershipIdentities` implements
 
 ## Tests and next boundary
 
-[ownership/tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/tests.rs) tests primitive state effects
+[ownership/tests.rs](../../compiler/src/ownership/tests.rs) tests primitive state effects
 without parsing source or running control flow: identity freshness, canonical
 projections, complete mirrors, composition, cached availability, restrictions,
 scope overlays, explicit unavailable views, fork isolation, stack compaction,

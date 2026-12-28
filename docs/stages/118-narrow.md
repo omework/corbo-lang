@@ -28,26 +28,26 @@ The compiler has no string encoding policy.
 
 ## Pipeline
 
-1. The [grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf) reserves `narrow` and accepts a place
+1. The [grammar](../../compiler/src/corbo.ebnf) reserves `narrow` and accepts a place
    followed by a bracket interval. The CST builder preserves the syntax,
    span, owner and ordinary range call in `NarrowExpression`. Each endpoint
    occurs once. The result type unifies with the owner.
-2. [Value typing](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/values.rs) checks the primitive byte-range
+2. [Value typing](../../compiler/src/types/values.rs) checks the primitive byte-range
    call and compares the resolved root and field declarations. The sequence
    must belong to that owner. The saved field path starts at the owner and
    ends at `[u8]`. Each intervening struct has a single stored field and no
    custom cleanup. These restrictions prevent invented values for siblings
    and duplicate cleanup. An unrelated receiver of the same type fails.
-3. [Flow lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering/protocols.rs) uses one
+3. [Flow lowering](../../compiler/src/ownership/lowering/protocols.rs) uses one
    `ByteRange` instruction. Its optional `NarrowDescriptor` carries a result
    shape, field path and slot for the interval acquisition. The owner operand
    identifies the enclosing value. Only the interval acquires storage.
-4. [Ownership](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/scoped.rs) creates a definitive
+4. [Ownership](../../compiler/src/ownership/evolving/scoped.rs) creates a definitive
    inline descriptor and attaches the existing interval acquisition to its
    binding. The selected owner stack keeps the exact predecessor. Derived
    bounds carry the backing identity down the inline path. Read restrictions
    propagate, growth is unavailable and retain cannot discard restitution.
-   The [field assignment reproducer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-string-range/descriptor.crb)
+   The [field assignment reproducer](../reproducers/std-string-range/descriptor.crb)
    still fails CORE-07.
 5. The caller applies the declared source path. For a single exact sequence
    source in a same-type descriptor, it carries that position with dynamic
@@ -57,9 +57,9 @@ The compiler has no string encoding policy.
    possible. A temporary initialization with `:=` requires proof on every
    actual exit that a named restitution origin exists. Local read restrictions
    cannot escape through a mutable signature.
-6. The [memory planner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/flow.rs) reserves one result
+6. The [memory planner](../../compiler/src/memory/planner/flow.rs) reserves one result
    descriptor. The saved selection supplies the backing. Constant evaluation
-   has no additional operation. [Backend lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/lower.rs)
+   has no additional operation. [Backend lowering](../../compiler/src/backend/lower.rs)
    verifies that each selected field is inline at offset zero and that the
    terminal type matches. The existing native `byte_range` writes into the
    planned result, checking the live source extent and binding only the
@@ -98,7 +98,7 @@ cargo build
 python3 stdlib/tests/run.py string_range string text_owned vector_string
 ```
 
-The [backend test](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_sequences.rs) writes through
+The [backend test](../../tests/support/backend_sequences.rs) writes through
 disjoint mutable acquisitions, checks the original content after restitution
 and counts endpoint evaluations. The [std client](../../stdlib/tests/string_range.crb)
 compares backing addresses, verifies restored growth and tests both UTF-8

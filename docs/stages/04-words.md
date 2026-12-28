@@ -1,6 +1,6 @@
 # 04 — Fixed terminal word recognition
 
-Implementation: `WordConsumer` in [consumer.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer.rs).
+Implementation: `WordConsumer` in [consumer.rs](../../compiler/src/cst/consumer.rs).
 Its constructor is internal; parser integration uses cloned consumer states for
 different starting positions.
 
@@ -69,9 +69,9 @@ See [Parser](07-parser.md).
 
 ## Tests
 
-[word_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/word_tests.rs) covers prefixes, checkpoints,
+[word_tests.rs](../../compiler/src/cst/consumer/word_tests.rs) covers prefixes, checkpoints,
 named/unnamed terminals, Unicode and replay. Snapshot independence is covered in
-[clone_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/clone_tests.rs).
+[clone_tests.rs](../../compiler/src/cst/consumer/clone_tests.rs).
 
 ```sh
 cargo test cst::consumer::word_tests

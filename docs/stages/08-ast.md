@@ -1,8 +1,8 @@
 # 08 — CST to typed AST
 
-Model: [ast/mod.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/mod.rs) and its declaration, expression,
+Model: [ast/mod.rs](../../compiler/src/ast/mod.rs) and its declaration, expression,
 statement, type, pattern and annotation modules.
-Conversion: [ast/builder](https://github.com/omework/corboc-rs/tree/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder).
+Conversion: [ast/builder](../../compiler/src/ast/builder).
 
 ## Interface and ownership
 
@@ -62,7 +62,7 @@ fn offset(self: read) usize {
 }
 ```
 
-In [the grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf), `method_definition` accepts
+In [the grammar](../../compiler/src/corbo.ebnf), `method_definition` accepts
 `method_return_body = COLON, expression, SEMICOLON` wherever it accepts
 a method block. The expression is mandatory and can use parameters, calls,
 projections and operators. The colon follows the complete header, including
@@ -70,7 +70,7 @@ any result clause. Free functions and constructors keep their block
 syntax. The storage callback keeps its own signature requirements, so a
 provider returning zero can write `system fn offset(self) usize: 0;`.
 
-The [method builder](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/declarations.rs) creates a
+The [method builder](../../compiler/src/ast/builder/declarations.rs) creates a
 `Block` containing one `Statement::Return` and no tail expression. Both
 nodes retain the original `method_return_body` CST and span. The returned
 expression keeps its own narrower span. No synthetic tokens are added.
@@ -128,7 +128,7 @@ must already have produced one selected CST.
 
 ## Tests
 
-[builder/tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/tests.rs) covers declarations, control
+[builder/tests.rs](../../compiler/src/ast/builder/tests.rs) covers declarations, control
 flow, ownership syntax, literals, operators, annotations, errors, nested calls,
 source locations and retained CST data after inputs are dropped.
 

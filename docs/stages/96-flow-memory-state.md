@@ -28,7 +28,7 @@ of `n`. The update through `t` changes the content in place. The closing
 edge restores the original binding. Reclaiming the inner scope cannot
 release the outer value. The false edge skips the inner scope entirely.
 
-[The graph walker](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/flow.rs) indexes occurrences
+[The graph walker](../../compiler/src/memory/planner/flow.rs) indexes occurrences
 by body, block and instruction or terminator. It visits reachable blocks
 from the entry and resolves the AST mutation once per witnessed instruction.
 All visits of a loop site share this instruction. Each visit keeps its
@@ -36,7 +36,7 @@ original guards, activation, outcomes and invocation path.
 Nested construction and cancellation witnesses keep their own coordinates.
 They cannot become additional executions of the caller's instruction.
 
-[FlowState](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/state.rs) applies ordered mutations
+[FlowState](../../compiler/src/memory/planner/state.rs) applies ordered mutations
 to symbolic storage. The existing allocation site, typed address, owner
 origin and construction path identify each reservation. Scope entry records
 the activation's mark. Initialization records an occupied destination even

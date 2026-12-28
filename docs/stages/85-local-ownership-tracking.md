@@ -210,5 +210,5 @@ PERF-007 remains open; memory query/consumer work needs separate attention. Do
 not describe this result as an overall compiler optimization success.
 
 See the [complete profile](../measurements/93-local-state-profile.md),
-[machine-readable comparison](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/93-local-state-summary.json), and
-[verification logs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/93-local-state-verification.json).
+[machine-readable comparison](../measurements/93-local-state-summary.json), and
+[verification logs](../measurements/93-local-state-verification.json).

@@ -17,7 +17,7 @@ See [compiler setup](../COMPILER_REPOSITORY.md) before changing that code.
 | --- | --- |
 | [Migration ledger](../../stdlib/MIGRATION.md) against the original library | All 107 prior paths accounted for. The reference digest matched. |
 | Module imports through C++ emission | 64 modules on each target. macOS arm64 and Linux x86-64 each selected 136 files. Windows x86-64 selected 138. |
-| [README package](../../examples/current/src/main.crb) | Checked, emitted C++, built and returned 42 on macOS arm64. |
+| [README package](../../examples/ownership/batch/src/main.crb) | Checked, emitted C++, built and returned 42 on macOS arm64. |
 | Read `batch.values[0]` before `pending.join()` | Rejected by ownership validation with `Unavailable` at the field access. |
 | Async, collection and UTF-8 guide snippets | Native programs returned 42. The two fragments ran inside small drivers with imports and result checks. |
 | Selected std clients on macOS arm64 | 25 passed in groups of 14, 10 and 1. The runner also checked associated invalid programs. |

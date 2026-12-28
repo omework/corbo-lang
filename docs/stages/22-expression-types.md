@@ -1,11 +1,11 @@
 # Expression typing — names, literals and tuples
 
-Implementation: [expression_typer.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/expression_typer.rs),
-[types/inference/graph.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/inference/graph.rs),
-[types/inference.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/inference.rs),
-[types/expressions.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/expressions.rs) and
-[program/types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/types.rs) and
-[types/info.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/info.rs).
+Implementation: [expression_typer.rs](../../compiler/src/expression_typer.rs),
+[types/inference/graph.rs](../../compiler/src/types/inference/graph.rs),
+[types/inference.rs](../../compiler/src/types/inference.rs),
+[types/expressions.rs](../../compiler/src/types/expressions.rs) and
+[program/types.rs](../../compiler/src/program/types.rs) and
+[types/info.rs](../../compiler/src/types/info.rs).
 
 ## Input and execution
 
@@ -209,7 +209,7 @@ pub fn type_expressions(program: &mut Program) -> Result<(), Vec<ExpressionTypeE
 ```
 
 The [pipeline example](README.md) calls this explicitly after feature checking.
-[Tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/expression_typer/tests.rs) cover defaults/context propagation,
+[Tests](../../compiler/src/expression_typer/tests.rs) cover defaults/context propagation,
 all literal categories, retained AST/CST values, aliases, nested and partial
 tuples, tuple destructuring and shape errors, shadowing, generic types, self and
 partial receivers, imports/specialized values, closure boundaries, absent return

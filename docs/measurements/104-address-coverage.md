@@ -81,9 +81,9 @@ Timer overhead, setup and publication are included in the outer timer.
 
 ## What to investigate first
 
-1. [Root resolution](https://github.com/omework/corboc-rs/blob/dfccb00e9d354faa496ab4b7f5860df74c3a2485/src/ownership/guarded_coverage.rs) retrieves the
+1. [Root resolution](https://github.com/omework/corbo-lang/blob/dfccb00e9d354faa496ab4b7f5860df74c3a2485/src/ownership/guarded_coverage.rs) retrieves the
    guarded alternatives for a slot. For each owned alternative,
-   [descendant enumeration](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/publication_queries.rs)
+   [descendant enumeration](../../compiler/src/ownership/evolving/publication_queries.rs)
    repeats the same lookup. Reuse the already resolved set within that slot
    and visit. Keep each guard attached to its own root and component path.
    The repeated lookup time is an upper bound on the direct saving from
@@ -115,7 +115,7 @@ grep '^corboc-address' "$dir/timings.log"
 ```
 
 [The timing reference](../stages/54-package-driver.md#address-construction-detail)
-describes the output columns. [Raw measurements](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/104-address-coverage.json)
+describes the output columns. [Raw measurements](104-address-coverage.json)
 contain the fixture hashes, compiler binary hash, normal stage timings,
 detailed phase counts and native results. All six executables returned 42
 and matched the SHA-256 from measurement 103. The profiling change passed

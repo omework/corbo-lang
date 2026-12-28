@@ -1,12 +1,12 @@
 # 35 — Ownership analysis and callable effects
 
-Implementation: [analysis.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis.rs),
-[lowering.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering.rs),
-[control.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering/control.rs),
-[protocols.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering/protocols.rs),
-[effects.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/effects.rs),
-[cleanup.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/cleanup.rs), and
-[shapes.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/shapes.rs).
+Implementation: [analysis.rs](../../compiler/src/ownership/analysis.rs),
+[lowering.rs](../../compiler/src/ownership/lowering.rs),
+[control.rs](../../compiler/src/ownership/lowering/control.rs),
+[protocols.rs](../../compiler/src/ownership/lowering/protocols.rs),
+[effects.rs](../../compiler/src/ownership/effects.rs),
+[cleanup.rs](../../compiler/src/ownership/cleanup.rs), and
+[shapes.rs](../../compiler/src/ownership/shapes.rs).
 
 The assignment conventions in this page are amended by
 [Stage 36](36-assignment-operators.md): = is definitive transfer/scalar copy,
@@ -275,12 +275,12 @@ this pass. A successful ownership proof is not a C++ memory-layout/codegen proof
 
 ## Tests
 
-[validation_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests.rs) tests primitive
+[validation_tests.rs](../../compiler/src/ownership/validation_tests.rs) tests primitive
 transactions, boundaries, dynamic destinations, loops, effect application,
 read propagation, scalar return acquisitions, wrapper unpacking, cleanup field
 replacement and cleanup branching without parsing source.
 
-[integration_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/integration_tests.rs) additionally
+[integration_tests.rs](../../compiler/src/ownership/integration_tests.rs) additionally
 covers semantic shapes, saved opened scopes, calls, captures/descriptors, partial
 contracts, constructors, let/question extraction, matching, range iteration,
 parent rebinding, concrete generic contexts and Program publication/invalidation.

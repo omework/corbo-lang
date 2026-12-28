@@ -71,7 +71,7 @@ iteration cap, hidden native helper or skipped stage is introduced.
 
 ## Validation and limits
 
-[Source-driven ownership tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/scalar_coverage_tests.rs)
+[Source-driven ownership tests](../../compiler/src/ownership/scalar_coverage_tests.rs)
 compare optimized and ordinary complete return tables and effects. The nibble
 helper retains four return witnesses and drops its 24 redundant checked prefixes.
 Tests reject input writes, borrowed/retained input returns, calls, loops,

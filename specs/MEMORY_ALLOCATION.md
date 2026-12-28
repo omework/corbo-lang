@@ -3,13 +3,13 @@
 **Status:** Design for unified datastack, fixed-capacity regions and pools.
 The four initial compiler layers are implemented: physical layouts, baseline
 reservations/lifetimes, scope reclamation, and first final-destination placement.
-See [Stages 42–45](docs/stages/42-memory-layouts.md).
-[Stage 52](docs/stages/52-native-runtime.md) implements the standalone native
+See [Stages 42–45](../docs/stages/42-memory-layouts.md).
+[Stage 52](../docs/stages/52-native-runtime.md) implements the standalone native
 memory/async kernel. Compiler-emitted runtime calls, std pool internals and
-unbounded escape fallbacks remain subsequent work. [Stage 46](docs/stages/46-sequence-regions.md) implements unsized
-sequence types and compile-time backing-region plans. [Stage 47](docs/stages/47-bounded-addresses.md)
+unbounded escape fallbacks remain subsequent work. [Stage 46](../docs/stages/46-sequence-regions.md) implements unsized
+sequence types and compile-time backing-region plans. [Stage 47](../docs/stages/47-bounded-addresses.md)
 adds bounded compiler addresses and unified ordinary region reservations.
-[Stage 49](docs/stages/49-linked-placement.md) adds finite linked-reservation
+[Stage 49](../docs/stages/49-linked-placement.md) adds finite linked-reservation
 fallbacks for occupied inline destinations and surviving components.
 Unsupported resource policies fail planning explicitly.
 
@@ -102,7 +102,7 @@ A masked component still occupies storage.
 For sequences, check just the requested interval against initialized bounds
 and conflicting selections. Preserve padded item strides, empty intervals,
 derived bounds, guards and reservation identity across numerical reuse.
-See [Stage 104](docs/stages/104-exact-bindings.md).
+See [Stage 104](../docs/stages/104-exact-bindings.md).
 
 ### 2.1 Bounded addresses are a compiler resource
 
@@ -120,7 +120,7 @@ Regions use this same address resource and ordinary datastack reservations.
 Their descriptor-to-backing relationship is metadata, not another storage
 identity system or allocator. The sequence descriptor contains its backing
 address and initialized length; its limit is authoritative in the address bounds.
-See [Stage 47](docs/stages/47-bounded-addresses.md).
+See [Stage 47](../docs/stages/47-bounded-addresses.md).
 
 The runtime keeps the initialized current binding and optional original
 growth limit together in `CorboPositionBinding`.
@@ -130,7 +130,7 @@ limit without commitment, and commit publishes initialized bounds only after
 caller-proved construction. Both bindings preserve reservation identity and
 liveness; they do not allocate, relocate values or extend storage lifetime.
 The native record is compiler metadata, not language descriptor payload.
-See [Stage 72](docs/stages/72-native-growing-bounds.md).
+See [Stage 72](../docs/stages/72-native-growing-bounds.md).
 
 ## 3. Baseline allocation invariant
 
@@ -148,7 +148,7 @@ separate fixed-capacity backing region; unused generic arguments are not stored
 fields. A nominal type's spelling supplies no pointer or allocator contract.
 Ordinary acquisition and placement links preserve existing storage; they do not
 authorize accepting an infinitely sized type. See
-[Stage 42](docs/stages/42-memory-layouts.md).
+[Stage 42](../docs/stages/42-memory-layouts.md).
 
 > Storage acquired for a value must remain valid, correctly sized and
 > correctly aligned for the whole interval in which the value is alive.
@@ -248,7 +248,7 @@ virtual slots. Its default page size is a configurable numeric 4096 bytes, not
 a claim about the target OS. Counters describe modeled backing, not measured
 resident RAM. A rounded boundary page can extend past a logical capacity; this
 never enlarges a bounded address. Unrepresentable page rounding fails before
-any state change. See [Stage 48](docs/stages/48-virtual-memory-model.md).
+any state change. See [Stage 48](../docs/stages/48-virtual-memory-model.md).
 
 Release and cursor reset do not inherently return backing to the OS. An explicit
 reclamation operation can subsequently return complete dead suffix pages while
@@ -371,7 +371,7 @@ region and does not relocate its backing storage.
 ##### Unsized sequence fields: implicit growing storage
 
 **Implemented for sequence types and backing-region planning.** See
-[Stage 46](docs/stages/46-sequence-regions.md) for runtime/backend boundaries. An unsized sequence
+[Stage 46](../docs/stages/46-sequence-regions.md) for runtime/backend boundaries. An unsized sequence
 type `[T]` implies growing storage within a fixed-capacity backing region.
 No explicit `growing` qualifier or container annotation is required.
 
@@ -432,8 +432,8 @@ stays live through the common retention and caller requirement rules.
 This binding is outside the payload. Inline definitive values have no binding
 entry. Placement, binding lookup, finalization and lowering share the concrete
 `SequenceCellLayout` published after finite value layouts are known.
-See [Stage 73](docs/stages/73-sequence-item-placement.md) and
-[Stage 75](docs/stages/75-sequence-execution.md).
+See [Stage 73](../docs/stages/73-sequence-item-placement.md) and
+[Stage 75](../docs/stages/75-sequence-execution.md).
 
 #### 4.4.2 Configuration
 
@@ -490,7 +490,7 @@ performs no construction. Cleanup is owed exactly once per live item.
 Indexing uses bounded component addresses and normal partial acquisition
 and restitution. A fixed array cannot grow or shrink.
 
-See [Stage 125](docs/stages/125-fixed-arrays.md) for the implementation,
+See [Stage 125](../docs/stages/125-fixed-arrays.md) for the implementation,
 limits and tests.
 
 #### 4.4.3 Growth and overflow
@@ -577,12 +577,12 @@ publishes their numeric values before code generation, without invoking earlier
 stages. They let std code reason about ordinary `[u8]` backing for `A<T>`/pools;
 they do not grant initialization or address-access permission and do not infer
 allocation semantics from any nominal type name. See
-[Stage 50](docs/stages/50-type-layout-constants.md).
+[Stage 50](../docs/stages/50-type-layout-constants.md).
 
 ### 4.5 Sized pools
 
 The allocator design below concerns explicitly released storage. The
-[standard object pool](docs/stages/116-caller-scope.md) keeps items initialized
+[standard object pool](../docs/stages/116-caller-scope.md) keeps items initialized
 when access ends. Dropping its `A<T>` causes restitution and creates no
 allocation hole. It uses ordinary sequence storage and cleanup.
 
@@ -1002,7 +1002,7 @@ and reservation trajectories before emission. Forwarded futures keep their
 existing supplied reservations. Bind frame and output roots together before
 activation, without allocating, committing or moving payload. Native take
 transfers the actual bounded result binding. See
-[Stage 61](docs/stages/61-backend-completion.md) for verified integration and
+[Stage 61](../docs/stages/61-backend-completion.md) for verified integration and
 remaining placement work.
 
 ### 6.6 Linked reservation fallback
@@ -1076,10 +1076,10 @@ For values produced repeatedly at the same allocation site, distinguish
 runtime instances where required. One static allocation site does not
 imply that two simultaneously live values can share one physical slot.
 
-The [AST memory mutation interface](docs/stages/93-ast-memory-mutations.md)
+The [AST memory mutation interface](../docs/stages/93-ast-memory-mutations.md)
 describes the direct storage updates of each occurrence. Inputs that depend on
 validated ownership, selected flow edges or concrete types stay explicit.
-The [flow planner](docs/stages/94-memory-flow-planning.md) indexes storage
+The [flow planner](../docs/stages/94-memory-flow-planning.md) indexes storage
 actions by body, block and instruction or terminator. It visits child scopes
 in the same graph. Each exit identifies its surviving storage in the
 current memory state. A release can end a reservation below the cursor. Only a
@@ -1103,7 +1103,7 @@ dependent reservations keep their established lifetime schedules.
 
 ### 7.1 Physical lifetime changes and call bindings
 
-The [callable traversal](docs/stages/98-callable-memory-flow.md) starts at
+The [callable traversal](../docs/stages/98-callable-memory-flow.md) starts at
 the entry point and follows invocations as it encounters them. Suspend the
 caller cursor, plan the concrete callee and resume with its storage
 requirements. A repeated call instantiates those requirements at its own
@@ -1126,7 +1126,7 @@ to its original local position, retaining the actual component, bounds and
 branch condition. For a chain from a to b to c, the planner can map c to a
 while ownership still restitutes c to b and b to a. Keep a pre-sized lookup
 in the current planning frame. Introducing a masker alone requires neither
-a reservation nor a lookup entry. See [Stage 103](docs/stages/103-mask-origins.md).
+a reservation nor a lookup entry. See [Stage 103](../docs/stages/103-mask-origins.md).
 
 Look up storage by concrete body, block, instruction or terminator, call
 path and visit. Keep cancellation separate from ordinary execution.
@@ -1139,12 +1139,12 @@ construction, restitution and cleanup in their owning stage. The memory
 plan must keep storage live through the instruction and its cleanup,
 including cancellation, without copying ownership action numbers into
 the event stream. A step can have no storage events at all.
-[Stage 99](docs/stages/99-independent-memory-flow.md) defines the current
+[Stage 99](../docs/stages/99-independent-memory-flow.md) defines the current
 resource boundary. Return selections, suspension roots and loop boundaries
 are evaluated at their own flow locations. A loop can reuse a slot only if
 its dependencies are dead at every relevant boundary and incoming edge.
 
-The [physical lifetime index](docs/stages/106-storage-mutations.md) follows
+The [physical lifetime index](../docs/stages/106-storage-mutations.md) follows
 resolved binding mutations during the flow walk. A physical location keeps
 its scope context. An address or component link opens an interval on its
 first live contribution and closes it on removal of the last. Apply all
@@ -1166,7 +1166,7 @@ of member addresses remain unchanged. After a redirection, compare the
 resolved members again. Intersect physical live intervals to locate possible
 conflicts, then check simultaneous reach at the corresponding runtime points
 with the existing invocation guards and holds. See
-[Stage 105](docs/stages/105-placement-queries.md).
+[Stage 105](../docs/stages/105-placement-queries.md).
 
 A call uses its own binding to the other body's saved plan. A concrete
 component with one proven input source keeps that storage. Competing sources
@@ -1269,7 +1269,7 @@ well as functional output.
 
 The bounded planner supports finite insertions, caller-supplied result
 slots, ordinary frame attachments and conditional reclamation. Native tests
-exercise these through the shared backend. See [Stage 95](docs/stages/95-memory-planning.md)
+exercise these through the shared backend. See [Stage 95](../docs/stages/95-memory-planning.md)
 for coverage and known limits.
 
 The following work remains outside this strategy.
@@ -1326,4 +1326,4 @@ This extends the finite proof required by section 6.6; it adds no hole allocator
 relocation or new source operation. Release, cleanup, restitution and initialized
 state remain distinct. Missing evidence retains RepeatedEscape. Witnesses are
 saved in BodyMemoryPlan::repeat_reuse. See
-[Stage 70](docs/stages/70-repeated-placement.md).
+[Stage 70](../docs/stages/70-repeated-placement.md).

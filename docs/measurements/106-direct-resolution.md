@@ -114,7 +114,7 @@ medians, timer overhead and rounding.
 Follow the [paired build instructions](104-address-coverage.md#reproduction)
 in fresh directories using the unchanged full fixture. Run each executable
 and compare its exit status and SHA-256 with the baseline. The [raw
-observations](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/106-direct-resolution.json) include the parent revision,
+observations](106-direct-resolution.json) include the parent revision,
 compiler hash, fixture hashes, nested timings, counters and native results.
 
 `cargo test --no-fail-fast -- --test-threads=8` passed 1,908 tests.

@@ -108,7 +108,7 @@ OS I/O providers and std Pool/A remain subsequent integration work.
 
 ## Backend preparation and C++ generation
 
-The compiler targets C++, as stated in the [project roadmap](../../specs/README.md).
+The compiler targets C++, as stated in the [project roadmap](../../compiler/README.md).
 Backend work requires validated type/name information and explicit decisions
 about ownership transfers, cleanup and supported runtime constructs.
 

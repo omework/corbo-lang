@@ -130,8 +130,8 @@ to obtain its build products.
 ### 4.1 Configuration in the Corbo manifest
 
 The implemented syntax follows the existing single-line dependency
-table dialect. See [Stage 123](docs/stages/123-cmake-dependencies.md)
-and the [calculator example](examples/cmake/calculator/package.toml).
+table dialect. See [Stage 123](../docs/stages/123-cmake-dependencies.md)
+and the [calculator example](../examples/cmake/calculator/package.toml).
 
 ```toml
 [dependencies]
@@ -338,7 +338,7 @@ not duplicate their complete package resolution systems.
 
 ## 8. First implementation acceptance checklist
 
-[Stage 123](docs/stages/123-cmake-dependencies.md) records the verified
+[Stage 123](../docs/stages/123-cmake-dependencies.md) records the verified
 scope. Local and pinned Git builds, configured targets and wrapper calls
 were exercised on macOS arm64. These checks cover the tested interfaces.
 Third-party ownership contracts still require individual review.

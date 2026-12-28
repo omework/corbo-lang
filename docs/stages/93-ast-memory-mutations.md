@@ -6,9 +6,9 @@ Every language component exposes an inherent method.
 pub fn memory_scope_mutation(&self) -> Option<MemoryScopeMutation>
 ```
 
-[The producers](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/memory.rs) describe one occurrence. They require
+[The producers](../../compiler/src/ast/memory.rs) describe one occurrence. They require
 no context, never look up a symbol, and never invoke an earlier stage.
-[Component registration](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/children.rs) checks the method signature
+[Component registration](../../compiler/src/ast/children.rs) checks the method signature
 at compile time. Transparent enums forward to the active variant. The structural
 `Component` trait is unchanged.
 
@@ -19,7 +19,7 @@ function definition does not enter its body and a field declaration does not
 allocate an instance. A compound scalar write preserves the current binding.
 The operands, access checks and ending actions still matter.
 
-[MemoryScopeMutation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/scope_mutation.rs) identifies values and
+[MemoryScopeMutation](../../compiler/src/memory/scope_mutation.rs) identifies values and
 bindings by their indexed occurrences. Resolve each ID within its current
 evaluation. Successive calls or iterations at one site can have different live
 storage. A node ID alone cannot identify a reservation.
@@ -76,7 +76,7 @@ storage and schedule releases. See [the memory specification](../../specs/MEMORY
 
 ## Verification
 
-Run `cargo test --lib -- ast:: ownership::`. The [source-driven tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/memory/tests.rs)
+Run `cargo test --lib -- ast:: ownership::`. The [source-driven tests](../../compiler/src/ast/memory/tests.rs)
 use the parser, CST, AST, symbol and type stages. They check wrapper forwarding,
 copy and binding identities, aggregate prerequisites, scope entry, formals,
 assignment, calls, ranges and returns. They also verify that a symbolic binding

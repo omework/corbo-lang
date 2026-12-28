@@ -1,6 +1,6 @@
 # Native runtime · ABI 5
 
-[Runtime guide](../stdlib/native/runtime/README.md) · [C header](../stdlib/native/runtime/include/corbo/runtime.h) · [Checked async API](ASYNC_API.md)
+[Runtime guide](../stdlib/native/runtime/README.md) · [C header](../stdlib/native/runtime/include/corbo/runtime.h) · [Checked async API](guides/ASYNC_API.md)
 
 The compiler embeds this runtime when the compiler itself is built. Selecting
 `--stdlib-dir` changes Corbo imports. Changes to the native implementation
@@ -17,7 +17,7 @@ also require rebuilding the matching compiler with those sources.
 The ABI uses native addresses. A caller in `unchecked` must preserve bounds,
 alignment, uniqueness and the lifetime of the underlying storage. Checked
 Corbo clients use [Babi](../stdlib/src/babi/launch.crb), [threads](../stdlib/src/thread/worker.crb)
-and [memory statistics](RUNTIME_METRICS.md).
+and [memory statistics](guides/RUNTIME_METRICS.md).
 
 ## Header index
 

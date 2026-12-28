@@ -147,7 +147,7 @@ imports and manifest/filesystem failures can still prevent a check.
 For [import guidance](124-diagnostics-and-lsp.md#import-guidance), source loading
 collects path heads used by the root package, excluding that module's explicit
 imports. It checks the selected std tree and any direct `core` dependency.
-[Discovery](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/package/sources/std_imports.rs) reads loaded ASTs and
+[Discovery](../../compiler/src/package/sources/std_imports.rs) reads loaded ASTs and
 filters other source files by possible public declaration spelling before
 checking candidate files with the normal parser and AST builder. It respects
 editor overlays and reuses unchanged cached trees. Only active public top-level
@@ -226,7 +226,7 @@ toolchain's internal threads, including link-time optimization, unchanged.
 
 For a direct build the driver restores cached objects and queues only the
 generated program and missing runtime units. A single job runs inline.
-Otherwise the [bounded workers](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/batch.rs) take independent units
+Otherwise the [bounded workers](../../compiler/src/batch.rs) take independent units
 up to the smaller of the limit and the queue length. Each compiler process
 writes its own object in the private workspace. All workers finish before
 an SDK retry, linking or workspace removal. The first failure in source
@@ -237,14 +237,14 @@ the runtime cache or replace the published executable.
 For CMake projects the driver delegates scheduling to
 [the generated build graph](123-cmake-dependencies.md#parallel-native-builds).
 The explicit job flag takes precedence over `CMAKE_BUILD_PARALLEL_LEVEL`.
-Scheduling changes preserve both kinds of cache. The [build tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages/parallel.rs)
+Scheduling changes preserve both kinds of cache. The [build tests](../../tests/packages/parallel.rs)
 synchronize two compiler processes to verify overlap, check the concurrency
 limit, reverse the order of two failures and verify cache reuse across limits.
 
 ### Direct runtime object cache
 
 Without a CMake dependency, the native driver compiles the emitted program
-on each build. It checks [cached objects](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/driver/native/runtime.rs)
+on each build. It checks [cached objects](../../compiler/src/driver/native/runtime.rs)
 for the platform, memory and async runtime units separately. The cache lives
 under `native-runtime-v1` in the [package cache](#manifest-and-dependency-identities)
 selected by `CORBO_CACHE_DIR`. A program edit leaves its key unchanged.
@@ -267,12 +267,12 @@ CMake owns a [separate runtime object target](123-cmake-dependencies.md#builds-c
 so its own configuration and target requirements continue to apply. Neither
 build path shares objects with the other. The driver cannot detect arbitrary
 in-place changes to external system headers or compiler wrappers. Use a fresh
-cache directory after such changes. [CLI regressions](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages/incremental.rs)
+cache directory after such changes. [CLI regressions](../../tests/packages/incremental.rs)
 cover program edits, damaged entries and profile isolation.
 
 ### macOS SDK selection
 
-The [native driver](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/driver/native.rs) shares one [selection routine](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/driver/native/sdk.rs)
+The [native driver](../../compiler/src/driver/native.rs) shares one [selection routine](../../compiler/src/driver/native/sdk.rs)
 between direct C++ and CMake builds. Automatic selection applies to local
 macOS builds. Cross builds, explicit `SDKROOT` and an explicit CMake
 toolchain file for a CMake build bypass automatic selection.
@@ -299,7 +299,7 @@ builds, host architecture, compiler command and version, profile flags and
 toolchain environment. Different projects can reuse the same choice across
 source edits. The normal native build still checks its own inputs.
 
-[Build-only CLI tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages/sdk.rs) simulate SDK changes, a
+[Build-only CLI tests](../../tests/packages/sdk.rs) simulate SDK changes, a
 previously working linker rejecting its SDK, toolchain overrides, source
 errors, unavailable caches and reuse between compiler processes. See the
 [fmt profile](123-cmake-dependencies.md#macos-build-measurement).
@@ -448,7 +448,7 @@ Set both timing variables for an aggregate breakdown of `memory.addresses`.
 CORBO_TIMINGS=1 CORBO_ADDRESS_TIMINGS=1 corboc build main.crb -o main
 ```
 
-[AddressProfile](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/timing/addresses.rs) accumulates the duration
+[AddressProfile](../../compiler/src/timing/addresses.rs) accumulates the duration
 of repeated queries locally. After address construction succeeds the driver
 writes one tab-separated record per phase to stderr, including zero counts.
 The five columns are `corboc-address`, phase name, call count, inclusive
@@ -468,7 +468,7 @@ the original query counts and the paired hex measurements.
 computing geometry and publishing coverage in measurements 104–106
 belong to the removed pass.
 
-The [full hex timing script](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-time-hex-stages.py) invokes this
+The [full hex timing script](../measurements/80-time-hex-stages.py) invokes this
 same driver on the original hash-verified fixture. It records compiler/source
 hashes, raw nested observations, accounting checks, wall time, peak RSS and the
 actual generated binary's exit status. It introduces no separate compiler path.

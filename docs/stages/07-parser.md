@@ -1,6 +1,6 @@
 # 07 — Parser orchestration and complete CST
 
-Implementation: [parser.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/parser.rs), re-exported from
+Implementation: [parser.rs](../../compiler/src/cst/consumer/parser.rs), re-exported from
 `cst::consumer`.
 
 ## Public interface
@@ -64,7 +64,7 @@ such CSTs. Source order of alternative definitions is not a priority rule.
 
 ## Output representation
 
-The owned [CST API](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/mod.rs) exposes `production_name()`, `span()`,
+The owned [CST API](../../compiler/src/cst/mod.rs) exposes `production_name()`, `span()`,
 `children()` and `token_value()`. `token_value()` is available only for primitive
 `Char`/`Word` nodes. A production such as `NAME` may still be a tree; its name
 does not guarantee a particular enum variant.
@@ -98,9 +98,9 @@ remain covered. There is currently no public parse budget or timeout.
 Alternative preservation and fixed-sequence membership checks can be expensive;
 the implementation makes no linear-time guarantee for arbitrary EBNF grammars.
 
-[parser_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/parser_tests.rs) covers integration,
+[parser_tests.rs](../../compiler/src/cst/consumer/parser_tests.rs) covers integration,
 trivia, ambiguity, source transactions and nullability.
-[expression_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/expression_tests.rs) covers expression
+[expression_tests.rs](../../compiler/src/cst/consumer/expression_tests.rs) covers expression
 precedence and access factoring.
 
 ```sh

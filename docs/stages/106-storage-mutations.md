@@ -1,7 +1,7 @@
 # Stage 106 — Direct physical storage mutations
 
-The [flow walker](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/flow.rs) now applies binding edits
-to one [storage state](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/storage_mutations.rs) per
+The [flow walker](../../compiler/src/memory/planner/flow.rs) now applies binding edits
+to one [storage state](../../compiler/src/memory/planner/storage_mutations.rs) per
 active body. This replaces the storage observation cursor. Previously a
 change to one owner could reread all of its positions and record every
 live address and component relation at the next physical point.
@@ -28,7 +28,7 @@ datastack reset still requires a dead suffix.
    the operation, operands, creation sites and possible endings. The same
    source expression can run in multiple calls or loop visits, so its node
    ID alone cannot identify a physical binding.
-2. The [binding column](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/local_evolution/columns.rs)
+2. The [binding column](../../compiler/src/ownership/evolving/local_evolution/columns.rs)
    supplies the committed edit coordinates for an exact position. They
    include changes to storage, presence, its region and participating
    owner stacks. Ancestor presence, active stacks, child membership and
@@ -60,13 +60,13 @@ new interval.
 
 The first contributor opens a half-open interval. Removing the last
 contributor appends the completed interval to the shared
-[membership primitive](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/storage_evidence.rs). Finishing
+[membership primitive](../../compiler/src/ownership/storage_evidence.rs). Finishing
 the walk closes any remaining intervals at the end of the index. This
 only bounds the recorded data and never emits a runtime destruction.
 Late caller holds still extend the exact activation's intervals before
 placement, preserving gaps and updating affected edge candidates.
 
-The [lifetime index](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/lifetimes.rs) retains distinct
+The [lifetime index](../../compiler/src/memory/planner/lifetimes.rs) retains distinct
 physical coordinates for branch endpoints, including those with no storage
 change. It reuses the scope context until its inputs change. The planner
 keeps only changed address and link keys for edge queries. The actual
@@ -77,11 +77,11 @@ continue to use the same physical lifetimes, aliases and guarded coexistence.
 
 - The interval tests cover both handoff orders, overlapping pins, gaps
   and nonphysical changes after the last published location.
-- [Source-driven lifetime tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/lifetime_query_tests.rs)
+- [Source-driven lifetime tests](../../compiler/src/memory/planner/lifetime_query_tests.rs)
   compare scope chains, pins, live addresses and component links with
   exhaustive queries at every physical boundary. Fixtures include branch
   replacement, variant switching, suspension, cancellation and loop edges.
-- The [native cleanup regression](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_composites.rs)
+- The [native cleanup regression](../../tests/support/backend_composites.rs)
   exercises both branches, returns a field, replaces it and checks the
   cleanup trace. The expected values are 3, 9, 5 and 9 in that order.
 - [Full hex profile and equivalence check](../measurements/110-storage-mutations.md)

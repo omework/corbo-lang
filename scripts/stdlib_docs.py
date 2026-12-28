@@ -76,7 +76,7 @@ def runtime():
     url = "../" + header.relative_to(ROOT).as_posix()
     yield f"""# Native runtime · ABI {version}
 
-[Runtime guide](../stdlib/native/runtime/README.md) · [C header]({url}) · [Checked async API](ASYNC_API.md)
+[Runtime guide](../stdlib/native/runtime/README.md) · [C header]({url}) · [Checked async API](guides/ASYNC_API.md)
 
 The compiler embeds this runtime when the compiler itself is built. Selecting
 `--stdlib-dir` changes Corbo imports. Changes to the native implementation
@@ -93,7 +93,7 @@ also require rebuilding the matching compiler with those sources.
 The ABI uses native addresses. A caller in `unchecked` must preserve bounds,
 alignment, uniqueness and the lifetime of the underlying storage. Checked
 Corbo clients use [Babi](../stdlib/src/babi/launch.crb), [threads](../stdlib/src/thread/worker.crb)
-and [memory statistics](RUNTIME_METRICS.md).
+and [memory statistics](guides/RUNTIME_METRICS.md).
 
 ## Header index
 
@@ -121,8 +121,12 @@ def main():
             failed = True
     if args.check:
         # GitHub uses Rust highlighting for the Corbo listings.
-        paths = [ROOT / "examples/current/src/main.crb"]
-        paths.extend(sorted((ROOT / "examples/readme").glob("*/main.crb")))
+        paths = [
+            ROOT / "examples/ownership/batch/src/main.crb",
+            ROOT / "examples/collections/budget/main.crb",
+            ROOT / "examples/basics/range/main.crb",
+            ROOT / "examples/async/workers/main.crb",
+        ]
         sources = [path.read_text(encoding="utf-8").strip() for path in paths]
         for name in ("README.md", "README-fr.md"):
             contents = (ROOT / name).read_text(encoding="utf-8")

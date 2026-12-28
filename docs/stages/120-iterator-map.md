@@ -31,17 +31,17 @@ let mapped: X = self.mapper(item);
 return Option::Some(mapped);
 ```
 
-1. [Callable resolution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/callable_resolver.rs) reads the saved
+1. [Callable resolution](../../compiler/src/callable_resolver.rs) reads the saved
    types of the callee, inputs and result of a callback call. If all are
    direct generic parameters of the enclosing struct, it saves their
    positions in `CallableTable`, keyed by the struct's symbol. Here the
    callable at position 3 takes position 0 and produces position 1.
-2. [Call typing](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/execution.rs) gives each invocation fresh
+2. [Call typing](../../compiler/src/types/execution.rs) gives each invocation fresh
    slots. When a generic factory returns this holder with the callback
    and output as its own type parameters, it connects the saved positions
    to those slots. The actual callable type retains its declaration,
    parameter contracts and captures.
-3. [Callback constraints](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/demands.rs) wait for the callable
+3. [Callback constraints](../../compiler/src/types/demands.rs) wait for the callable
    interface when an inner call supplies it. Once available, the shared
    inference graph equates its inputs and output with those slots before
    numeric defaults. For example, an explicit `u8` can type the literal
@@ -69,7 +69,7 @@ cargo build
 python3 stdlib/tests/run.py iter_map iter_capture iter iter_owned
 ```
 
-The [type tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/call_typer/tests.rs) use a separate generic
+The [type tests](../../compiler/src/call_typer/tests.rs) use a separate generic
 holder with reordered parameters, independent calls, a nested call and
 conflicting types. The [native test](../../stdlib/tests/iter_map.crb)
 checks inferred and explicit Boolean results, chaining, early termination

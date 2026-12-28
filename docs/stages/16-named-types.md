@@ -1,8 +1,8 @@
 # Named-type resolution
 
-Implementation: [resolver/named_types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/named_types.rs),
-[declarations.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/declarations.rs) and
-[ResolutionTable](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/symbol/resolution.rs).
+Implementation: [resolver/named_types.rs](../../compiler/src/resolver/named_types.rs),
+[declarations.rs](../../compiler/src/resolver/declarations.rs) and
+[ResolutionTable](../../compiler/src/symbol/resolution.rs).
 
 ## Entry point and input
 
@@ -111,13 +111,13 @@ Those remain [subsequent type-analysis work](11-planned-stages.md).
 
 ## Tests
 
-[named_types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/named_types.rs) covers declaration
+[named_types.rs](../../compiler/src/resolver/tests/named_types.rs) covers declaration
 identity, path-prefix links, forward/recursive types, nested arguments, generic
 scope isolation, local order/shadowing, tuples, partial bases, closures, expression
 type arguments, modules, access checks, diagnostics, Self ownership, transactional
-failure and reruns. [conditional.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/conditional.rs)
+failure and reruns. [conditional.rs](../../compiler/src/resolver/tests/conditional.rs)
 also verifies excluded unknown type names remain inactive and unbound.
-[feature_self.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/feature_self.rs) covers parameter
+[feature_self.rs](../../compiler/src/resolver/tests/feature_self.rs) covers parameter
 declaration identity, static/method requirements, compound Self types,
 alternatives, successive/nested features, owner restoration on success/error,
 transactional failure and deterministic reruns.

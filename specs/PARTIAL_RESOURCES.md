@@ -139,7 +139,7 @@ identities, including zero-sized fields and active enum payloads.
 A sequence request checks its interval against the current initialized
 bounds and any conflicting acquisition. Runtime bounds are checked at
 binding and access. Resolving the address commits no payload pages.
-See [Stage 104](docs/stages/104-exact-bindings.md).
+See [Stage 104](../docs/stages/104-exact-bindings.md).
 
 ### Fixed identity and changing bounds
 
@@ -259,7 +259,7 @@ encodings terminate the program before acquisition. For `"éX"`, `[0..2]` yields
 `"é"` and `[0..1]` is fatal. `String.slice` still reports recoverable errors
 and yields a byte sequence on success.
 
-[Stage 118](docs/stages/118-narrow.md) implements this operation for inline
+[Stage 118](../docs/stages/118-narrow.md) implements this operation for inline
 single-field descriptor chains ending in `[u8]`. A sibling field or custom
 cleanup would need its own construction and destruction rules. Such layouts
 are rejected at type analysis.
@@ -428,7 +428,7 @@ Where coordinates cannot be distinguished, reject a competing access rather than
 assume that different selection IDs mean different indices. Dynamic disjointness
 checks and conditional stored-item identities remain explicit implementation
 boundaries. This does not independently authorize transfers otherwise forbidden
-by the language. See [Stage 74](docs/stages/74-array-partial-availability.md).
+by the language. See [Stage 74](../docs/stages/74-array-partial-availability.md).
 
 While an obligation is outstanding, operations on the source must not
 invalidate the storage, bounds or restitution destination. This follows
@@ -527,7 +527,7 @@ validate their accessible extent rather than rely on bracket syntax to infer
 storage from their type or method spelling.
 
 The implemented interval-selection and bounds primitives are documented in
-[Stage 60](docs/stages/60-byte-intervals.md). Their architecture is:
+[Stage 60](../docs/stages/60-byte-intervals.md). Their architecture is:
 
 Represent stable storage identity and per-position bounds through the existing
 ownership and bounded-address resources. Partial transfers keep the region's
@@ -556,7 +556,7 @@ Literal bytes use immutable program-lifetime storage and the existing bounded
 str descriptor. String construction remains an ordinary std API. This does not
 introduce a text-specific interval primitive. **The entire constant ownership
 model remains provisional and to be challenged**, including materialization and
-assignment restrictions. See [the backend completion ledger](docs/stages/61-backend-completion.md).
+assignment restrictions. See [the backend completion ledger](../docs/stages/61-backend-completion.md).
 
 ## 9. Decisions not yet made
 

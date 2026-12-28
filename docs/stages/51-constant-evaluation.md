@@ -2,7 +2,7 @@
 
 ## Entry point and stage order
 
-[ConstantEvaluator::evaluate](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/constant_eval.rs) consumes a Program with
+[ConstantEvaluator::evaluate](../../compiler/src/constant_eval.rs) consumes a Program with
 current successful memory planning. The order is:
 
 ```text
@@ -44,7 +44,7 @@ existing restricted `const_expression` tree and its already typed operators.
   ordinary associated constants as well as paths rooted in type parameters.
   This lets BodyTyper save the required struct constant context even for a
   reference such as `Item<T>::N` in another generic body.
-- [NumericValue](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/numeric_validator.rs) now retains a
+- [NumericValue](../../compiler/src/numeric_validator.rs) now retains a
   `NumericLiteralValue`: integer magnitude as u64, or selected f32/f64 IEEE bits.
   The existing validation pass already parses each literal to check its range;
   it saves that result instead of discarding it. Evaluation never reparses a
@@ -134,7 +134,7 @@ concrete declarations, including unused nongeneric constants.
 
 ## Arithmetic semantics
 
-The [scalar operation implementation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/constant_eval/arithmetic.rs)
+The [scalar operation implementation](../../compiler/src/constant_eval/arithmetic.rs)
 works at the saved type's width, not the Rust host's usize. Current supported
 pointer integer types are 64 bits, matching the explicit target/compiler ABI.
 
@@ -202,12 +202,12 @@ this evaluator to build missing resources.
 
 ## Verification
 
-[Integration and scalar tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/constant_eval/tests.rs) cover arithmetic
+[Integration and scalar tests](../../compiler/src/constant_eval/tests.rs) cover arithmetic
 precedence, target layout calculations, memoized forward/diamond dependencies,
 direct/indirect/generic cycles, every integer width, signed minima, unsigned
 complement, intermediate overflow, invalid division/shifts, float rounding,
 non-finite results, decoded literals and aliases, imports and associated names,
 concrete generic owners, preserved operands through calls, inactive declarations,
 templates, source locations, transactional publication and invalidation.
-[Ownership primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/constants.rs)
+[Ownership primitive tests](../../compiler/src/ownership/validation_tests/constants.rs)
 verify specialized-origin reads, materialization and rejection of invalid owners.

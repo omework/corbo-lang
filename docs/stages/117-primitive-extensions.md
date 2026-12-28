@@ -2,7 +2,7 @@
 
 ## Declarations and visibility
 
-The [grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf) accepts a package-level `extend` block.
+The [grammar](../../compiler/src/corbo.ebnf) accepts a package-level `extend` block.
 Its targets are integer and floating types, `bool`, `char` and `str`.
 They share the method text and each gets a concrete `Self`.
 
@@ -36,19 +36,19 @@ assignment, operators or scalar eligibility.
 
 ## From syntax to an executable call
 
-1. The [builder](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/declarations.rs) parses each method
+1. The [builder](../../compiler/src/ast/builder/declarations.rs) parses each method
    once. A `PrimitiveExtension` holds one `ExtensionTarget` per written type.
    Each target gets ordinary method components before indexing. A shared
    source span therefore has distinct node IDs, scopes and body identities.
    An invalid operation on any target fails checking.
-2. [Declaration registration](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/declarations.rs) checks
+2. [Declaration registration](../../compiler/src/resolver/declarations.rs) checks
    package membership and builds one symbol and member scope per primitive
    kind. This namespace is separate from local variables. The ordinary
    method resolver binds `self`, parameters, generic annotations and bodies.
    `Self` and the receiver resolve to the existing builtin TypeId.
-3. [Instance selection](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/member_ops.rs), [static paths](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/paths.rs)
-   and [dependent paths](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/static_ops.rs) use the saved namespace.
-   [Feature checking](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/feature_ops.rs) uses that same scope
+3. [Instance selection](../../compiler/src/types/member_ops.rs), [static paths](../../compiler/src/resolver/paths.rs)
+   and [dependent paths](../../compiler/src/types/static_ops.rs) use the saved namespace.
+   [Feature checking](../../compiler/src/types/feature_ops.rs) uses that same scope
    to compare concrete signatures, including receiver and parameter contracts,
    and save method witnesses. No name-based exemption exists for map keys.
 4. A declaration itself produces no ownership or memory mutation. Its method
@@ -92,11 +92,11 @@ uses the specialized constructor source contract and shape to select tracked
 insertion for externally supplied non-scalar contents. Independent entries
 and scalar copies retain the compact initialized-prefix representation.
 
-The [planner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/sequences.rs) follows the inserted
+The [planner](../../compiler/src/memory/planner/sequences.rs) follows the inserted
 value's component bindings to retained inputs and records pairs of supplied
 and receiving parameter positions. A forwarding call translates the pairs
 through its actual arguments. For local storage the shared
-[retained-reservation fallback](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/fallback.rs) links
+[retained-reservation fallback](../../compiler/src/memory/planner/fallback.rs) links
 the original allocation to its holder. If the key precedes the holder, the
 common scope reserves storage before either construction. Possible retention
 can delay physical reclamation on a duplicate path. It never delays the

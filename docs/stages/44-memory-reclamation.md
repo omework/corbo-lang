@@ -8,7 +8,7 @@ not establish that condition. Reserved-but-uninitialized storage, inline
 components, external acquisitions, pending results and pinned execution frames
 all participate in storage liveness.
 
-[The planner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner.rs) uses committed binding changes
+[The planner](../../compiler/src/memory/planner.rs) uses committed binding changes
 and flow locations. It computes physical lifetime coverage for each reservation,
 including suspension and cancellation outcomes. Executable cleanup and
 restitution remain the responsibility of the backend. A
@@ -42,7 +42,7 @@ planning diagnostic; no unsafe reset or hidden movement is emitted.
 
 ## Numeric cursor reference model
 
-[CursorModel](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/cursor.rs) checks the runtime primitive contract
+[CursorModel](../../compiler/src/memory/cursor.rs) checks the runtime primitive contract
 without allocating user memory:
 
 - reserve aligns the cursor, checks capacity and advances it by the charged size;
@@ -73,7 +73,7 @@ to backend/runtime integration.
 
 ## Tests
 
-[Memory tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/tests.rs) execute nested interval/reset sequences,
+[Memory tests](../../compiler/src/memory/tests.rs) execute nested interval/reset sequences,
 check capacity and alignment, preserve live parents, verify padding restoration,
 and show that repeated visits produce distinct live addresses. Planner tests
 check finalization-before-release, normal exits, loops, persistent suspension

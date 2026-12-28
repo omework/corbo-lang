@@ -149,7 +149,7 @@ The resolver binds names in the header scope. The signature stores the
 formal position, field symbols and optional `AcquisitionKey`. Two formal
 names at the same position produce the same key across implementations.
 
-[Selection preparation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis/selection.rs) checks
+[Selection preparation](../../compiler/src/ownership/analysis/selection.rs) checks
 each keyed definition once. It compares resolved input positions, constants,
 literal values and arithmetic operators with the sequence index in typed
 flow. It checks the receiver path against its saved storage shape. A different
@@ -167,7 +167,7 @@ selection parent with its holes for these verified arguments only. Index
 syntax can have two receiver receipts because it captures the receiver
 before evaluating the index. Both belong to the same call.
 
-[Partial receipt application](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/partial_returns.rs)
+[Partial receipt application](../../compiler/src/ownership/evolving/partial_returns.rs)
 keeps the active tag guards and possible matching descendants. For a sequence,
 `select_element_evolving` applies the normal initialized extent, overlap,
 active owner and bounds checks. Known coordinates use the existing item

@@ -1,6 +1,6 @@
 # 33 — Ownership boundaries and restitution
 
-Implementation: [ownership/boundary.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/boundary.rs).
+Implementation: [ownership/boundary.rs](../../compiler/src/ownership/boundary.rs).
 The boundary resolver is shared by lexical scope exits and explicit possession
 lifetimes such as call arguments. It operates on the common state and transition
 engine; it contains no return/break/closure-specific validation rules.
@@ -66,7 +66,7 @@ the action metadata for diagnostics and later lowering.
 
 ## Tests
 
-[validation_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests.rs) covers dependency
+[validation_tests.rs](../../compiler/src/ownership/validation_tests.rs) covers dependency
 restoration, definitive and temporary survivors, mixed outgoing aggregates,
 dead intermediate owners, partial rebasing onto external origins, rejected local
 partial escapes, dynamic destination preservation, failed-exit rollback,

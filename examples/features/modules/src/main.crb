@@ -1,6 +1,0 @@
-use feature_demo::math::{answer as result, twice};
-
-fn main() {
-    print(result());
-    print(twice(21));
-}

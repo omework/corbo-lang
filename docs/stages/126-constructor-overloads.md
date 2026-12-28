@@ -57,31 +57,31 @@ echo "$?"  # 42
 ## Declaration and selection
 
 1. The existing repeated struct-member production parses each `new` as its
-   own `constructor_definition`. Each [AST node](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/declarations.rs)
+   own `constructor_definition`. Each [AST node](../../compiler/src/ast/declarations.rs)
    preserves its CST, implicit self, body, parameters, source span and optional
    return relationship. There is no new grammar production.
-2. [Symbol registration](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/symbol/mod.rs) keeps the first lexical
+2. [Symbol registration](../../compiler/src/symbol/mod.rs) keeps the first lexical
    binding and assigns every constructor a distinct symbol, declaration and
    callable scope. Only overloaded member scopes have a constructor group.
    Non-constructor names keep ordinary duplicate checks. The group is local
    to one struct. The lexical binding alone cannot determine a call target.
-3. [Declaration typing](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/type_resolver.rs) rejects duplicate ordered
+3. [Declaration typing](../../compiler/src/type_resolver.rs) rejects duplicate ordered
    lists of parameter types before publishing the signatures. Partial parameters
    use their input base type. Parameter names, visibility, field selections,
    read/retain/send and result relationships cannot distinguish overloads.
    The duplicate diagnostic also points to the original declaration.
-4. [Callable resolution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/callable_resolver.rs) saves the interfaces
+4. [Callable resolution](../../compiler/src/callable_resolver.rs) saves the interfaces
    of a direct overloaded path without binding its expression to the first
-   declaration. [Provider selection](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/storage.rs) starts with
+   declaration. [Provider selection](../../compiler/src/types/storage.rs) starts with
    the specialized element type. A dependent path such as `T::new(x)` uses
    the concrete owner from its body context.
-5. The [common selector](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/overloads.rs) checks arity and
+5. The [common selector](../../compiler/src/types/overloads.rs) checks arity and
    unifies actual argument slots against each candidate in a private inference
    graph. Only argument subgraphs are imported. A shared import map preserves
    equality between arguments. Generic formals get fresh slots per candidate.
    A failed trial cannot constrain the next candidate. The selected declaration
    must be accessible from the calling module.
-6. [Call inference](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/execution.rs) revisits unresolved choices
+6. [Call inference](../../compiler/src/types/execution.rs) revisits unresolved choices
    as nested argument calls acquire types. A numeric equality class carries
    its integer or floating-point category even through local bindings. This
    rules out `new(bool)` for `new(1)` without choosing an integer width.
@@ -97,7 +97,7 @@ the selected symbol for direct calls. If different specializations select
 different declarations at one source location, the navigation index suppresses
 the ambiguous target.
 
-[Ownership validation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering.rs) still checks each
+[Ownership validation](../../compiler/src/ownership/lowering.rs) still checks each
 constructor's initialization and applies the selected contract at a call.
 [Provider placement](114-storage-providers.md) still checks the offset and
 destination, constructs in place and updates the initialized length after
@@ -111,13 +111,13 @@ callable value. Named constructors and same-file nominal extensions are
 
 ## Regression coverage
 
-- [Visibility and identity](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/tests/visibility.rs) check a
+- [Visibility and identity](../../compiler/src/resolver/tests/visibility.rs) check a
   private first declaration and a public second declaration across modules.
-- [Ownership](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/constructor_tests.rs) checks duplicate
+- [Ownership](../../compiler/src/ownership/constructor_tests.rs) checks duplicate
   declarations and enforcement of a selected retained parameter through an alias.
-- [Diagnostics](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/diagnostics.rs) cover duplicates, no match,
+- [Diagnostics](../../tests/diagnostics.rs) cover duplicates, no match,
   ambiguous direct and aliased calls, and incomplete initialization.
-- [Native programs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_overloads.rs) cover argument
+- [Native programs](../../tests/support/backend_overloads.rs) cover argument
   count and types, generic owners and callers, nested results, a typed numeric
   argument and vector cleanup exactly once per slot in reverse order.
-- [LSP](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/lsp.rs) checks go-to-definition for both declarations.
+- [LSP](../../tests/lsp.rs) checks go-to-definition for both declarations.

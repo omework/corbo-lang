@@ -49,7 +49,7 @@ three times in fresh directories using the Cargo dev compiler on macOS
 arm64. The normal native build runs with `CORBO_TIMINGS=1`. Build the
 compiler before timing, with no tests running during the measurement.
 Run each executable separately. All three returned the expected exit
-status 42. The [raw timings and hashes](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/102-callable-memory-flow.json)
+status 42. The [raw timings and hashes](102-callable-memory-flow.json)
 record the compiler, source fixture and native output for comparison.
 
 A separate stage dump for `fn main() i64 { let n = 42; return n; }`

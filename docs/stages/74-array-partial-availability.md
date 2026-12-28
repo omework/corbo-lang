@@ -104,19 +104,19 @@ Restitution restores the exact preceding bindings. No complement is built.
 
 ## Coverage
 
-[Primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/regions.rs) assert scalar
+[Primitive tests](../../compiler/src/ownership/validation_tests/regions.rs) assert scalar
 copy identity, absence of acquisition, read propagation, disjoint element/range
 loans, overlap in both orders, empty results, transactional rollback, frozen
 coordinates, narrowed bounds and exact stored-child debts.
 
-[Source tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/integration_tests.rs) exercise ordinary
+[Source tests](../../compiler/src/ownership/integration_tests.rs) exercise ordinary
 parsing/CST/AST/resolution/typing and ownership, including assignment projections,
 loops, changed index variables, composite fields and inserted items. Failed
 analysis publishes no ownership certificate.
 
-[Binding tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/binding_tests.rs) verify byte holes,
+[Binding tests](../../compiler/src/memory/binding_tests.rs) verify byte holes,
 non-byte padded cell strides, exact restoration, derived interval coordinates
-and checked projection resources. [Driver tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs) cover
+and checked projection resources. [Driver tests](../../tests/packages.rs) cover
 check through memory/constants, overlap rejection, emission/build and native
 selection execution. New Stage 75 tests extend the earlier ownership-only checks.
 

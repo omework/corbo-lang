@@ -4,6 +4,17 @@ Statuses distinguish verified fixes, open implementation gaps and deliberately
 deferred design. A passing frontend check is not a native execution claim. Each
 entry records the affected shared stage; no feature-specific compiler path is a fix.
 
+## Consolidation checks
+
+**Resolved in tests.** Optimized AST identity checks now compare concrete
+declaration addresses. The simulated native compiler synchronizes both worker
+starts before it permits completion. See [the reproduction and verification
+record](cycles/CONSOLIDATION.md#compiler-regression-tests).
+
+**Open.** Returning the scoped guard through the async mutex helper fails
+ownership validation with E0403. See [the standalone client](../stdlib/tests/async_sync.crb)
+and [the pre-merge baseline](cycles/STDLIB_62558B6.md#open-issue-with-async-locking).
+
 ## OWN-015 — Conditional storage still executes complete ownership cases
 
 **Status: fixed by the normal evolving-state integration, including recursive
@@ -27,11 +38,11 @@ The following paragraphs record the earlier incomplete implementation and its
 failed measurements; they do not describe the current normal compiler.
 
 Reproducer: the unchanged [full hex client](reproducers/std-hex/client.crb),
-[module](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-hex/hex.crb) and
-[isolated client](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-hex/isolated.crb), with std Result. The full
+[module](reproducers/std-hex/hex.crb) and
+[isolated client](reproducers/std-hex/isolated.crb), with std Result. The full
 client still reaches the 4,096 ownership convergence guard under Stage 79.
 The independent G/H acquisition example in
-[ownership-canbe](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/ownership-canbe/expanded-guards.crb) also exposes the
+[ownership-canbe](reproducers/ownership-canbe/expanded-guards.crb) also exposes the
 four concrete case rows retained by the existing interpreter.
 
 Affected stages: ownership flow, callable/cleanup effect application, saved
@@ -80,7 +91,7 @@ scope evolution and touched-entry rollback; they do not prove integration of
 the replacement into normal flow. Whole-ledger completion explicitly rejects
 an unsettled other branch instead of dropping its facts.
 
-The partial-implementation [measurement](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-identity-journal-hex.json)
+The partial-implementation [measurement](measurements/80-identity-journal-hex.json)
 is not an evolving-state benchmark: full hex still fails the unchanged ownership
 guard at 28.897 s / 358.84 MiB, versus 29.098 s / 358.27 MiB for the preserved
 Stage 79 executable rerun on the same host. Isolated decode still fails MEM-006
@@ -91,7 +102,7 @@ no speedup is established by this single comparison.
 
 **Status: fixed for the source-driven native regression.**
 
-Reproducer: [constructor-populated variant](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/evolving-state/raw-cell-variant.crb).
+Reproducer: [constructor-populated variant](reproducers/evolving-state/raw-cell-variant.crb).
 The ordinary pipeline constructs byte storage in a constructor, returns it inside
 an enum, selects the variant and reads its first byte. Region capacity is supplied
 by the ordinary global annotation; the constructor retains its original push.
@@ -133,7 +144,7 @@ The normal pipeline still requires successful validation. See
 
 **Status: fixed for the constructor-populated variant regression.**
 
-Reproducer: the same [constructor-populated variant](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/evolving-state/raw-cell-variant.crb).
+Reproducer: the same [constructor-populated variant](reproducers/evolving-state/raw-cell-variant.crb).
 The preserved Stage 79 compiler also rejects the equivalent source with
 MissingEvidence("append has no stable physical storage binding").
 
@@ -246,7 +257,7 @@ compile latency tracked in PERF-001.**
 The following measurements record the earlier resource-only checkpoint.
 
 Reproducer: the unchanged full hex fixture in OWN-015. The first
-[streamed-resource measurement](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-streamed-resources-hex.json)
+[streamed-resource measurement](measurements/80-streamed-resources-hex.json)
 failed at the unchanged convergence guard in 61.802 seconds / 297.75 MiB, versus
 28.354 seconds / 358.11 MiB for the preserved compiler. This is a regression,
 not completion of the requested guarded model.
@@ -268,10 +279,10 @@ shared input points with distinct variant cleanup witnesses, return debts,
 native restrictions and cancellation. The first regression measurement is kept;
 new measurements must not overwrite it. Resource-query optimization does not
 remove concrete execution paths, instruction input clones or canonical state
-keys. The new [paired run](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-shared-callback-inputs-hex.json) still
+keys. The new [paired run](measurements/80-shared-callback-inputs-hex.json) still
 fails at the same guard in 61.187 seconds / 290.72 MiB, versus 28.416 seconds /
 357.33 MiB. Removing this inventory did not recover the runtime. A separate
-[diagnostic sample](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-proof-observation-profile.json) finds 620 of
+[diagnostic sample](measurements/80-proof-observation-profile.json) finds 620 of
 738 samples inside resource observation during concrete replay, particularly
 storage/obligation scans. This is a local sample, not a whole-program percentage.
 The main guarded-state integration was still open at that checkpoint. Stage 80
@@ -399,7 +410,7 @@ issue. The final native suite verifies the integrated path; see Stage 80.
 **Status: fixed in shared guarded settlement and normal flow; Stage 80 verified.**
 
 Reproducer: `a_nonreturning_clean_removes_only_its_guard_from_boundary_resumption`
-in `src/ownership/evolving/settlement_tests.rs`. A clean callback returns on G
+in `compiler/src/ownership/evolving/settlement_tests.rs`. A clean callback returns on G
 and continues indefinitely on not-G. The guarded finalizer correctly emitted no
 destruction on not-G, but completion bookkeeping required the still-running local
 to be ended there and reported `LocalStillLive`.
@@ -417,7 +428,7 @@ and cancellation publication are additionally verified by Stage 80's full suites
 **Status: fixed and directly covered in the evolving kernel.**
 
 Reproducer: `a_projected_write_freezes_the_source_value_before_invalidating_may_alias_facts`
-in `src/ownership/evolving/values_tests.rs`. An unknown sequence index receives
+in `compiler/src/ownership/evolving/values_tests.rs`. An unknown sequence index receives
 the known value read from index zero. Invalidating potentially overlapping
 coordinate facts before saving that read would lose the evaluated source's
 predicate and incorrectly type the new destination value as unknown.
@@ -435,7 +446,7 @@ the additional source-to-native and complete hex verification.
 **Status: fixed; actual caller instantiation is required and integrated.**
 
 Reproducer: `an_uninstantiated_external_endpoint_cannot_erase_a_live_empty_child_loan`
-in `src/ownership/evolving/transitions_tests.rs`. A sequence root has an abstract
+in `compiler/src/ownership/evolving/transitions_tests.rs`. A sequence root has an abstract
 Input predecessor and an active loan of an empty interval. Whole-byte availability
 permits using the root, but does not permit ending the root while its child loan
 still names that root as a restitution destination.
@@ -459,7 +470,7 @@ receiving positions and empty debts; see Stage 80's integrated verification.
 **Status: fixed in the guarded state and normal flow; Stage 80 verified.**
 
 Reproducer: `scope_resumption_keeps_new_owners_of_inherited_bindings_without_an_export_exception`
-in `src/ownership/evolving/transitions_tests.rs`. A child conditionally rehomes an
+in `compiler/src/ownership/evolving/transitions_tests.rs`. A child conditionally rehomes an
 inherited binding to its existing parent activation. Resuming the parent without
 an explicit local export must retain the new owner on G and the old owner on
 not-G, with their storage, structure and exact stack relationships.
@@ -481,7 +492,7 @@ source/native suites additionally verify the normal integration in Stage 80.
 **Status: fixed in the guarded kernel and normal flow; Stage 80 verified.**
 
 Reproducer: `one_label_can_be_born_on_disjoint_guards_without_redeclaring_an_ended_binding`
-in `src/ownership/evolving/transitions_tests.rs`. Declare the same label on G and
+in `compiler/src/ownership/evolving/transitions_tests.rs`. Declare the same label on G and
 not-G, acquire it after the join and restitute that acquisition. Both original
 storage/owner identities and their exact predecessor guards must survive.
 
@@ -613,7 +624,7 @@ The Token has clean that updates/restores the acquired counter. That earlier
 diagnostic fell back to the source root rather than identifying the exact
 failing payload access. Stage 80 reports the remaining memory boundary at step.
 
-The [source reproducer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/ownership-nested-error.crb) is covered by a
+The [source reproducer](reproducers/ownership-nested-error.crb) is covered by a
 normal-driver regression that verifies the ownership diagnostic and absence of a
 binary. The failed combination needs isolation in the shared variant/finalization
 representation. No access check was weakened, no variant guessed, and no partial
@@ -647,7 +658,7 @@ still need isolation before changing the shared inference worklist.
 
 **Status: open; exposed by source-driven evolving-proof integration.**
 
-Reproducer: [empty-closure.cb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/evolving-state/empty-closure.cb).
+Reproducer: [empty-closure.cb](reproducers/evolving-state/empty-closure.cb).
 `fn run()i64{let base=41;let f=||{return base+1;};return f();}` fails
 with `Ambiguous { production: "source_file", start: 0, end: 61 }` before AST
 construction. The grammar currently has both DOUBLE_PIPE_OPERATOR and
@@ -799,7 +810,7 @@ Native kernel, C ABI, helper and source-generated constructor/relay/range tests
 verify transport, no derived authority, exact bounds, invalid/stale operations,
 stable addresses and sparse commitment. See [Stage 72](stages/72-native-growing-bounds.md).
 
-The [source reproducer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/sequence-push.crb) passes check. A driver
+The [source reproducer](reproducers/sequence-push.crb) passes check. A driver
 regression verifies that build/emit-cpp stop explicitly at backend lowering and
 leave no binary/C++ output. No widening, runtime stub or raw byte-writing shortcut
 is installed to make this example execute.
@@ -827,7 +838,7 @@ transport; it does not authorize relocation of inserted values.
 
 **Status: fixed for finite link-cell insertions through native execution.**
 
-Reproducer: [sequence-push-retained.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/sequence-push-retained.crb).
+Reproducer: [sequence-push-retained.crb](reproducers/sequence-push-retained.crb).
 An Item temporarily acquires a caller's counter, is retained by a Store's sequence,
 and survives the pack function by returning that Store. Ownership validation
 succeeded, but memory planning rejected the item with UnresolvedEscape.
@@ -903,7 +914,7 @@ not enumerated, and this fix does not implement their missing prefix finalizer.
 **Status: finite executable access and stored-item finalization implemented.**
 
 Reproducer: build/emit-cpp on
-[sequence-push-retained.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/sequence-push-retained.crb).
+[sequence-push-retained.crb](reproducers/sequence-push-retained.crb).
 After memory planning succeeded, backend traversal could first encounter cleanup
 through a sequence's stored Index component in main, before lowering pack's
 AppendSequence. It reported InconsistentEvidence("missing component layout")
@@ -1072,7 +1083,7 @@ valid frozen-index native programs continue to execute normally.
 **Status: fixed by the normal evolving-state integration; paired measurement recorded in Stage 80.**
 
 Reproducer: [the complete hex client](reproducers/std-hex/client.crb), retained
-with [the candidate](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-hex/hex.crb).
+with [the candidate](reproducers/std-hex/hex.crb).
 It checks round trips, short buffers, invalid/odd input, unchanged output on errors
 and empty input. Parsing completes. Profiling identifies ownership invoke_trace,
 replay, path-state cloning and proof expansion. A stopped run reached roughly
@@ -1107,7 +1118,7 @@ same-host serial comparison still fails the unchanged 4,096-case guard: 28.57 s 
 gain is established. At that historical checkpoint, the kernel still enumerated exact cases and retained
 indexed concrete evidence; fact sharing is not a completed solution to this issue.
 The isolated module still fails MEM-006. See
-[the record](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/79-canbe-ownership-hex.json).
+[the record](measurements/79-canbe-ownership-hex.json).
 
 
 
@@ -1120,7 +1131,7 @@ no fixture, guard or failure case was removed. Stage 80 records final verificati
 and the paired unchanged-fixture measurement. Earlier failed timings above remain
 historical observations, not current compiler results.
 
-The [final serial pair](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-evolving-flow-hex.json) records the full
+The [final serial pair](measurements/80-evolving-flow-hex.json) records the full
 debug build succeeding in 441.19 s / 304.88 MiB and its actual binary exiting 42.
 The preserved compiler rejects ownership after 28.41 s / 357.56 MiB. This closes
 the enumeration/budget blocker; the remaining latency is tracked separately as
@@ -1130,7 +1141,7 @@ PERF-001. It is not a successful-workload speedup claim.
 
 **Status: fixed using guarded cycle/lifetime proofs and the shared linked-reservation placement.**
 
-Reproducer: load [the isolated candidate](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-hex/isolated.crb) with
+Reproducer: load [the isolated candidate](reproducers/std-hex/isolated.crb) with
 the temporary std tree described in [its README](reproducers/std-hex/README.md).
 Ownership completes, but memory planning reports RepeatedEscape for a scalar
 CallResult used in decode's loop. The shared reuse proof succeeds: the previous
@@ -1152,7 +1163,7 @@ preserves every distinct observation. The unchanged isolated module and complete
 client now pass normal memory planning; the isolated build regression expects
 native success and the full client returns 42. No reset/hoist check is bypassed.
 
-The same [final pair](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-evolving-flow-hex.json) records the unchanged
+The same [final pair](measurements/80-evolving-flow-hex.json) records the unchanged
 isolated `check`: baseline RepeatedEscape after 11.38 s / 104.03 MiB; current
 successful check after 14.34 s / 111.42 MiB. Its separate active package test also
 builds and executes the isolated source through the ordinary native pipeline.
@@ -1221,7 +1232,7 @@ The full client completed its attempted build in 38.20 seconds with 5.98 GiB pea
 RSS, exiting at the existing 4,096-entry worklist-state budget. The key is (block,
 instruction, canonical state), not a loop-iteration counter. No ownership proof
 or binary was published. The isolated module took 11.41 seconds / 192.28 MiB and
-still failed with MEM-006. [Raw measurement data](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/77-shared-histories-hex.json)
+still failed with MEM-006. [Raw measurement data](measurements/77-shared-histories-hex.json)
 includes command, hashes and diagnostics. The earlier approximately 5 GiB / 33 s
 run was manually stopped, so no complete paired performance improvement is
 established. Snapshot sharing and state-budget handling remain separate questions;
@@ -1331,7 +1342,7 @@ future. No reservation rule was relaxed or physical result slots merged.
 **Status: fixed by normal evolving flow; original larger source verified.**
 **Stage:** ownership analysis, after parsing/types.
 
-Reproducer: [expanded-guards.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/ownership-canbe/expanded-guards.crb).
+Reproducer: [expanded-guards.crb](reproducers/ownership-canbe/expanded-guards.crb).
 It makes two independent conditional acquisitions, accesses the guarded available
 siblings, mutates through the two holders, restitutes, then verifies each numeric
 field with additional conditional comparisons. A development debug check was
@@ -1448,7 +1459,7 @@ all 130 memory tests and a fresh run of the address-observing retry regression.
 Native execution was verified on macOS ARM64; this does not establish other
 platforms' execution support.
 
-Focused source-to-binary regressions are in [tests/packages.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs):
+Focused source-to-binary regressions are in [tests/packages.rs](../tests/packages.rs):
 
 - `migrated_std_timer_wait_and_sleep_use_shared_planned_storage` covers the
   installed Timer constructors, repeated waits and sleep.
@@ -1465,7 +1476,7 @@ Focused source-to-binary regressions are in [tests/packages.rs](https://github.c
   verifies the resumed, partial Darwin file-module port.
 
 The shared proof regressions live in
-[reuse.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner/reuse.rs). Run the focused groups with
+[reuse.rs](../compiler/src/memory/planner/reuse.rs). Run the focused groups with
 `cargo test memory::` and `cargo test --test packages`; run `cargo test` for
 the whole suite.
 
@@ -1525,7 +1536,7 @@ and contain no event histories. All analysis budgets remain unchanged.
 The Stage 78 full-client build ran 28.63 seconds at 298.05 MiB peak RSS and still
 failed at the unchanged ownership budget; isolated decode ran 11.37 seconds at
 103.25 MiB and still failed MEM-006. Fixtures match Stage 77 byte for byte.
-[The measurement](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/78-compact-ownership-hex.json) records per-process
+[The measurement](measurements/78-compact-ownership-hex.json) records per-process
 rusage, compiler/source hashes, commands and diagnostics. The earlier binary was
 not rerun, so these single observations are not a controlled paired benchmark.
 Memory consumption improved on this reproduction; native hex remains unproved.
@@ -1985,7 +1996,7 @@ and restitutes it to its original owner. No root debt is discarded.
 
 **Status: fixed in shared proof publication/consumers; full regression verification
 recorded in Stage 80.** The unchanged full byte-comparison driver failed memory
-UnresolvedEscape for a scoped `[u8]` interval descriptor. A [reduced source](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/byte-view-lifetimes.crb) with
+UnresolvedEscape for a scoped `[u8]` interval descriptor. A [reduced source](reproducers/byte-view-lifetimes.crb) with
 nonempty and empty scoped views reproduced it. The exact offending observation
 was Terminated after proof-only scope settlement. The runtime can still be inside
 that scope on a nonreturning path; the proof-context pop did not release its values.
@@ -2172,7 +2183,7 @@ Do not mask the cost
 by comparing it as a speedup against a baseline that rejects before completing,
 substituting native hex, shortening fixtures, weakening proofs or changing guards.
 See [Stage 80](stages/80-evolving-scope-state.md) for all test counts and actual
-[measurement data](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-evolving-flow-hex.json).
+[measurement data](measurements/80-evolving-flow-hex.json).
 
 Profiling follow-up, after the user's request to defer unrelated contract design:
 the [current unchanged full-client profile](measurements/84-full-hex-profile.md)
@@ -2220,8 +2231,8 @@ call/exit/cancellation points. Coordinate collection must leave the parent map
 empty until the deduplicated collection is processed. All 149 memory tests pass,
 including the new regressions. Native cleanup/restitution and suspended-parent
 cancellation tests also pass. See
-[the verification record](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-parent-query-verification.json) and
-[the production patch against the measured baseline](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-parent-query-change.diff).
+[the verification record](measurements/85-parent-query-verification.json) and
+[the production patch against the measured baseline](measurements/85-parent-query-change.diff).
 
 The [unchanged full-client comparison](measurements/85-parent-query-profile.md)
 completes with native exit 42 and an identical binary hash. Memory planning changes
@@ -2257,9 +2268,9 @@ Coverage includes original value identity and exact guards, foreign facts even
 under local false reach, foreign true/false query guards, invalid node IDs and
 the existing finite guard/conjunction oracles. Full source-driven library coverage
 and both native regressions pass. The source change is limited to `guard.rs`.
-See [the patch](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-terminal-query-change.diff),
-[the verification record](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-terminal-query-verification.json), and
-[the sample-attribution tool](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-attribute-ownership-sample.py).
+See [the patch](measurements/86-terminal-query-change.diff),
+[the verification record](measurements/86-terminal-query-verification.json), and
+[the sample-attribution tool](measurements/86-attribute-ownership-sample.py).
 
 The [full unchanged hex comparison](measurements/86-ownership-terminal-query-profile.md)
 records ownership validation at 106.235465 -> 92.855644 seconds, a 13.379821-second
@@ -2299,7 +2310,7 @@ Two concrete precision gaps must remain visible:
 - Optional caller precision: `a | b` is a complete definition-level contract and
   may be broader than the body. It does not associate an alternative with a flag.
   The existing conditional
-  caller test in `src/ownership/can_be_source_tests.rs` uses exactly that
+  caller test in `compiler/src/ownership/can_be_source_tests.rs` uses exactly that
   correlation. Two bodies choosing opposite sources satisfy the same simple
   annotation. Signature-only checking cannot recover the correlation by secretly
   inspecting either body. Caller checks must account for both permitted sources
@@ -2796,7 +2807,7 @@ Status: open, independent of the AST ownership mutation API. The ordinary source
 `fn main(){let callback=||{};}` reports Ambiguous(source_file). The grammar's
 closure_parameters accepts DOUBLE_PIPE_OPERATOR and PIPE/empty/PIPE for the same
 span. A non-empty typed closure has a unique CST. The exact empty source remains
-in [the reproducer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/ast-mutations/empty-closure.crb), with a source-
+in [the reproducer](reproducers/ast-mutations/empty-closure.crb), with a source-
 driven rejection test documenting the current boundary. No test is ignored and
 no later-stage/binary support is claimed for this failing source. Its grammar fix
 is outside this producer-interface change.
@@ -3270,7 +3281,7 @@ records the stage times, candidate visits and native output comparison.
 ## STD-013 — Wrapped Base64 misclassifies ordinary bytes
 
 On the frozen b719982 native macOS build,
-[condition.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/condition.crb) exits 1 instead
+[condition.crb](reproducers/std-freeze/clients/condition.crb) exits 1 instead
 of 42. The mixed Boolean expression accepts 90 as whitespace when wrapping
 is enabled. The exact compiler stage responsible is unconfirmed. The installed
 decoder checks wrapping separately from the byte alternatives. The Base64
@@ -3282,7 +3293,7 @@ acquiring both range arguments so the first endpoint stays available.
 
 ## STD-014 — A retained resource escaping through nested results
 
-[placement.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/placement.crb) extracts a
+[placement.crb](reproducers/std-freeze/clients/placement.crb) extracts a
 fresh Item with a clean method through question propagation and installs it
 in an Owner returned in a second Result. Memory planning reports
 UnresolvedEscape. This also blocks the original [TCP and UDP candidates](reproducers/std-freeze/README.md).
@@ -3300,19 +3311,19 @@ positive controls for their installed implementations.
 
 ## STD-015 — Sequence methods and stored input shapes
 
-The [index client](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/index.crb) fails ownership
+The [index client](reproducers/std-freeze/clients/index.crb) fails ownership
 shape resolution on generic Vector subscripting. Its positive control
 `stdlib/tests/vector.crb` calls the same declared index method explicitly.
-[Repeated insertion](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/repeat.crb) still encounters
-the finite tracked-prefix limit of STD-004. [Pop](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/pop.crb)
-and [str.len](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/text.crb) lack resolved primitive
+[Repeated insertion](reproducers/std-freeze/clients/repeat.crb) still encounters
+the finite tracked-prefix limit of STD-004. [Pop](reproducers/std-freeze/clients/pop.crb)
+and [str.len](reproducers/std-freeze/clients/text.crb) lack resolved primitive
 operations. Use finite initialization and indexed updates for bounded algorithm
 state. IPv4 parsing reads the current str descriptor through unchecked addrof.
 These changes leave dynamic collection growth and extraction open.
 
 ## STD-016 — Early returns around an incremental digest
 
-[sha_combined.crb](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/sha_combined.crb) fails
+[sha_combined.crb](reproducers/std-freeze/clients/sha_combined.crb) fails
 backend IR construction with InconsistentEvidence, conditional finalization
 source lacks a covering executable binding. The ordinary sha256 and stream
 clients verify full digest values, snapshots and continuation. The stream
@@ -3359,7 +3370,7 @@ remain open despite successful std clients.
 
 ## STD-019 — Word ranges and typed names
 
-[Word range selection](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/word_range.crb)
+[Word range selection](reproducers/std-freeze/clients/word_range.crb)
 stops in call typing with NotNamespace for [u64]. The approved primitive
 range API currently covers bytes. Zstandard works on whole word regions
 with explicit counts. A distinct short table verifies a failed copy
@@ -3758,7 +3769,7 @@ coverage and the [stream client](../stdlib/tests/handle.crb) for cleanup.
   `IncompatiblePlacement`. Naming the pending range before the call
   preserves its storage through suspension. The native test checks the
   suffix after a short write, zero progress and retry.
-- A [separate reproducer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/buffered_local.crb) creating the stream and reader inside an async
+- A [separate reproducer](reproducers/std-freeze/clients/buffered_local.crb) creating the stream and reader inside an async
   body reached `InconsistentEvidence("missing linked requirement ...")`
   during backend lowering. The tested local driver creates them in its
   calling scope. That form also exercises restitution on return from the
@@ -3776,9 +3787,9 @@ A scalar closure chain and a named-function chain over owned structs pass
 native tests, including early exit, exhaustion and a retaining sink.
 
 Two combinations still fail under the frozen compiler. The
-[capture client](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/iter_capture.crb) closes
+[capture client](reproducers/std-freeze/clients/iter_capture.crb) closes
 over a scalar offset. Installing its closure in the mapper field reports
-CORE-07. The [struct closure client](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/iter_closure.crb)
+CORE-07. The [struct closure client](reproducers/std-freeze/clients/iter_closure.crb)
 reports a missing callable state interface at the map invocation. The
 [owning client](../stdlib/tests/iter_owned.crb) uses declared functions
 and passes. No capture is copied manually or exempted from validation.
@@ -3824,14 +3835,14 @@ on macOS arm64 with Clang C++17 at `-O3`. Reservation time is excluded.
 | 65,536 | 79.3161 | 0.0212 |
 | 131,072 | 179.7724 | 0.0209 |
 
-[The regression test](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/access_runtime.cpp) disables heap
+[The regression test](../tests/support/access_runtime.cpp) disables heap
 allocation during nested marks and 131,072 derivations interleaved with
 temporary reservations and releases. It verifies cursor and page accounting.
 See [Stage 110](stages/110-stdlib-streams-and-keys.md) for the full rerun.
 
 ## STD-049 — Dynamic disjoint ranges for issuer verification
 
-The [reduced client](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/issuer_ranges.crb)
+The [reduced client](reproducers/std-freeze/clients/issuer_ranges.crb)
 checks that the first interval ends before or at the second start. Passing
 both dynamic intervals to one read-only operation still reports
 `Unavailable` at the second argument. X.509 has exactly this shape when
@@ -3922,7 +3933,7 @@ certificates are stored. No signing keys are required for reproduction.
 The original HTTP reader returns an optional message in a Result. On
 1431ae0, instantiating the Ok arm with Option of a message containing a
 Handle fails ownership validation with DanglingTarget. Even returning
-Ok(None) failed in a request probe. The [minimal source](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/nested_handle.crb)
+Ok(None) failed in a request probe. The [minimal source](reproducers/std-freeze/clients/nested_handle.crb)
 uses no stream, parsing or native code. Returning a message through a
 single Result worked in a separate native probe. That alone would lose
 the clean EOF distinction.
@@ -4012,7 +4023,7 @@ followed by data and a close notification over a real TCP pair.
 
 ## STD-060 — Repeated scalar insertion still reaches STD-004
 
-The [three-iteration loop](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/repeat.crb) fails
+The [three-iteration loop](reproducers/std-freeze/clients/repeat.crb) fails
 ownership validation on the frozen compiler. Replacing the loop with three
 consecutive pushes builds and exits 42 with the same region and length test.
 The insertion primitive records both a child per inserted item and the
@@ -4198,7 +4209,7 @@ active datastack”. The constructor contract now preserves the insertion's
 storage identity. The memory planner propagates retained input relationships
 through calls and uses the existing reservation fallback. The
 [native regression](../stdlib/tests/map_key.crb) checks collisions, replacement
-and exact cleanup order. The [planner test](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/sequence_tests.rs)
+and exact cleanup order. The [planner test](../compiler/src/memory/sequence_tests.rs)
 also checks reordered arguments and a value constructed before its holder.
 
 ## STD-074 — Repeated insertion of address-bound keys
@@ -4214,7 +4225,7 @@ several live keys.
 
 ## STD-075 — String.split cannot return its newly constructed handle
 
-**Resolved through native execution.** The [minimal example](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-string-split/factory.crb)
+**Resolved through native execution.** The [minimal example](reproducers/std-string-split/factory.crb)
 returns an iterator that retains a newly constructed handle to an input field.
 Run the following after building the compiler.
 
@@ -4271,7 +4282,7 @@ wrapper did not. Routing only recognized a whole returned value and
 scheduled a reservation in a scope that the callee never enters. The
 generated access failed with `missing caller result storage`. Routing now
 follows the planned storage lifetime to the caller's result, including
-attached storage. The [native regression](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_async.rs)
+attached storage. The [native regression](../tests/support/backend_async.rs)
 runs both outcomes through a nested Future independently of networking.
 
 ## CLI-001 — Compiler diagnostics exposed internal identities
@@ -4280,7 +4291,7 @@ runs both outcomes through a nested Future independently of networking.
 or the parameter expecting a different type. Failed ownership uses could show
 an internal label number without the earlier transfer. The shared driver now
 preserves the typed reason, source and related locations, including a recent
-compatible acquisition site when available. The [diagnostic tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/diagnostics.rs)
+compatible acquisition site when available. The [diagnostic tests](../tests/diagnostics.rs)
 cover the stage boundaries. Package and std negative tests check codes or
 specific explanations. No validation was relaxed.
 
@@ -4289,7 +4300,7 @@ specific explanations. No validation was relaxed.
 **Fixed for the supported requests.** Scalar offsets disagreed with editor
 columns after a non-BMP character. Assignment targets also require saved
 place-member bindings. Inside a block a new completion receiver needs the
-scope opened by that block. The [protocol tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/lsp.rs) exercise
+scope opened by that block. The [protocol tests](../tests/lsp.rs) exercise
 these cases, two unsaved companion files, stale versions and diagnostic
 clearing. [Stage 124](stages/124-diagnostics-and-lsp.md) describes the
 limits of completion and rename when syntax or resolution is incomplete.
@@ -4300,8 +4311,8 @@ limits of completion and rename when syntax or resolution is incomplete.
 completion check stopped at the first missing leaf and emitted `E0402`.
 The shared operation now collects the required field identities at that
 exit and rolls back before reporting `E0414`. A premature `self.x` read
-gets `E0415`. The [CLI](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/diagnostics.rs), [LSP](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/lsp.rs)
-and [ownership](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/constructor_tests.rs) tests cover missing
+gets `E0415`. The [CLI](../tests/diagnostics.rs), [LSP](../tests/lsp.rs)
+and [ownership](../compiler/src/ownership/constructor_tests.rs) tests cover missing
 fields, branches, early returns, overloads, nested values, declaration
 locations and recovery. Each report describes the failing exit. Validation
 can still stop at an earlier invalid operation.
@@ -4317,7 +4328,7 @@ already initialized. These details use existing semantic facts.
 `corboc check src/entry.crb --watch` parsed both files and any package
 source edit could start another batch. File watch now selects only the
 entry file in its directory. It tracks imported modules and configuration
-changes through normal package discovery. [Watch regressions](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs)
+changes through normal package discovery. [Watch regressions](../tests/packages.rs)
 cover sibling edits, changed imports, broken dependencies, recovery and
 directory checks. Use package watch when relying on unqualified sibling
 declarations. See [Stage 54](stages/54-package-driver.md).
@@ -4336,7 +4347,7 @@ Importing `Mutex` through `std::sync::asyn` also led to repeated errors at
 each use. The private import now points to `std::sync::Mutex` and shows its
 integer restriction. Type constraints still apply. Import hints are best
 effort and require the selected library sources. [Stage 124](stages/124-diagnostics-and-lsp.md#import-guidance)
-documents the CLI, JSON and editor regressions. [Native coverage](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs)
+documents the CLI, JSON and editor regressions. [Native coverage](../tests/packages.rs)
 exercises all four variants with nested generic results.
 
 ## CLI-005 — Unchanged macOS builds repeated failed SDK probes
@@ -4348,7 +4359,7 @@ compiler process restarted the search even with all objects up to date.
 
 The [driver](stages/54-package-driver.md#macos-sdk-selection) saves the
 successful fallback and validates it against the current SDK installation.
-[Regression tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages/sdk.rs) check reuse, stale selections,
+[Regression tests](../tests/packages/sdk.rs) check reuse, stale selections,
 overrides and error handling. The [build-only profile](stages/123-cmake-dependencies.md#macos-build-measurement)
 records one configure on a cache hit. The first incompatible build still
 has to discover a working SDK.
@@ -4363,7 +4374,7 @@ runtime object with the temporary workspace.
 CMake now compares the application separately under the configuration lock,
 invalidating its private target on a byte change. Direct builds use an
 [object cache](stages/54-package-driver.md#direct-runtime-object-cache)
-with separate entries for platform, memory and async. [Regression tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages/incremental.rs)
+with separate entries for platform, memory and async. [Regression tests](../tests/packages/incremental.rs)
 cover reuse, a failed edit and recovery, preserving a library in the output
 directory, profile isolation and damaged cache repair. Changes to declared
 dependency content can still invalidate a full CMake configuration.
@@ -4376,9 +4387,9 @@ generator, which ran sequentially in the Unix Makefiles profile.
 
 The [driver](stages/54-package-driver.md#native-build-jobs) now uses a
 bounded queue for direct compilation and passes a job limit to CMake.
-`--jobs 1` requests serial execution. [Driver tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages/parallel.rs)
+`--jobs 1` requests serial execution. [Driver tests](../tests/packages/parallel.rs)
 cover overlap, ordered failures, publication and limit selection.
-[SDK tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages/sdk.rs) verify that a failed batch finishes
+[SDK tests](../tests/packages/sdk.rs) verify that a failed batch finishes
 before retrying. The [fmt profile](stages/123-cmake-dependencies.md#parallel-native-builds)
 records the clean, edited and unchanged build times.
 

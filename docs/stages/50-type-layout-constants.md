@@ -102,14 +102,14 @@ layout-specific ownership validator or hidden runtime sizeof operation.
 
 ## Numeric publication and backend input
 
-[MemoryPlanner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner.rs) requires the existing current,
+[MemoryPlanner](../../compiler/src/memory/planner.rs) requires the existing current,
 successful ownership resource and explicit target. It builds the same
-[LayoutTable](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/layout.rs) used for storage placement, including
+[LayoutTable](../../compiler/src/memory/layout.rs) used for storage placement, including
 queried types with no value construction. All concrete types already receive
 saved ownership shapes. Generic future layouts select the concrete descriptor,
 not the earlier dependent prototype with the same argument bindings.
 
-[LayoutConstantTable](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/constants.rs) resolves saved frontend
+[LayoutConstantTable](../../compiler/src/memory/constants.rs) resolves saved frontend
 queries from that LayoutTable:
 
 ```rust
@@ -147,12 +147,12 @@ emission remain separate work.
 
 ## Verification
 
-[Layout constant integration tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/constant_tests.rs) cover all
+[Layout constant integration tests](../../compiler/src/memory/constant_tests.rs) cover all
 builtin widths, target data, padding, empty types, concrete generic contexts,
 Self, qualified public types, enums, recursion, sequences and capacity exclusion,
 partials and generic partial selections, generated futures without calls,
 callable/tuple/unit API coverage, constant initializers, shared ownership rules,
 invalid owners/arity/overrides, publication, clones and invalidation.
-[Primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/constants.rs) verify reads
+[Primitive tests](../../compiler/src/ownership/validation_tests/constants.rs) verify reads
 without state changes, materialization origin, write rejection and transactional
 validation of invalid compiler constants.

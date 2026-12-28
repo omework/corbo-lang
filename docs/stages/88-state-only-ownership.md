@@ -134,7 +134,7 @@ loop reentry/repeated consumption, scalar sequence finalization and the Permissi
 boundary. Primitive AST-batch tests cover atomic rollback, exact field
 acquisition/restitution, scope-entry rollback and rejection of unprepared batches.
 
-`examples/profile_ownership_state.rs FILE STDLIB_DIR state|legacy` runs the same
+`benchmarks/compilation/profile_ownership_state.rs FILE STDLIB_DIR state|legacy` runs the same
 ordinary frontend prerequisites and stops at ownership. Its external timers
 include all preparation and report failures as failures. No memory/backend work
 is included. Use unchanged full hex fixtures and the same Rust build profile for

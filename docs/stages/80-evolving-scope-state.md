@@ -352,7 +352,7 @@ complete client still takes over seven minutes. That latency is an open
 performance issue (PERF-001), not a solved optimization or permission to weaken
 validation. This run measures the whole command, not individual stage costs.
 
-[Raw commands, hashes, diagnostics, time/RSS statistics and native result](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-evolving-flow-hex.json)
+[Raw commands, hashes, diagnostics, time/RSS statistics and native result](../measurements/80-evolving-flow-hex.json)
 and [reproduction method](../measurements/80-evolving-flow-method.md).
 
 ### Stage-timing follow-up
@@ -371,7 +371,7 @@ inferred from the difference. Timers identify stage costs, not the internal
 hotspot within ownership or memory. PERF-001 remains open.
 
 [Full breakdown and method](../measurements/80-hex-stage-profile.md) ·
-[Raw timing data](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-hex-stage-times.json).
+[Raw timing data](../measurements/80-hex-stage-times.json).
 
 Ownership phase timing subsequently identifies two contract rounds of 100.73 s
 and 102.49 s. Evaluating `main` in those rounds, including nested called graphs,

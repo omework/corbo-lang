@@ -118,5 +118,5 @@ The async client uses a test-only native block to drive the local task
 with `corbo_task_block_on`. The driver constructs the adapters before
 starting the async body. Constructing the stream and even a single reader
 inside the async body still encounters a backend placement diagnostic.
-See the [local construction reproducer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/reproducers/std-freeze/clients/buffered_local.crb).
+See the [local construction reproducer](../reproducers/std-freeze/clients/buffered_local.crb).
 The std executor API remains pending.

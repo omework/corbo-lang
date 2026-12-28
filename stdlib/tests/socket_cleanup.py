@@ -59,7 +59,7 @@ def verify(binary, expected):
 
 def main():
     parser = ArgumentParser()
-    parser.add_argument("--compiler", type=Path, default=STD.parent.parent / "corboc-rs/target/release/corboc")
+    parser.add_argument("--compiler", type=Path, default=STD.parent / "target/release/corboc")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="corbo-close-") as directory:
         work = Path(directory)

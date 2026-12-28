@@ -1,0 +1,34 @@
+name: Corbo checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  compiler:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
+      - run: python3 scripts/stdlib_docs.py --check
+      - name: Standard library smoke tests
+        run: python3 stdlib/tests/run.py --compiler target/release/corboc vector partial string_range babi sync
+      - name: Native runtime and C ABI
+        run: |
+          cmake -S stdlib/native/runtime -B build/runtime -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/runtime
+          ctest --test-dir build/runtime --output-on-failure
+  vscode:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ide/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm test

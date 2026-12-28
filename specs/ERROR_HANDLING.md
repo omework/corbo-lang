@@ -11,7 +11,7 @@ L'absorption dans `std::Error`, la sélection implicite de `from`, la chaîne
 cumulative et la promotion des résultats non publiés sont **différées**. La std ne
 fournit pas encore d'enveloppe cumulative `std::Error`. Un type nommé Error ne
 reçoit aucun traitement spécial. Les idées discutées sont conservées dans
-[le document de conception différée](docs/design/error-absorption.md).
+[le document de conception différée](../docs/design/error-absorption.md).
 
 ## Propagation et contrôle
 
@@ -74,5 +74,5 @@ La propagation compatible, les changements de type du succès et les mappings
 explicitement écrits sont couverts jusqu'à l'exécution native. Les anciens
 solveurs d'ensembles restent des ressources expérimentales testées séparément ;
 le driver ne produit ni enum cumulative ni conversion implicite depuis le source.
-Voir [les ressources expérimentales](docs/stages/67-error-inference.md) et
-[le contrat technique actuel](docs/stages/68-error-conversions.md).
+Voir [les ressources expérimentales](../docs/stages/67-error-inference.md) et
+[le contrat technique actuel](../docs/stages/68-error-conversions.md).

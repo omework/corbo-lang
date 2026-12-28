@@ -17,7 +17,7 @@ storage escapes its allocation interval fails explicitly; disabling optimization
 does not authorize unsafe reclamation. Async persistent-frame placement is a
 correctness requirement in either mode.
 
-[MemoryInfo](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/mod.rs) owns layouts and BodyMemoryPlans keyed by
+[MemoryInfo](../../compiler/src/memory/mod.rs) owns layouts and BodyMemoryPlans keyed by
 the existing concrete BodyKey. Its input generation identifies the exact
 execution flow. Upstream invalidation hides stale plans. A failed rerun
 preserves an earlier valid plan.
@@ -96,7 +96,7 @@ remain explicitly separate.
 
 ## Validation
 
-[Tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/tests.rs) cover nested baseline scopes, allocation only
+[Tests](../../compiler/src/memory/tests.rs) cover nested baseline scopes, allocation only
 for new storage, temporary returns, dynamic input fields, loop sites, lazy future
 creation, persistent async frames, cancellation, action ordering, invalidation,
 clones and transactional reruns. A linear baseline plan is also executed through

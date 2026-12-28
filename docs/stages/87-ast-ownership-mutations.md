@@ -28,8 +28,8 @@ call interfaces are processed separately. Syntax-only qualifiers, operators,
 paths and annotations also return None. Control wrappers do not eagerly apply
 both branches or execute child bodies.
 
-The implementation is in `src/ast/ownership.rs`; the shared data type is in
-`src/ownership/scope_mutation.rs`. No getter calls a previous compiler pass,
+The implementation is in `compiler/src/ast/ownership.rs`; the shared data type is in
+`compiler/src/ownership/scope_mutation.rs`. No getter calls a previous compiler pass,
 interprets native text or enters a called body.
 
 ## Direct updates

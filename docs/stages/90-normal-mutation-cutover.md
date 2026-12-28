@@ -3,7 +3,7 @@
 Status: integration in progress, not full feature/regression completion.
 
 The normal driver calls OwnershipAnalyzer::resolve in
-[analysis/mutations.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis/mutations.rs). The former
+[analysis/mutations.rs](../../compiler/src/ownership/analysis/mutations.rs). The former
 equation-producer orchestration is named resolve_equations and is test-only.
 The normal producer does not run it first or fall back to it.
 

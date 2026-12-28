@@ -198,11 +198,11 @@ effects and ordinary std contracts.
 
 ## Tests
 
-- [AST tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/tests.rs): all whole qualifier combinations,
+- [AST tests](../../compiler/src/ast/builder/tests.rs): all whole qualifier combinations,
   partial contracts, receivers, inferred closures, exact CST spans, migration
   rejection, qualifier order/duplicates, unchanged with syntax, definition suffixes
   with original CST/spans, public/generic definitions and legacy-annotation rejection.
-- [Send tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/send_checker/tests.rs): defaults/opt-outs, stored fields,
+- [Send tests](../../compiler/src/send_checker/tests.rs): defaults/opt-outs, stored fields,
   enum payloads, tuples, recursive cycles, generic substitution, unused arguments,
   selected partials, captures/bound receivers, contextual generic calls, saved
   contracts, exact feature compatibility, transactional failure, clone/rerun

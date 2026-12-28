@@ -35,14 +35,14 @@ the inner scope restores the item before replacement.
 
 ## Shared state transitions
 
-The normal [mutation driver](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/analysis/mutations.rs) and
-the state-only checker use the same [field check](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/field_ownership.rs).
+The normal [mutation driver](../../compiler/src/ownership/analysis/mutations.rs) and
+the state-only checker use the same [field check](../../compiler/src/ownership/evolving/field_ownership.rs).
 It uses resolved symbols, conditional positions, child presence guards and
 existing stack predecessors. The nearest declared field in a destination path
 identifies the containing field, including writes below it. A closure capture
 can also use a Field component, so the component spelling alone is insufficient.
 
-1. [Assignment](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/assignment.rs) resolves the effective
+1. [Assignment](../../compiler/src/ownership/evolving/assignment.rs) resolves the effective
    destination, including acquired targets, then stages the prepared RHS mutation.
    For each reachable destination it checks the staged owner under the intersecting
    source guard. A scalar copy has independent storage. A scalar write to an
@@ -56,11 +56,11 @@ can also use a Field component, so the component spelling alone is insufficient.
    rolls back staged transfers, bindings and temporary identities. The diagnostic
    identifies the field and source location. No successful ownership resource is
    published for an invalid body.
-4. [Composition](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/composition.rs) applies the invariant
+4. [Composition](../../compiler/src/ownership/evolving/composition.rs) applies the invariant
    when building actual structs. Partial acquisitions, independent tuple and
    variant results, and closure captures keep their ordinary contracts.
-5. [Insertion](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/sequences.rs) checks items accepted
-   by a sequence field. On [restitution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/restoration.rs)
+5. [Insertion](../../compiler/src/ownership/evolving/sequences.rs) checks items accepted
+   by a sequence field. On [restitution](../../compiler/src/ownership/evolving/restoration.rs)
    into a field, check the holder's contents before restoring them. The root
    receipt is exactly the debt being settled. This catches an insertion through
    a temporary label without rejecting the temporary acquisition itself.
@@ -72,7 +72,7 @@ that same result and later restore it.
 
 ## Callable and loop proofs
 
-[Callable entry](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/callable.rs) still registers the
+[Callable entry](../../compiler/src/ownership/evolving/callable.rs) still registers the
 complete input schema. A struct argument may owe restitution as a whole.
 Its stored fields cannot arrive with their own external predecessors. Other
 eligible payloads remain parametric. A retained input with an unsettled
@@ -98,11 +98,11 @@ cargo test --lib -- ownership::
 cargo test --test evolving -- --skip physical_interference
 ```
 
-The [primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/assignment_tests.rs) cover
-transaction rollback and mutually exclusive guards. The [publication tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/evolving/publication_tests.rs)
-distinguish changed memberships with unchanged storage. The [source tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/constructor_tests.rs)
+The [primitive tests](../../compiler/src/ownership/evolving/assignment_tests.rs) cover
+transaction rollback and mutually exclusive guards. The [publication tests](../../compiler/src/ownership/evolving/publication_tests.rs)
+distinguish changed memberships with unchanged storage. The [source tests](../../compiler/src/ownership/constructor_tests.rs)
 cover construction, replacement, scalar copies, temporary field access, nested
-payloads, result memberships, and sequence restoration. The [integration suite](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/evolving.rs)
+payloads, result memberships, and sequence restoration. The [integration suite](../../tests/evolving.rs)
 also checks recursion, call proofs, loops and conservative caller access.
 
 The library filter passed 684 tests (665 ownership tests and 19 AST ownership
@@ -118,10 +118,10 @@ The [Stage 95 baseline](95-memory-planning.md#regression-boundary) identified
 26 backend tests that stopped at `FieldRestitution`. The updated constructors
 copy scalars or install definitive values. To exercise restitution, a temporary
 label acquires an initialized field and returns it before its owner is cleaned.
-The [wrapper test](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_sequences.rs) uses an enum
+The [wrapper test](../../tests/support/backend_sequences.rs) uses an enum
 payload for the choice between a temporary input and a fresh item.
 
-The [backend test helper](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/backend.rs) adds a Corbo function that
+The [backend test helper](../../tests/backend.rs) adds a Corbo function that
 writes one byte per observation. Tests check the exit code and the exact bytes
 emitted by the executable. This makes an omitted, repeated or out-of-order
 cleanup visible without giving a struct a temporary counter. For example, the

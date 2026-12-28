@@ -101,7 +101,7 @@ and performs zero evaluations. `[]` needs context to determine its item type.
 - Wide aggregates compared each storage identity to every preceding one.
   Composition now checks each identity against the union of its earlier
   guards. Mutually exclusive uses remain legal.
-- `src/ast/builder/tests.rs` checks retained syntax. `src/memory/tests.rs`
+- `compiler/src/ast/builder/tests.rs` checks retained syntax. `compiler/src/memory/tests.rs`
   contrasts inline and region layouts in one struct. `tests/diagnostics.rs`
   exercises rejected programs through the CLI. `tests/support/backend_arrays.rs`
   builds and runs source programs, including constructor and cleanup traces,

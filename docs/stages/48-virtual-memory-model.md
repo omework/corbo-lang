@@ -26,7 +26,7 @@ invalid configurations with ModelError::InvalidPageSize. It does not query the
 host OS. Runtime metadata pages and real resident-memory measurements are not
 included in these counters.
 
-The [Pages implementation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/pages.rs) stores intervals, not a
+The [Pages implementation](../../compiler/src/memory/pages.rs) stores intervals, not a
 bitmap of the virtual capacity. A large reservation or contiguous commitment
 does not allocate one model record per page. `committed_ranges()` returns sorted,
 disjoint page-aligned byte spans, coalescing adjacent spans. `committed_bytes()`
@@ -137,13 +137,13 @@ and virtual release retain their prior order and contracts.
 
 ## Evidence and boundaries
 
-[Primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/page_tests.rs) cover zero-cost virtual
+[Primitive tests](../../compiler/src/memory/page_tests.rs) cover zero-cost virtual
 reservation/derivation/binding, custom page sizes, sparse access past unused
 regions, overlapping and boundary-crossing commitments, exact tail rejection,
 reused guards with retained backing, dead-suffix reclamation, live partial pages,
 interior holes, recommitment/stale tokens, zero-size views, rounding overflow,
 sequence initialization and snapshot independence.
-[Address integration tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/address_tests.rs) exercise ordinary
+[Address integration tests](../../compiler/src/memory/address_tests.rs) exercise ordinary
 constructor/result and async-frame bindings: forwarding commits nothing, actual
 access demands backing, and surviving owners retain their pages across a child
 scope's reset/reclamation. Failed binding validation does not alter backing.

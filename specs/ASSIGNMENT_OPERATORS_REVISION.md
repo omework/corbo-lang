@@ -3,7 +3,7 @@
 **Status:** Ownership specification amendment. [CORE-07](RULES_REVISION.md)
 supersedes the former permission to store temporary acquisitions in struct fields.
 The shared ownership primitives enforce it before installation and on restitution.
-See [Stage 92](docs/stages/92-definitive-fields.md).
+See [Stage 92](../docs/stages/92-definitive-fields.md).
 
 This revision supersedes the earlier convention under which ordinary
 assignment temporarily transferred ownership by default. It introduces
@@ -81,7 +81,7 @@ The motivating operation is `let copied = e;` inside a `Result::Err(e)`
 match arm. A qualifying copy would create an independent value and leave
 the original payload's restitution intact. This proposal changes neither
 argument nor return contracts. Generic buffered streams still need to
-preserve errors of arbitrary type. See [Stage 109](docs/stages/109-buffered-streams.md).
+preserve errors of arbitrary type. See [Stage 109](../docs/stages/109-buffered-streams.md).
 
 Before adoption, verify that copying preserves cleanup and ownership
 guarantees and measure generated code for representative layouts.
@@ -331,6 +331,6 @@ by the generic initialization precondition.
 
 Implemented across the staged grammar/CST parser, AST, saved type metadata and
 shared ownership transitions. Technical details and coverage are documented in
-[Stage 36](docs/stages/36-assignment-operators.md). The implementation preserves
+[Stage 36](../docs/stages/36-assignment-operators.md). The implementation preserves
 returned acquisitions through =, rejects fresh := sources without a valid origin,
 and applies the initialization precondition uniformly to all destination positions.

@@ -1,8 +1,0 @@
-fn main() {
-    let mut numbers = Pool<i64>::new(1);
-    let received = {
-        let local = numbers.new(42);
-        local
-    };
-    print(*received);
-}

@@ -56,7 +56,7 @@ three times in fresh directories. This used the Cargo dev compiler on
 macOS arm64 with the ordinary native build and `CORBO_TIMINGS=1`.
 Compiler builds and test runs finished before measurement. The baseline
 includes the Stage 98 working tree changes recorded in measurement 102.
-The [raw results](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/103-independent-memory-flow.json) include source hashes,
+The [raw results](103-independent-memory-flow.json) include source hashes,
 per-stage counts and nanosecond timings. Input hashes matched the baseline.
 Each executable returned 42 and had the same SHA-256 as the baseline.
 

@@ -25,7 +25,7 @@ and ordinary stage timings. All six executables returned 42.
 
 Each row uses the median of three builds per version. Address construction
 and memory flow are both included in memory planning. The complete build
-includes the native toolchain. [Raw observations](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/108-exact-bindings.json)
+includes the native toolchain. [Raw observations](108-exact-bindings.json)
 include both compiler hashes and the input hashes.
 
 ## Detailed runs

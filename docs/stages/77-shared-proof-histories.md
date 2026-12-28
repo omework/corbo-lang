@@ -25,7 +25,7 @@ their existing representation. Grammar/CST/AST/types and source syntax are uncha
 
 ## Representation and operations
 
-[ProofLog](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/history.rs) stores a length and an optional Arc tail.
+[ProofLog](../../compiler/src/ownership/history.rs) stores a length and an optional Arc tail.
 Each immutable entry owns one event and an Arc to its preceding entry. Cloning
 copies the tail/length without cloning event payloads. Append creates one new
 entry and links the old tail; it never edits a shared prefix or merges histories.
@@ -60,10 +60,10 @@ independent branch append/clear, equality/debug/iteration ordering (including
 mixed forward/backward iteration), zero old-payload clones across 100 forks,
 exactly-once record release, and 200,000 entries released on a 64 KiB stack.
 
-A [source-driven test](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/history_tests.rs) builds actual nested
+A [source-driven test](../../compiler/src/ownership/history_tests.rs) builds actual nested
 calls and verifies shared event prefixes, separate path snapshots, immutable
 predecessors and retained nested invocation provenance. A nested-prefix test in
-[recursive.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/recursive.rs) preserves ordered exact-prefix
+[recursive.rs](../../compiler/src/ownership/recursive.rs) preserves ordered exact-prefix
 coverage, including the special final partial-call rule. No branch or witness is
 discarded to obtain sharing. All 255 ownership tests passed after integration;
 the broader suite is recorded below after completion.
@@ -76,7 +76,7 @@ built debug-profile compiler ran the normal build command in a fresh process.
 Elapsed time used perf_counter; peak RSS and CPU time used RUSAGE_CHILDREN after
 waiting for that compiler. No other child command contributed to that measurement.
 Host/compiler identity, command, fixture/compiler/source hashes, raw diagnostics
-and limits are in [the measurement record](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/77-shared-histories-hex.json).
+and limits are in [the measurement record](../measurements/77-shared-histories-hex.json).
 
 | Input | Elapsed | Peak RSS | Result |
 | --- | ---: | ---: | --- |

@@ -6,7 +6,7 @@ The unchanged full hex package completes the normal source-to-native pipeline.
 Ownership validation changes from **106.235465 s to 92.855644 s**, saving
 **13.379821 s (12.59%)** in this diagnostic pair. Against the older 103.862621 s
 observation, it is 11.006977 s lower (10.60%). The immediate comparison is profile
-85, whose compiler source differs only in `src/ownership/guard.rs`.
+85, whose compiler source differs only in `compiler/src/ownership/guard.rs`.
 
 This is a useful first reduction, not a resolution of the ownership latency issue.
 One sampled pair does not establish a repeatable exact percentage. The stage
@@ -68,7 +68,7 @@ validator. The exact guards, original value references and all successful proof
 observations remain. No cleanup, restitution, construction, return or cancellation
 witness is removed and no analysis/resource budget is changed.
 
-[The patch](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-terminal-query-change.diff) was verified against profile 85's source
+[The patch](86-terminal-query-change.diff) was verified against profile 85's source
 SHA-256. The recorded compiler source manifests differ in this file alone,
 including its two regression tests. Stage/callee timer call counts remain
 identical and all **192 spans** close. Native output identity is verified.
@@ -86,7 +86,7 @@ identical and all **192 spans** close. Native output identity is verified.
 - The full unchanged hex success/error/empty/unchanged-output assertions execute
   in the generated native binary and exit 42.
 
-[Commands and full test logs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-terminal-query-verification.json).
+[Commands and full test logs](86-terminal-query-verification.json).
 
 ## Remaining ownership work
 
@@ -115,15 +115,15 @@ sampling stays approximately 14 seconds into its stage. Normal variance and
 sampling perturbation remain. No shortened fixture or native hex substitution
 is used; all existing SDK-related compile/link attempts remain in the logs.
 
-- [After timing/provenance](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-full-hex-terminal-query-stage-times.json)
-- [After diagnostic log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-full-hex-terminal-query-stage-times.stderr.log)
-- [Machine-readable comparison](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-ownership-terminal-query-comparison.json)
-- [Sample commands and active-stage coordinates](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-full-hex-samples.json)
-- [Attribution tool](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-attribute-ownership-sample.py)
-- [Baseline 84 attribution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-ownership-attribution-baseline84.json)
-- [Baseline 85 attribution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-ownership-attribution-baseline85.json)
-- [After attribution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-ownership-attribution-after.json)
-- [After ownership sampled stacks](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/86-full-hex-ownership.demangled.txt)
+- [After timing/provenance](86-full-hex-terminal-query-stage-times.json)
+- [After diagnostic log](86-full-hex-terminal-query-stage-times.stderr.log)
+- [Machine-readable comparison](86-ownership-terminal-query-comparison.json)
+- [Sample commands and active-stage coordinates](86-full-hex-samples.json)
+- [Attribution tool](86-attribute-ownership-sample.py)
+- [Baseline 84 attribution](86-ownership-attribution-baseline84.json)
+- [Baseline 85 attribution](86-ownership-attribution-baseline85.json)
+- [After attribution](86-ownership-attribution-after.json)
+- [After ownership sampled stacks](86-full-hex-ownership.demangled.txt)
 
 Reproduce the full stage measurement with the already built debug compiler:
 

@@ -1,9 +1,0 @@
-fn create() -> A<i32> {
-    let mut local = Pool<i32>::new(1);
-    local.new(42) // Refusé : local ne survit pas au retour.
-}
-
-fn main() {
-    let result = create();
-    print(*result);
-}

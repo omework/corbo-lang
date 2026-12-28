@@ -19,7 +19,7 @@ corboc build --stdlib-dir /tmp/hex-stdlib docs/reproducers/std-hex/client.crb -o
 
 [Stage 80](../../stages/80-evolving-scope-state.md) records normal flow,
 recursive contracts, memory/backend consumers and the paired measurement. Its
-[measurement script](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-measure-evolving-hex.py) verifies the
+[measurement script](../../measurements/80-measure-evolving-hex.py) verifies the
 preserved fixture hashes and runs baseline/current commands serially.
 
 Historical failures remain in the issue ledger (STD-012/MEM-006) and earlier

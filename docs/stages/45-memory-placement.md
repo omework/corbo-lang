@@ -7,7 +7,7 @@ operates on newly created storage and structural containment, independently of
 which AST construct produced them. Functions, constructors, captures and
 assignments do not receive separate ownership rules.
 
-[The planner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner.rs) starts with independent reservations,
+[The planner](../../compiler/src/memory/planner.rs) starts with independent reservations,
 then resolves compatible external result buffers, persistent frame cells,
 inline component buffers and enclosing-scope reservations. It iterates structural
 placement to a fixed point so nested values can share one containing allocation.
@@ -75,7 +75,7 @@ for a std container.
 
 ## Tests and evidence
 
-[Tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/tests.rs) compare baseline and optimized planning for
+[Tests](../../compiler/src/memory/tests.rs) compare baseline and optimized planning for
 owned returns, direct constructor fields and nested retained components. They
 verify early containing reservations, check cleanup before reclamation,
 reject live destination overlap, place composite replacements in separate stable

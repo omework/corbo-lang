@@ -3,7 +3,7 @@
 The unchanged [full client](../reproducers/std-hex/client.crb) built through
 the ordinary driver and returned **42** in each run. Its checks include
 round trips, invalid input, short buffers and empty input. [The timing
-data](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/99-memory-planning.json) records the source, compiler and executable
+data](99-memory-planning.json) records the source, compiler and executable
 hashes, host, timing counts, inclusive times and self times in nanoseconds.
 The compiler used Cargo's dev profile and the ordinary optimized native
 profile on macOS arm64.
@@ -53,7 +53,7 @@ shasum -a 256 "$dir/hex"
 ```
 
 The measured directory was `/tmp/corbo-rhs-normal-profile`. The timing
-parser is `parse_timings` in [the stage timer](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/80-time-hex-stages.py).
+parser is `parse_timings` in [the stage timer](80-time-hex-stages.py).
 It validates nested spans and accounts for time inside child spans.
 See [Stage 95](../stages/95-memory-planning.md) for proof coverage and
 the broader regression boundary.

@@ -124,12 +124,12 @@ CORBO_OWNERSHIP_WORKERS=4 python3 docs/measurements/80-time-hex-stages.py \
   --output docs/measurements/88-full-hex-workers-4.json
 ```
 
-- [One-worker timing/provenance](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/88-full-hex-workers-1.json)
-- [Four-worker timing/provenance](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/88-full-hex-workers-4.json)
-- [One-worker raw log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/88-full-hex-workers-1.stderr.log)
-- [Four-worker raw log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/88-full-hex-workers-4.stderr.log)
-- [Machine-readable comparison](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/88-ownership-worker-comparison.json)
-- [One-worker frontier summary](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/88-workers-1-summary.json)
-- [Four-worker frontier summary](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/88-workers-4-summary.json)
-- [Timing-summary utility](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/88-summarize-ownership-workers.py)
-- [Verification commands and logs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/88-production-parallel-verification.json)
+- [One-worker timing/provenance](88-full-hex-workers-1.json)
+- [Four-worker timing/provenance](88-full-hex-workers-4.json)
+- [One-worker raw log](88-full-hex-workers-1.stderr.log)
+- [Four-worker raw log](88-full-hex-workers-4.stderr.log)
+- [Machine-readable comparison](88-ownership-worker-comparison.json)
+- [One-worker frontier summary](88-workers-1-summary.json)
+- [Four-worker frontier summary](88-workers-4-summary.json)
+- [Timing-summary utility](88-summarize-ownership-workers.py)
+- [Verification commands and logs](88-production-parallel-verification.json)

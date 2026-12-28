@@ -1,7 +1,7 @@
 # 03 — Character recognition
 
-Implementation: `CharConsumer` in [consumer.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer.rs).
-Integration: `Stages::seed` in [parser.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/parser.rs).
+Implementation: `CharConsumer` in [consumer.rs](../../compiler/src/cst/consumer.rs).
+Integration: `Stages::seed` in [parser.rs](../../compiler/src/cst/consumer/parser.rs).
 
 ## Contract
 
@@ -53,6 +53,6 @@ source. Higher grammar constructs can still accept the original primitive.
 ## Tests
 
 Character-view integration is covered by
-[parser_tests.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer/parser_tests.rs), including
+[parser_tests.rs](../../compiler/src/cst/consumer/parser_tests.rs), including
 `handles_single_character_aliases_without_selecting_one_arbitrarily` and
 `preserves_original_characters_when_a_keyword_prefix_is_part_of_a_name`.

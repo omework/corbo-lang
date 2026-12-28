@@ -8,12 +8,12 @@ field accessible again at its original address.
 
 ## Stable identities
 
-[Typed lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering.rs) records the place it has
+[Typed lowering](../../compiler/src/ownership/lowering.rs) records the place it has
 already selected for a declaration, expression or assignment target.
 This includes parameters, implicit constructor self, captures and the
 intermediate projections of an assignment target. The concrete body key
 separates generic specializations. Repeated lowering retains all distinct
-places for a node. The [execution flow](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/execution.rs)
+places for a node. The [execution flow](../../compiler/src/ownership/execution.rs)
 shares the resulting map with the address table.
 
 ```text

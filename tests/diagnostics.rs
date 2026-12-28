@@ -1,0 +1,376 @@
+use serde_json::Value;
+use std::{
+    fs,
+    process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+fn report(cmd: &str, text: &str, code: &str) -> Value {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "corbo-report-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("main.crb");
+    if !text.is_empty() {
+        fs::write(&path, text).unwrap();
+    }
+    let mut command = Command::new(env!("CARGO_BIN_EXE_corboc"));
+    command.arg(cmd).arg(&path).args(["--error-format", "json"]);
+    if cmd == "build" {
+        command.arg("--cxx").arg(dir.join("missing-tool"));
+    }
+    let out = command.output().unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let errors: Value = serde_json::from_str(&stderr).expect(&stderr);
+    assert_eq!(out.status.success(), code.is_empty(), "{stderr}");
+    if code.is_empty() {
+        assert_eq!(errors, serde_json::json!([]));
+        return errors;
+    }
+    let d = &errors[0];
+    assert_eq!(d["code"], code, "{stderr}");
+    assert_eq!(d["severity"], "error");
+    for debug in ["TypeId(", "NodeId(", "SymbolId(", "BodyKey {", "LabelId("] {
+        assert!(!stderr.contains(debug), "{stderr}")
+    }
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_corboc"))
+            .args(["explain", code])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    d.clone()
+}
+
+#[test]
+fn syntax_and_names_supply_precise_edits() {
+    for (text, code, old, new) in [
+        (
+            "fn main() i64 {\n    let value = 42\n    return value;\n}",
+            "E0101",
+            "",
+            ";",
+        ),
+        (
+            "fn main() i64 {\n    let value = 42;\n    return vlaue;\n}",
+            "E0201",
+            "vlaue",
+            "value",
+        ),
+    ] {
+        let d = report("check", text, code);
+        let edit = &d["suggestions"][0]["edits"][0];
+        let loc = &edit["location"];
+        assert_eq!(loc, &d["primary"]["location"]);
+        let range = loc["start"].as_u64().unwrap() as usize..loc["end"].as_u64().unwrap() as usize;
+        assert_eq!(&text[range.clone()], old);
+        assert_eq!(edit["replacement"], new);
+        let mut fixed = text.to_owned();
+        fixed.replace_range(range, new);
+        report("check", &fixed, "");
+    }
+}
+#[test]
+fn inherits_diagnostics_distinguish_the_source_and_the_result() {
+    let d = report(
+        "check",
+        "struct T { new(x: retain i64) inherits x {} } fn main() {}",
+        "E0407",
+    );
+    assert!(d["message"].as_str().unwrap().contains("`retain`"), "{d}");
+    let d = report(
+        "check",
+        "fn empty(x: i64) inherits x {} fn main() {}",
+        "E0407",
+    );
+    assert!(
+        d["message"].as_str().unwrap().contains("unit result"),
+        "{d}"
+    );
+    let d = report(
+        "check",
+        "struct T { new() {} } fn bad(source: read T) T inherits source {return T::new();} fn main() {}",
+        "E0407",
+    );
+    assert!(d["message"].as_str().unwrap().contains("`source`"), "{d}");
+}
+
+#[test]
+fn typed_labels_and_transfer_sites() {
+    let d = report("check", "fn main(){let x:i64=true;}", "E0301");
+    assert_eq!(d["message"], "expected i64, found bool");
+    assert_eq!(d["secondary"][0]["message"], "declared type");
+    let d = report(
+        "check",
+        "struct Item {new(){}}\nfn consume(item: retain Item) {}\nfn main(){\nlet item=Item::new();\nconsume(item);\nconsume(item);\n}",
+        "E0401",
+    );
+    assert_eq!(d["primary"]["location"]["line"], 6);
+    for line in [2, 4, 5] {
+        assert!(
+            d["secondary"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|l| l["location"]["line"] == line),
+            "{d}"
+        );
+    }
+    report(
+        "check",
+        "struct Item {new(){}} fn use_it(item:Item){} fn main(){let item=Item::new();let h:=item;use_it(item);}",
+        "E0402",
+    );
+    report("check", "fn change(x:read i64){x=1;}", "E0501");
+}
+#[test]
+fn driver_reports_failures_at_their_responsible_stage() {
+    report("check", "", "E0001");
+    report(
+        "check",
+        "struct Leaf{n:u64;new(){self.n=1;}}struct Holder{leaf:Leaf;}fn leaf()Leaf{return Leaf::new();}fn repeat(holder:Holder,n:i64){while n>0{if n>1{holder.leaf=leaf();}n-=1;}}fn main(){}",
+        "E0602",
+    );
+    report("check", "const N:i64=1/0;fn main(){}", "E0704");
+    report("emit-cpp", "fn library(){}", "E0801");
+    report("build", "fn main(){}", "E0901");
+}
+
+#[test]
+fn call_and_member_explanations_name_the_source_contract() {
+    let d = report("check", "fn f(a:i64){}\nfn main(){f(true);}", "E0301");
+    assert_eq!(d["secondary"][0]["message"], "parameter declared here");
+    let d = report("check", "fn f(a:i64){}fn main(){f();}", "E0305");
+    assert_eq!(d["message"], "expected 1 argument, found 0");
+    let d = report("check", "fn main(){let x=2; x.foo();}", "E0303");
+    assert_eq!(d["message"], "`i64` has no member `foo`");
+    assert_eq!(d["primary"]["location"]["column"], 22);
+    let d = report("check", "fn main() bool {return 1;}", "E0301");
+    assert_eq!(d["secondary"][0]["message"], "declared return type");
+}
+#[test]
+fn terminal_reports_and_manifest_spans() {
+    let root = std::env::temp_dir().join(format!("diag-package-{}", std::process::id()));
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("package.toml"),
+        "[package]\nname=\"demo\"\n[unknown]\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_corboc"))
+            .arg("check")
+            .arg(&root)
+            .args(args)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap()
+    };
+    let human = String::from_utf8(run(&[]).stderr).unwrap();
+    assert!(
+        human.contains("package.toml:3:1")
+            && human.contains("3 | [unknown]")
+            && !human.contains('\x1b'),
+        "{human}"
+    );
+    fs::write(root.join("package.toml"), "[package]\nname=\"demo\"\n").unwrap();
+    fs::write(root.join("src/main.crb"), "fn main() {let value = 2\n}").unwrap();
+    let human = String::from_utf8(run(&[]).stderr).unwrap();
+    assert!(
+        human.contains("error[E0101]")
+            && human.contains("help: Insert `;`")
+            && human.contains("let value = 2;"),
+        "{human}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn fixed_arrays_reject_invalid_extents_items_and_growth() {
+    for (source, code, why) in [
+        ("fn main(){let a:[u8;2]=[0;3];}", "E0301", "length 2"),
+        (
+            "fn main(){let a:[u8;2]=[1,2];let b:[u8]=a;}",
+            "E0301",
+            "[u8; 2]",
+        ),
+        ("fn main(){let a=[1,true];}", "E0301", "bool"),
+        ("fn main(){let a:[u8;2]=[256;2];}", "E0307", "u8"),
+        ("fn main(){let a=[0;0-1];}", "E0302", "usize"),
+        ("fn main(){let a=[0;1/0];}", "E0302", "division by zero"),
+        (
+            "fn main(){let a=[0;18446744073709551615+1];}",
+            "E0302",
+            "usize",
+        ),
+        (
+            "const N:usize=M;const M:usize=N;fn main(){let a=[0;N];}",
+            "E0302",
+            "cyclic",
+        ),
+        ("fn main(){let a=[0;3];a.push(3);}", "E0303", "push"),
+        (
+            "fn main(){let a=[0;3];a.drop_last();}",
+            "E0303",
+            "drop_last",
+        ),
+        ("fn main(){let a=[1;2];let x=a[2];}", "E0410", "bounds"),
+    ] {
+        let d = report("check", source, code);
+        assert!(d["message"].as_str().unwrap().contains(why), "{d}");
+    }
+}
+
+#[test]
+fn fixed_arrays_cannot_duplicate_owners_or_overlap_live_elements() {
+    let item = "struct Item{n:i64;new(){self.n=1;}}";
+    report(
+        "check",
+        &format!("{item}fn main(){{let x=Item::new();let a=[x;3];}}"),
+        "E0401",
+    );
+    report(
+        "check",
+        &format!("{item}fn main(){{let a=[Item::new();2];let x=a[0];}}"),
+        "E0404",
+    );
+    for i in ["0", "i"] {
+        report(
+            "check",
+            &format!("fn main(){{let a=[1,2];let i:usize=0;let x:=a[0];let y:=a[{i}];}}"),
+            "E0406",
+        );
+    }
+    let get = "fn get(a:[i64;2],i:usize)i64 leaves a - [i]{return a[i];}";
+    report(
+        "check",
+        &format!("{get}fn main(){{let a=[1,2];let x:=get(a,0);let y:=get(a,0);}}"),
+        "E0406",
+    );
+}
+
+#[test]
+fn constructor_overload_diagnostics() {
+    for (source, code, message) in [
+        (
+            "struct Item{new(x:read i64){}pub new(y:retain i64){}}fn main(){}",
+            "E0302",
+            "duplicate constructor",
+        ),
+        (
+            "struct Item{new(x:i64){}new(y:u8){}}fn main(){let a=Item::new(1);}",
+            "E0305",
+            "ambiguous constructor",
+        ),
+        (
+            "struct Item{new(x:i64){}new(y:bool){}}fn main(){let a=Item::new();}",
+            "E0305",
+            "no matching constructor",
+        ),
+        (
+            "struct Item{new(x:i64){}new(y:bool){}}fn main(){let a=Item::new(1.0);}",
+            "E0305",
+            "no matching constructor",
+        ),
+        (
+            "struct Item{x:i64;new(){self.x=0;}new(b:bool){}}fn main(){let a=Item::new();}",
+            "E0414",
+            "initialize field `x`",
+        ),
+        (
+            "struct Item{new(x:i64){}new(y:u8){}}struct Items:storage<Item>(items){items:[Item];new(){}alias push=new;system fn offset(self)usize{return 0;}}fn main(){let v=Items::new();v.push(1);}",
+            "E0305",
+            "ambiguous constructor",
+        ),
+    ] {
+        let d = report("check", source, code);
+        assert!(d["message"].as_str().unwrap().contains(message), "{d}");
+    }
+}
+
+#[test]
+fn missing_fields_are_reported_together_at_the_failing_constructor_exit() {
+    let source = "struct Point {
+    x:i64;
+    z:i64;
+    y:i64;
+    new(flag:bool) {
+        self.x=1;
+        if flag { self.y=2; }
+    }
+}";
+    let d = report("check", source, "E0414");
+    assert_eq!(
+        d["message"],
+        "constructor for `Point` does not initialize fields `z`, `y` on every path"
+    );
+    let primary = &d["primary"]["location"];
+    assert_eq!(primary["line"], 5);
+    assert_eq!(primary["column"], 5);
+    assert_eq!(d["secondary"].as_array().unwrap().len(), 2);
+    for (i, name) in ["z", "y"].iter().enumerate() {
+        let label = &d["secondary"][i];
+        assert_eq!(label["location"]["line"], i + 3);
+        assert!(
+            label["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("self.{name}"))
+        );
+    }
+    let source = "struct Point { x:i64; y:i64;
+        new(flag:bool) {
+            self.x=1;
+            if flag { return; }
+            self.y=2;
+        }
+    }";
+    let d = report("check", source, "E0414");
+    assert_eq!(
+        d["message"],
+        "constructor for `Point` does not initialize field `y` on every path"
+    );
+    assert_eq!(d["primary"]["location"]["line"], 4);
+    assert_eq!(d["primary"]["location"]["column"], 23);
+    report("check", &source.replace("return;", "self.y=3; return;"), "");
+}
+
+#[test]
+fn premature_access_is_distinct_from_an_incomplete_exit_or_a_masked_value() {
+    let d = report(
+        "check",
+        "struct Point { x:i64;
+    new() { let a=self.x; self.x=1; }
+}",
+        "E0415",
+    );
+    assert_eq!(
+        d["message"],
+        "cannot read `self.x` before it is initialized"
+    );
+    assert_eq!(d["primary"]["location"]["column"], 19);
+    assert_eq!(d["secondary"][0]["location"]["line"], 1);
+    let d = report(
+        "check",
+        "struct A { n:i64; new(){inspect(self); self.n=1;} } fn inspect(a:A){}",
+        "E0412",
+    );
+    assert!(d["message"].as_str().unwrap().contains("whole value"));
+    let d = report("check", "fn main(){let a=1;let b=2;a:=b;}", "E0412");
+    assert!(d["message"].as_str().unwrap().contains("`a`"), "{d}");
+    assert!(
+        d["primary"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("already initialized")
+    );
+    let d = report("check", "fn change(x:read i64){x=1;}", "E0501");
+    assert!(d["message"].as_str().unwrap().contains("`x`"), "{d}");
+    assert_eq!(d["secondary"][0]["message"], "`x` declared here");
+}

@@ -98,7 +98,7 @@ introduced. Original semantic proof/certificate pointers remain unchanged.
 - The complete unchanged hex build and actual native execution succeed with the
   identical binary hash above.
 
-[Verification commands, logs and baseline checks](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/89-semantic-boundary-verification.json)
+[Verification commands, logs and baseline checks](89-semantic-boundary-verification.json)
 record the exact scope. The native-requirement misclassification caught during
 refactoring and its fix are recorded in OWN-067 and the original OWN-048 regression.
 
@@ -115,7 +115,7 @@ env -u CORBO_OWNERSHIP_WORKERS python3 docs/measurements/80-time-hex-stages.py \
   --output docs/measurements/89-semantic-ownership-stage-times.json
 ```
 
-- [Raw stage timings and provenance](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/89-semantic-ownership-stage-times.json)
-- [Raw timing/observation log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/89-semantic-ownership-stage-times.stderr.log)
-- [Machine-readable ownership summary](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/89-semantic-ownership-summary.json)
+- [Raw stage timings and provenance](89-semantic-ownership-stage-times.json)
+- [Raw timing/observation log](89-semantic-ownership-stage-times.stderr.log)
+- [Machine-readable ownership summary](89-semantic-ownership-summary.json)
 - [Stage boundary](../stages/84-semantic-ownership-boundary.md)

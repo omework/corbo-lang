@@ -1,8 +1,8 @@
 # Concrete generic-body typing
 
-Implementation: [body_typer.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/body_typer.rs), the saved constraint
-[worklist](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/execution.rs), [inference graph](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/inference/graph.rs)
-and [dependent path operation](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/static_ops.rs).
+Implementation: [body_typer.rs](../../compiler/src/body_typer.rs), the saved constraint
+[worklist](../../compiler/src/types/execution.rs), [inference graph](../../compiler/src/types/inference/graph.rs)
+and [dependent path operation](../../compiler/src/types/static_ops.rs).
 
 ## Instantiation model
 

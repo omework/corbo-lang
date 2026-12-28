@@ -13,7 +13,7 @@ Before history sharing, a complete-client attempt was stopped around 5 GiB RSS
 at 33 seconds. With shared histories, the unchanged complete client ran for
 38.20 seconds, peaked at 5.98 GiB and exited at the existing ownership worklist
 budget. The isolated candidate reached MEM-006 in 11.41 seconds at 192.28 MiB.
-[The measurement record](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/77-shared-histories-hex.json) retains the
+[The measurement record](../measurements/77-shared-histories-hex.json) retains the
 configuration, hashes, diagnostics and comparison limits. No successful full
 ownership proof or hex binary was produced. Snapshot sharing alone would not
 remove the independent state-budget guard; that guard remains unchanged.

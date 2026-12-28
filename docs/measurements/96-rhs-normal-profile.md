@@ -50,10 +50,10 @@ in memory, just as lowering is included in ownership. No nested duration should
 be added a second time. These are single-run observations, not a statistical
 speedup claim or an attribution of time to individual hot paths.
 
-See the [hash/build verification](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/96-rhs-normal-verification.json),
-[machine-readable timings](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/96-rhs-normal-timings.json),
-[normal compiler timing log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/96-rhs-normal.stderr.log) and
-[stdout log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/96-rhs-normal.stdout.log).
+See the [hash/build verification](96-rhs-normal-verification.json),
+[machine-readable timings](96-rhs-normal-timings.json),
+[normal compiler timing log](96-rhs-normal.stderr.log) and
+[stdout log](96-rhs-normal.stdout.log).
 
 ## Verified implementation and tests
 
@@ -63,13 +63,13 @@ requires the saved batch and applies its direct updates through the shared
 mutation consumer. Source/destination ordering, cleanup, installation and
 restitution stay in the shared machinery. See [Stage 89](../stages/89-rhs-mutation-completion.md).
 
-- [Full regression run](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/96-tests-library-and-evolving.log): 1,598 library tests
+- [Full regression run](96-tests-library-and-evolving.log): 1,598 library tests
   and 26 evolving integration tests passed.
-- [Final primitive run](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/96-tests-mutation-consumer.log): all 12 tests passed,
+- [Final primitive run](96-tests-mutation-consumer.log): all 12 tests passed,
   including the subsequently added copied-source/occupied-receiver test.
-- [Final RHS source run](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/96-tests-rhs-source.log): all 9 tests passed, including
+- [Final RHS source run](96-tests-rhs-source.log): all 9 tests passed, including
   missing/poisoned **named-RHS** batches and AST operand mismatch rejection.
-- [Native regression](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/96-tests-native-rhs.log): named/field copies, constructor
+- [Native regression](96-tests-native-rhs.log): named/field copies, constructor
   initialization, returned obligations and tuple destinations build/run through
   the normal pipeline and exit 42.
 

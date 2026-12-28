@@ -37,7 +37,7 @@ insertion is unit. The explicit acquisition of p is temporary.
 
 ## Declarations and call typing
 
-1. [Grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf) and CST distinguish the provider marker,
+1. [Grammar](../../compiler/src/corbo.ebnf) and CST distinguish the provider marker,
    the alias declaration, the system method and a reserved `new` member.
    The AST preserves the provided type, the backing name, alias identifiers
    and the method flag with source locations. `Type::new` keeps its existing
@@ -48,7 +48,7 @@ insertion is unit. The explicit acquisition of p is temporary.
    and distinct aliases. An alias cannot shadow a field or method. A system
    method cannot be selected by an explicit call, including through an
    associated path or from unchecked code.
-3. [Provider selection](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/storage.rs) uses the resolved receiver
+3. [Provider selection](../../compiler/src/types/storage.rs) uses the resolved receiver
    symbol. It substitutes the owner's actual arguments into the marker. A
    generic template waits for a concrete element type. Both instance spellings
    resolve to the same unit-returning callable interface. Neither takes
@@ -63,7 +63,7 @@ insertion is unit. The explicit acquisition of p is temporary.
 
 ## Executable flow and ownership
 
-[Call lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering/protocols.rs) acquires the
+[Call lowering](../../compiler/src/ownership/lowering/protocols.rs) acquires the
 provider first and evaluates arguments left to right. Ordinary constructor
 argument lowering applies the saved contracts. Scalar initialization acquires
 the source for reading, copies its contents and restores that acquisition.
@@ -97,7 +97,7 @@ because the constructor's temporary name ended.
 
 ## Placement and native execution
 
-The [planner](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/memory/planner.rs) binds a constructor result site to
+The [planner](../../compiler/src/memory/planner.rs) binds a constructor result site to
 `StorageBase::Prepared` at the construction expression. Its site has component
 placement. A prepared slot is a transient bounded binding. There is no
 intermediate item reservation, relocation or per-item address word.
@@ -105,8 +105,8 @@ Successive loop visits may have different activation identities. Linked
 reservations belonging to the same physical root still follow that root's
 reserve and release order on every visit.
 
-The [backend](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/lower.rs) consumes the saved cell layout
-and destination. The [emitter](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/cpp.rs) compares the callback's
+The [backend](../../compiler/src/backend/lower.rs) consumes the saved cell layout
+and destination. The [emitter](../../compiler/src/backend/cpp.rs) compares the callback's
 byte offset to the checked product of length and stride. It uses
 `corbo_position_prepare` to derive precisely that next span from the growth
 limit. A gap, overlap, misalignment, missing growth authority, overflow
@@ -148,10 +148,10 @@ cargo test --test packages storage_provider
 cargo test --no-fail-fast
 ```
 
-[AST tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/tests.rs) check reserved names and alias grammar.
-[Construction tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/constructor_tests.rs) cover invalid
+[AST tests](../../compiler/src/ast/builder/tests.rs) check reserved names and alias grammar.
+[Construction tests](../../compiler/src/ownership/constructor_tests.rs) cover invalid
 declarations, scalar availability, constructor contracts and loop safeguards.
-[Native tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/support/backend_sequences.rs) observe evaluation
+[Native tests](../../tests/support/backend_sequences.rs) observe evaluation
 order, generic specialization, zero-size identity, padding, reverse cleanup,
-scope restitution, bad offsets and exhaustion. [Package tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs)
+scope restitution, bad offsets and exhaustion. [Package tests](../../tests/packages.rs)
 exercise cross-module visibility and the installed [byte loop](../../stdlib/tests/vector.crb).

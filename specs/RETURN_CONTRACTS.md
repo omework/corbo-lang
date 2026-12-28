@@ -7,12 +7,12 @@ from an input. The independent method properties `drops` and `required`
 describe what happens to the receiver and what must run before destruction.
 These contracts belong in the signature. None introduces a source reference.
 
-The [grammar](src/corbo.ebnf) accepts `from`, `leaves` and `inherits` on
+The [grammar](../compiler/src/corbo.ebnf) accepts `from`, `leaves` and `inherits` on
 functions, methods and constructors. The old result annotation is rejected.
-[Stage 83](docs/stages/83-return-annotations.md) describes the pipeline.
+[Stage 83](../docs/stages/83-return-annotations.md) describes the pipeline.
 
 **Method lifecycle.** The compiler accepts `drops` and `required` independently
-after the result clauses. [Stage 129](docs/stages/129-method-lifecycle.md)
+after the result clauses. [Stage 129](../docs/stages/129-method-lifecycle.md)
 describes the shared call and cleanup machinery. The [launch and wait contract](ASYNC_RUNTIME.md#approved-decision--choosing-execution-and-waiting)
 applies required completion to spawned work. The current std representation
 uses generated completion Futures for these handles.
@@ -154,10 +154,10 @@ The physical projection through the address field stays internal.
 
 A `scope` result limits a fresh holder to its caller's current scope.
 The result's relationship separately identifies the acquisition. For
-example, [Pool.get](stdlib/src/collections/pool.crb) selects an item
+example, [Pool.get](../stdlib/src/collections/pool.crb) selects an item
 inside `self.slots`. The scope limit controls when the holder must end.
 The selection controls what other calls may access. Neither can widen an
-existing limit. See [Stage 116](docs/stages/116-caller-scope.md).
+existing limit. See [Stage 116](../docs/stages/116-caller-scope.md).
 
 A constructor such as `Handle::new(value)` uses `from value`.
 The result owns its address binding and continues the target acquisition
@@ -165,7 +165,7 @@ until the holder ends. Returning the holder never lifts its scope limit.
 
 ## Constraint inheritance with `inherits`
 
-**Implemented** in [Stage 127](docs/stages/127-inherits.md). `inherits input` names a
+**Implemented** in [Stage 127](../docs/stages/127-inherits.md). `inherits input` names a
 formal parameter or the receiver. The result has its own identity and
 inherits the constraints the input already carried on entry. It does
 not acquire the input itself for the lifetime of the result.
@@ -261,8 +261,8 @@ fn split(self) (ReadHalf, WriteHalf)
 For an indexed receiver the short signature is
 `fn index(self, i: usize) T leaves self - [i]`. Calling `self[i]` inside
 that method would call it recursively. The concrete
-[Vector implementation](stdlib/src/collections.crb) selects `self.data[i]`.
-Vector declares `leaves self - .data[i]`. [Pool.get](stdlib/src/collections/pool.crb)
+[Vector implementation](../stdlib/src/collections.crb) selects `self.data[i]`.
+Vector declares `leaves self - .data[i]`. [Pool.get](../stdlib/src/collections/pool.crb)
 declares `leaves self - .slots[i]`. The field identifies the sequence
 whose element is unavailable while the acquisition is live.
 
@@ -305,7 +305,7 @@ The existing uniqueness checker recognizes integer parameters, integer literals,
 integer constants and arithmetic with `+`, `-`, `*`, `/` and `%`. The body
 must justify its key by a matching built-in sequence projection. Equivalent
 expressions requiring algebraic reasoning and arbitrary helper calls do not
-supply this proof. See [Stage 83](docs/stages/83-return-annotations.md) for
+supply this proof. See [Stage 83](../docs/stages/83-return-annotations.md) for
 the conservative verification boundary. Bounds, initialization, input modes
 and definitive field ownership still apply.
 
@@ -316,7 +316,7 @@ the containing enum field in `leaves`. The caller treats that whole field
 as potentially unavailable. No variant or payload selector is needed in
 the signature.
 
-The [nested variant example](tests/support/backend_partials.rs) has a
+The [nested variant example](../tests/support/backend_partials.rs) has a
 `choice: Choice` field. `Direct` contains a `Leaf` and `Nested` contains a
 wrapper with a `leaf` field.
 
@@ -477,7 +477,7 @@ restitutes `b`. An independent return path would carry neither acquisition.
 The compiler applies the saved contract at `await` without inspecting the
 async body again or exposing a new public method.
 
-The [Babi completion helper](stdlib/src/babi/launch.crb) has no clause
+The [Babi completion helper](../stdlib/src/babi/launch.crb) has no clause
 linking its result to the frame. The helper consumes the Future and
 forwards the result of `await` with its existing ownership contract.
 
@@ -505,7 +505,7 @@ a concrete API needs to guarantee that every successful result contains
 a particular retained input. The existing `from` contract permits an
 independent result.
 
-The [buffered reader](stdlib/src/io/buffered/buffered.crb) illustrates
+The [buffered reader](../stdlib/src/io/buffered/buffered.crb) illustrates
 why the existing rules suffice. Its constructor is
 
 ```corbo
@@ -541,14 +541,14 @@ complete pending work even when its caller is async.
 ## Validation and stages
 
 Test implicit completion when an async parent exits with a child queued
-on the same single Babi worker. The existing [runtime wait loop](stdlib/native/runtime/src/async.cpp)
+on the same single Babi worker. The existing [runtime wait loop](../stdlib/native/runtime/src/async.cpp)
 lets the waiting worker poll queued work. Preserve that progress guarantee
 when lowering required waits, including during cancellation. No additional
 language rule is needed for this scheduling case.
 
 The AST must retain result clauses and method properties separately with
 their original CST and locations. Preserve existing parameter names such
-as `from` in [file seeking](stdlib/src/io/file.crb). Resolve
+as `from` in [file seeking](../stdlib/src/io/file.crb). Resolve
 formal positions, field symbols and selection operands once. Preserve them in
 saved callable signatures through generic specialization, feature checks and
 callable values. The caller applies that signature without inspecting the

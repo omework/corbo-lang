@@ -1,7 +1,7 @@
 # 05 — Grammar matchers
 
 Implementation: `Matcher`, `MatchResult`, matcher implementations and private
-factory functions in [consumer.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer.rs).
+factory functions in [consumer.rs](../../compiler/src/cst/consumer.rs).
 
 ## Interface and ownership
 
@@ -134,7 +134,7 @@ punctuation variants have no matcher implementation.
 
 ## Tests
 
-The [consumer test modules](https://github.com/omework/corboc-rs/tree/62558b660c63aaef123fec9e203a3e006c618ebd/src/cst/consumer) include dedicated suites for
+The [consumer test modules](../../compiler/src/cst/consumer) include dedicated suites for
 `optional`, `repeated`, `except`, `special_sequence`, `replay`, `continuation`,
 `clone`, `construction`, and `node` finalization behavior.
 

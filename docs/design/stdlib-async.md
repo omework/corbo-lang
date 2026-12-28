@@ -43,21 +43,12 @@ constructs a fresh guard for its caller. A local guard keeps that limit
 when moved into another holder. A helper cannot extend the limit by
 returning that local, even with its own `scope` result marker.
 
+The current async implementation fails when forwarding the guard. See
+[verification](../cycles/CONSOLIDATION.md) for reproduction steps.
+
 ## Historical scope-bound proposal
 
 [Mutex over an existing value](../../specs/STORAGE.md#mutex-over-an-existing-value)
-supersedes the following proposal. See the [verification report](../cycles/STDLIB_62558B6.md)
+supersedes the previous proposal to use a separate SharedMutex type. Follow
+the specification for the intended design and the [library guide](../../stdlib/README.md)
 for the current integer implementations.
-
-The earlier generic mutex contract replaced
-the integer API's same-type clone with `share()` returning `SharedMutex<T>`.
-The original scope limits every share. The atomic count keeps one protected
-value alive if the original descriptor ends first. The ordinary datastack
-holds the resource for that scope. A worker's independent frame
-cannot prolong a nested mutex's lifetime.
-
-The [generated entry point](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/backend/cpp.rs) currently checks
-for pending workers after the Corbo entry body returns. The implementation
-must preserve live outermost mutex reservations through local cleanup and
-the process termination check. Embedded execution must establish release
-before reclaiming storage because the host process continues.

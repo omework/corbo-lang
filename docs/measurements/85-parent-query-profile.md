@@ -19,8 +19,8 @@ union over unique IDs: repeated set insertion contributes no additional evidence
 The change avoids recomputation; it does not cache instruction snapshots, rewrite
 saved ownership resources or change later point-specific lifetime queries.
 
-[The exact production patch](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-parent-query-change.diff) was reconstructed and
-checked against the baseline source SHA-256. Only `src/memory/planner.rs` and its
+[The exact production patch](85-parent-query-change.diff) was reconstructed and
+checked against the baseline source SHA-256. Only `compiler/src/memory/planner.rs` and its
 regression-test file differ between the two recorded compiler source manifests.
 
 ## Verification
@@ -40,7 +40,7 @@ regression-test file differ between the two recorded compiler source manifests.
   the baseline. The collector rechecks compiler/source and fixture hashes after
   completion. No test is ignored and no analysis/resource guard is changed.
 
-[Commands, results and full verification logs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-parent-query-verification.json).
+[Commands, results and full verification logs](85-parent-query-verification.json).
 The focused three tests are included in the 149-test suite, not additional tests
 that should be added to that count.
 
@@ -95,13 +95,13 @@ Unrelated language/API questions remain in the deferred discussion document.
 
 ## Artifacts
 
-- [Baseline profile](84-full-hex-profile.md) and [raw timings](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/84-full-hex-current-stage-times.json)
-- [After timings and source/compiler provenance](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-full-hex-deduplicated-stage-times.json)
-- [After timing/resource-stat log](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-full-hex-deduplicated-stage-times.stderr.log)
-- [Machine-readable comparison](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-parent-query-comparison.json)
-- [After sample commands and active-stage coordinates](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-full-hex-samples.json)
-- [After ownership sampled stacks](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-full-hex-ownership.demangled.txt)
-- [After memory sampled stacks](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/docs/measurements/85-full-hex-memory.demangled.txt)
+- [Baseline profile](84-full-hex-profile.md) and [raw timings](84-full-hex-current-stage-times.json)
+- [After timings and source/compiler provenance](85-full-hex-deduplicated-stage-times.json)
+- [After timing/resource-stat log](85-full-hex-deduplicated-stage-times.stderr.log)
+- [Machine-readable comparison](85-parent-query-comparison.json)
+- [After sample commands and active-stage coordinates](85-full-hex-samples.json)
+- [After ownership sampled stacks](85-full-hex-ownership.demangled.txt)
+- [After memory sampled stacks](85-full-hex-memory.demangled.txt)
 
 Reproduce the build measurement with the already built debug compiler:
 

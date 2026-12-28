@@ -5,7 +5,7 @@
 ## Try a project with two libraries
 
 From the repository root with CMake 3.21+, a working C/C++ toolchain and a
-compatible build generator on PATH, run the [calculator](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/examples/cmake/calculator/src/main.crb).
+compatible build generator on PATH, run the [calculator](../../examples/cmake/calculator/src/main.crb).
 
 ```sh
 cargo build --locked
@@ -14,7 +14,7 @@ examples/cmake/calculator/build/calculator
 echo $?
 ```
 
-The program exits with 42. The [manifest](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/examples/cmake/calculator/package.toml)
+The program exits with 42. The [manifest](../../examples/cmake/calculator/package.toml)
 declares one dependency.
 
 ```toml
@@ -27,7 +27,7 @@ math = { path = "../awesome-math", targets = ["geometry"] }
 | `math` | Name in this Corbo package's manifest |
 | `../awesome-math` | Source directory relative to this manifest |
 | `AwesomeMath` | CMake project name |
-| `geometry` | Selected library target defined in [CMakeLists.txt](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/examples/cmake/awesome-math/CMakeLists.txt) |
+| `geometry` | Selected library target defined in [CMakeLists.txt](../../examples/cmake/awesome-math/CMakeLists.txt) |
 | `geometry/rectangle.hpp` | C++ header provided through the target's public include directory |
 | `geometry::area` | C++ function declared in that header |
 
@@ -54,7 +54,7 @@ unit, so public native settings and headers must be compatible across wrappers.
 
 ## Source selection
 
-The [manifest parser](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/package/manifest.rs) accepts single-line
+The [manifest parser](../../compiler/src/package/manifest.rs) accepts single-line
 inline tables in the existing `[dependencies]` section. Each entry supplies
 either a local `path` or `git` and a full 40- or 64-digit commit `rev`.
 The Git example below uses an illustrative revision.
@@ -88,8 +88,8 @@ structure. They can populate the pinned Git cache. They never configure or
 build CMake projects. Changes to a local `CMakeLists.txt` trigger watch checks.
 Header availability, target names and link success are build-time checks.
 
-After normal IR and C++ emission, [the driver](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/driver/native/cmake.rs)
-generates a consumer with [this template](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/driver/native/consumer.cmake).
+After normal IR and C++ emission, [the driver](../../compiler/src/driver/native/cmake.rs)
+generates a consumer with [this template](../../compiler/src/driver/native/consumer.cmake).
 Each canonical project directory is added once with a separate binary directory
 and `EXCLUDE_FROM_ALL`. Only the requested targets and their dependencies
 need to build. Each package's request is checked independently.
@@ -140,7 +140,7 @@ The changed program returns 43 instead of the earlier 42.
 
 The driver reconfigures and asks CMake to build `corbo_program` on every
 invocation. Unchanged builds reuse the same objects and executable.
-The [application subdirectory](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/driver/native/program.cmake)
+The [application subdirectory](../../compiler/src/driver/native/program.cmake)
 isolates the generated compilation unit from the runtime object target and
 dependency builds. Under the lock, the driver compares the exact bytes of
 `program.cpp`. A change discards only `build/corbo_app_private` and the
@@ -174,8 +174,8 @@ compiler driver and have no CMake prerequisite.
 ## Verification
 
 Run `cargo test --locked --lib package::` and
-`cargo test --locked --test packages -- cmake:: incremental::`. The [CLI tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages/cmake.rs)
-and [incremental tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages/incremental.rs) exercise
+`cargo test --locked --test packages -- cmake:: incremental::`. The [CLI tests](../../tests/packages/cmake.rs)
+and [incremental tests](../../tests/packages/incremental.rs) exercise
 real local builds, a pinned Git C dependency behind a Corbo wrapper,
 configured target selection, an interface library, cache reuse, source and
 revision changes, missing tools, diagnostics and failure publication. The Unix

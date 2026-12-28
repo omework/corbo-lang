@@ -1,9 +1,9 @@
 # Declaration types and signatures
 
-Implementation: [type_resolver.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/type_resolver.rs),
-[types/signatures.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/signatures.rs) and
-[program/types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/types.rs) and
-[types/info.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/info.rs).
+Implementation: [type_resolver.rs](../../compiler/src/type_resolver.rs),
+[types/signatures.rs](../../compiler/src/types/signatures.rs) and
+[program/types.rs](../../compiler/src/program/types.rs) and
+[types/info.rs](../../compiler/src/types/info.rs).
 
 ## Input and execution
 
@@ -133,7 +133,7 @@ pub fn resolve_declaration_types(
 The [stage inventory](README.md) shows full orchestration. Each pass consumes
 prior results without asking a previous pass to rebuild them.
 
-[Tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/type_resolver/tests.rs) cover declaration identity, contracts,
+[Tests](../../compiler/src/type_resolver/tests.rs) cover declaration identity, contracts,
 async/static/receiver signatures, generic applications, formal Self/feature
 ownership, enum payloads, imports, constants, tuple locals, deferred partials,
 excluded ASTs, missing prerequisites/bindings, transactional errors, source

@@ -1,11 +1,11 @@
 # Partial type field resolution
 
-Implementation: [partial_resolver.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/partial_resolver.rs),
-[types/fields.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/fields.rs),
-[types/selection.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/selection.rs),
-[types/signatures.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/signatures.rs) and
-[program/types.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/program/types.rs) and
-[types/info.rs](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/types/info.rs).
+Implementation: [partial_resolver.rs](../../compiler/src/partial_resolver.rs),
+[types/fields.rs](../../compiler/src/types/fields.rs),
+[types/selection.rs](../../compiler/src/types/selection.rs),
+[types/signatures.rs](../../compiler/src/types/signatures.rs) and
+[program/types.rs](../../compiler/src/program/types.rs) and
+[types/info.rs](../../compiler/src/types/info.rs).
 
 ## Input and execution
 
@@ -145,7 +145,7 @@ pub fn resolve_partial_fields(program: &mut Program) -> Result<(), Vec<PartialFi
 }
 ```
 
-[Tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/partial_resolver/tests.rs) cover nested and recursive generic
+[Tests](../../compiler/src/partial_resolver/tests.rs) cover nested and recursive generic
 paths, canonical identity, field/source navigation, signature updates, per-instance
 types, dependent paths, privacy at each segment, missing/non-field members,
 primitive receivers, incomplete previous resources, empty selections, excluded

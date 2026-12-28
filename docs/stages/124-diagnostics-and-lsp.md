@@ -5,7 +5,7 @@
 The driver converts failures at the stage boundary where the source map and
 the relevant identities are still available. Failed analysis stops all
 dependent work. The CLI and the language server consume the same
-[Diagnostic](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/diagnostics/mod.rs). No renderer runs a compiler pass.
+[Diagnostic](../../compiler/src/diagnostics/mod.rs). No renderer runs a compiler pass.
 
 | Family | Producer | Typical evidence |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ dependent work. The CLI and the language server consume the same
 | E08xx | Executable backend and C++ generation | Entry point or unsupported lowering |
 | E09xx | Native build | Tool, output path and available native compiler or linker output |
 
-The [catalog](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/diagnostics/catalog.rs) defines stable identifiers and
+The [catalog](../../compiler/src/diagnostics/catalog.rs) defines stable identifiers and
 explanations. Families identify the user-facing issue. A permission error can
 be detected during resolution or ownership. The codes do not add a compiler
 pass. The C++ emitter is infallible on accepted IR. Output I/O failures use
@@ -100,7 +100,7 @@ the original diagnostics remain available.
 
 In a fixture where `sync::asyn` only imports `Mutex` privately, `E0204`
 identifies that private import. The shipped `std::sync::asyn` now declares
-its own public `Mutex`. The [report builder](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/diagnostics/stages/resolution.rs)
+its own public `Mutex`. The [report builder](../../compiler/src/diagnostics/stages/resolution.rs)
 uses the failed pass's private resolution table to find the original public
 declaration. It checks package visibility, suggests `use std::sync::Mutex;`
 and labels declared type restrictions when available. Subsequent unresolved
@@ -109,8 +109,8 @@ The suggestion is guidance because changing a grouped import can affect other
 names. Correcting a path does not guarantee the supplied type arguments satisfy
 the declaration. The failed pass publishes no bindings.
 
-See [package fixtures](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/package/tests.rs), [CLI and native tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/packages.rs)
-and [LSP tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/tests/lsp.rs) for ambiguous paths, private and malformed
+See [package fixtures](../../compiler/src/package/tests.rs), [CLI and native tests](../../tests/packages.rs)
+and [LSP tests](../../tests/lsp.rs) for ambiguous paths, private and malformed
 candidates, applying an edit, and navigation to a default variant.
 
 ## Command line
@@ -125,7 +125,7 @@ without a project or a compilation.
 ## Editor lifecycle
 
 `corboc lsp [--stdio] [--stdlib-dir DIR] [--target OS-ARCH]` runs a
-[JSON-RPC server](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/driver/lsp/mod.rs) on stdin/stdout. Frames have
+[JSON-RPC server](../../compiler/src/driver/lsp/mod.rs) on stdin/stdout. Frames have
 a byte-counted Content-Length and a 32 MiB body limit. A reader thread queues
 messages while one compiler owner advances projects. An edit supersedes any
 pending stage for that revision. An already running pass finishes before the
@@ -141,7 +141,7 @@ tree by exact path and text. Every new Program assigns its own identities.
 Closing a document removes its overlay and clears obsolete reports. A watched
 file notification refreshes package discovery. Manifests are read from disk.
 
-The CLI and server use the same [driver](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/driver/mod.rs). Server
+The CLI and server use the same [driver](../../compiler/src/driver/mod.rs). Server
 scheduling pauses that driver between stages.
 
 1. Prepare the graph, parse sources, build ASTs and register Program after
@@ -152,7 +152,7 @@ scheduling pauses that driver between stages.
    invokes native compilation, executes a user's program or runs CMake.
    Normal package loading can resolve Git dependencies. Use trusted workspaces.
 
-The [index](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/driver/lsp/index.rs) uses declaration names, resolved
+The [index](../../compiler/src/driver/lsp/index.rs) uses declaration names, resolved
 symbols, typed members and assignment projections. It supplies hover, definition,
 references, lexical and member completion, prepare-rename, project rename and
 full semantic tokens. A failed parse may use the previous successful lexical

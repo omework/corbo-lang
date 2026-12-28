@@ -2,11 +2,11 @@
 
 **Design and implementation status.** The launch and wait contracts below
 include the approved `JoinHandle` and `drops required` revision. The
-[current implementation](docs/stages/121-async-execution.md) uses completion
+[current implementation](../docs/stages/121-async-execution.md) uses completion
 Futures for all three entry points. An outstanding launch now waits at
 destruction. The public design uses `JoinHandle` as the role of that
 completion value. The current implementation keeps its generated type.
-See [method lifecycle](docs/stages/129-method-lifecycle.md).
+See [method lifecycle](../docs/stages/129-method-lifecycle.md).
 
 ## Approved decision — execution and provider boundary
 
@@ -24,7 +24,7 @@ There is no mandatory provider constraint. Babi's `start`, `spawn`,
 can expose their own functions, such as `lagos::schedule`. The usual type,
 ownership and execution checks apply to each call. Providers
 queue uniform scheduling descriptors and handle resumption internally.
-The contract exposes no `wake` method or `Task` type. The [implementation guide](docs/stages/121-async-execution.md) describes
+The contract exposes no `wake` method or `Task` type. The [implementation guide](../docs/stages/121-async-execution.md) describes
 how a provider submits a Future and keeps its queue alive.
 
 `std::thread` owns explicit OS threads. `thread::spawn(work)` runs a

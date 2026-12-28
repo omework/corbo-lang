@@ -1,6 +1,6 @@
 # Corbo
 
-[Français](README-fr.md) · [Standard library](stdlib/README.md) · [Source reference](docs/STDLIB.md) · [Specifications](specs/) · [Guides](docs/README.md)
+[Français](README-fr.md) · [Standard library](stdlib/README.md) · [Source reference](docs/STDLIB.md) · [Specifications](specs) · [Guides](docs/README.md)
 
 Corbo is an experimental systems language. Its starting point is that a programmer
 can tell the compiler which part of a value an operation needs, who may use it
@@ -8,12 +8,11 @@ and when it must come back. Corbo calls this the **Zero Ref** model. Checked
 code works with owned values and temporary acquisitions. Address manipulation
 belongs inside `unchecked`.
 
-This repository contains the [standard library](stdlib/src), its
-[native runtime](stdlib/native/runtime) and [executable examples](stdlib/tests).
-The matching compiler is [corboc-rs](https://github.com/omework/corboc-rs/tree/62558b660c63aaef123fec9e203a3e006c618ebd).
-The earlier compiler and runtime in this tree are historical.
+This repository builds [corboc](compiler/README.md) and its language server.
+It includes the [standard library](stdlib/src), [native runtime](stdlib/native/runtime),
+[editor plugins](ide/README.md) and [language specifications](specs/README.md).
 
-[Run the first example](#build-and-run) · [Bound a vector](#bound-a-vector) · [Slice text](#slice-text) · [Schedule two tasks](#schedule-two-tasks)
+[Install Corbo](#installation) · [Run the first example](#build-and-run) · [Bound a vector](#bound-a-vector) · [Slice text](#slice-text) · [Schedule two tasks](#schedule-two-tasks)
 
 All four programs are Corbo. The snippets use Rust highlighting on GitHub.
 For syntax highlighting and automatic language server setup, see the
@@ -65,19 +64,32 @@ Try moving the final read above `pending.join()`. The compiler rejects the
 overlap. The [negative client](stdlib/tests/negative/partial_masked.crb)
 exercises the same check with a second write.
 
-## Build and run
+## Installation
 
-Use a recent stable Rust toolchain, Cargo and a C++17 toolchain. Place
-`corboc-rs` beside `corbo-lang`. See the [compiler setup](docs/COMPILER_REPOSITORY.md)
-for the tested revision and alternative locations. From this repository's root,
-build the [example package](examples/current/src/main.crb).
+Use stable Rust with Cargo and a C++17 toolchain. On macOS, install the
+Xcode Command Line Tools. The [compiler guide](compiler/README.md#how-to-install)
+covers Linux dependencies, std discovery and CMake packages.
 
 ```sh
-cargo build --manifest-path ../corboc-rs/Cargo.toml --release --locked
-compiler=../corboc-rs/target/release/corboc
+git clone https://github.com/omework/corbo-lang.git
+cd corbo-lang
+cargo install --locked --path .
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+export CORBO_STDLIB_DIR="$PWD/stdlib/src"
+corboc --version
+```
+
+## Build and run
+
+To build the [batch package](examples/ownership/batch/src/main.crb) with the compiler
+in your working tree, run these commands from the repository root.
+
+```sh
+cargo build --release --locked
+compiler=target/release/corboc
 mkdir -p build
-"$compiler" check examples/current --stdlib-dir stdlib/src
-"$compiler" build examples/current --stdlib-dir stdlib/src -o build/batch
+"$compiler" check examples/ownership/batch --stdlib-dir stdlib/src
+"$compiler" build examples/ownership/batch --stdlib-dir stdlib/src -o build/batch
 ./build/batch
 echo $?
 ```
@@ -88,12 +100,12 @@ the sources you are editing here. For a single file, try the [Vector client](std
 
 ```sh
 "$compiler" check stdlib/tests/vector.crb --stdlib-dir stdlib/src
-"$compiler" check examples/current --stdlib-dir stdlib/src --watch
+"$compiler" check examples/ownership/batch --stdlib-dir stdlib/src --watch
 ```
 
 ## Bound a vector
 
-The [vector example](examples/readme/budget/main.crb) reserves a 1 KiB region
+The [vector example](examples/collections/budget/main.crb) reserves a 1 KiB region
 for the elements. The vector starts empty. Each `push` initializes one more
 integer in that region.
 
@@ -118,7 +130,7 @@ The three values are `10`, `12` and `14`. The program returns their sum, **36**.
 
 ## Slice text
 
-In the [text example](examples/readme/range/main.crb), `é` occupies two UTF-8
+In the [text example](examples/basics/range/main.crb), `é` occupies two UTF-8
 bytes. The range starts at byte 3 and stops just before byte 5.
 
 ```rust
@@ -151,7 +163,7 @@ to six bytes. The program returns **0** when both length checks pass.
 
 ## Schedule two tasks
 
-The [Babi example](examples/readme/workers/main.crb) schedules both tasks
+The [Babi example](examples/async/workers/main.crb) schedules both tasks
 before waiting for either result. Each task yields once and returns `21`.
 
 ```rust
@@ -175,33 +187,30 @@ Each `join()` collects one result. The program returns **42**.
 Run the text example below, or substitute `budget` or `workers` for `range`.
 
 ```sh
-"$compiler" build examples/readme/range/main.crb --stdlib-dir stdlib/src -o build/example
+"$compiler" build examples/basics/range/main.crb --stdlib-dir stdlib/src -o build/example
 ./build/example
 echo $?
 ```
 
 ## Read the specifications
 
-[specs](specs/) contains all 22 root Markdown files from
-[corboc-rs at 62558b6](https://github.com/omework/corboc-rs/tree/62558b660c63aaef123fec9e203a3e006c618ebd).
 Start with the [revised rules](specs/RULES_REVISION.md),
 [partial acquisitions](specs/PARTIAL_RESOURCES.md) and
-[memory allocation](specs/MEMORY_ALLOCATION.md). The copies are byte-for-byte
-snapshots. See the [compiler stages](docs/stages/README.md) for the full pipeline and
-[callable contracts](specs/RETURN_CONTRACTS.md) for result clauses and
-method properties. Links inside the exact specification copies use the
-compiler repository layout. Follow them in the linked compiler revision.
+[callable contracts](specs/RETURN_CONTRACTS.md). Compare the
+[grammar](compiler/src/corbo.ebnf) with the [compiler stages](docs/stages/README.md).
+The [compiler checklist](compiler/README.md#compiler-pipeline-checklist)
+tracks implementation progress.
 
 ## What to explore
 
 | Question | Guide | Running example |
 | --- | --- | --- |
-| Where does a growing collection store its data? | [Regions and construction](docs/COLLECTIONS_API.md) | [Vector cleanup](stdlib/tests/vector_cleanup.crb) |
-| Can a substring share the original bytes? | [String ranges](docs/UTF8_STRINGS.md) | [Nested bounds](stdlib/tests/string_range.crb) |
-| How can a stream be used again after buffering? | [Scoped handles and files](docs/FILE.md) | [Buffered file](stdlib/tests/buffered_file.crb) |
-| How can a read and a write be pending together? | [Networking](docs/NETWORKING.md) | [TCP split](stdlib/tests/tcp_split.crb) |
-| How do I schedule a Future or run a dedicated thread? | [Babi and threads](docs/ASYNC_API.md) | [Babi](stdlib/tests/babi.crb) |
-| How do I return a recoverable failure? | [Results and propagation](docs/RESULTS.md) | [Timer](stdlib/tests/async_timer.crb) |
+| Where does a growing collection store its data? | [Regions and construction](docs/guides/COLLECTIONS_API.md) | [Vector cleanup](stdlib/tests/vector_cleanup.crb) |
+| Can a substring share the original bytes? | [String ranges](docs/guides/UTF8_STRINGS.md) | [Nested bounds](stdlib/tests/string_range.crb) |
+| How can a stream be used again after buffering? | [Scoped handles and files](docs/guides/FILE.md) | [Buffered file](stdlib/tests/buffered_file.crb) |
+| How can a read and a write be pending together? | [Networking](docs/guides/NETWORKING.md) | [TCP split](stdlib/tests/tcp_split.crb) |
+| How do I schedule a Future or run a dedicated thread? | [Babi and threads](docs/guides/ASYNC_API.md) | [Babi](stdlib/tests/babi.crb) |
+| How do I return a recoverable failure? | [Results and propagation](docs/guides/RESULTS.md) | [Timer](stdlib/tests/async_timer.crb) |
 
 ## Working on std
 
@@ -210,10 +219,10 @@ python3 stdlib/tests/run.py --compiler "$compiler" vector partial string_range b
 python3 scripts/stdlib_docs.py --check
 ```
 
-See [verification](docs/VERIFICATION_MATRIX.md) for what ran on each platform
-and [the migration ledger](stdlib/MIGRATION.md) for changed APIs. The
-[current guide index](docs/README.md) distinguishes this edition from the
-earlier reference-based examples and compiler research preserved in this tree.
+See [contributing](CONTRIBUTING.md) for compiler, library and editor tests.
+The [verification matrix](docs/VERIFICATION_MATRIX.md) records platform
+coverage and open failures. The previous tree is available under the
+[pre-consolidation tag](https://github.com/omework/corbo-lang/tree/pre-consolidation).
 
 ## Licensing
 

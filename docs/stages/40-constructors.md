@@ -18,7 +18,7 @@ fn run() {
 }
 ```
 
-[The grammar](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/corbo.ebnf) introduces:
+[The grammar](../../compiler/src/corbo.ebnf) introduces:
 
 ```ebnf
 NEW = "new";
@@ -49,19 +49,19 @@ their ordinary construction interfaces.
 
 ## AST and semantic resources
 
-[ConstructorDefinition](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/declarations.rs) is a dedicated
+[ConstructorDefinition](../../compiler/src/ast/declarations.rs) is a dedicated
 `StructMember::Constructor`, independent of MethodDefinition. It retains its
 source CST, keyword, visibility, parameters and body. Its implicit
 `WholeSelfParameter` reuses the `NEW` token as its source origin, without
 fabricating a CST production or changing the source. Normal Program indexing
 assigns each component stable node/scope IDs.
 
-[Symbol resolution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/resolver/declarations.rs) registers a distinct
+[Symbol resolution](../../compiler/src/resolver/declarations.rs) registers a distinct
 `SymbolKind::Constructor` in the struct member namespace and creates its callable
 scope under the type's lexical/generic context. The implicit self binding is local
 to that scope. Parameters, fields, names, imports and privacy use existing resolution.
 
-[Type resolution](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/type_resolver.rs) publishes both:
+[Type resolution](../../compiler/src/type_resolver.rs) publishes both:
 
 - A normal FunctionSignature for callable arguments/contracts, with no external
   receiver and the constructed nominal type as its semantic result.
@@ -82,7 +82,7 @@ async bodies; a constructor is synchronous and may call ordinary helpers.
 
 ## Shared initialization primitive
 
-[CompleteInitialization](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/engine.rs) is a shared operation on
+[CompleteInitialization](../../compiler/src/ownership/engine.rs) is a shared operation on
 an existing ownership region, mirrored by a flow instruction and an ordered
 action. It contains no constructor, AST or source-pattern checks.
 
@@ -117,7 +117,7 @@ diagnostic. See [Stage 124](124-diagnostics-and-lsp.md).
 
 ## Lowering and lifecycle
 
-[Ownership lowering](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/lowering.rs) reads the saved construction
+[Ownership lowering](../../compiler/src/ownership/lowering.rs) reads the saved construction
 signature and concrete layout, then emits:
 
 1. `Reserve` and `BeginInitialization` for the implicit self position in the
@@ -156,12 +156,12 @@ Type/ownership publication remains transactional; rerunning a stage preserves th
 AST, and upstream publication invalidates dependent resources. Program clones
 retain independent prior resources.
 
-- [AST/grammar tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ast/builder/tests.rs): explicit constructor nodes,
+- [AST/grammar tests](../../compiler/src/ast/builder/tests.rs): explicit constructor nodes,
   implicit-self source origin, reserved keyword and rejected legacy forms.
-- [Primitive tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/validation_tests/construction.rs): all
+- [Primitive tests](../../compiler/src/ownership/validation_tests/construction.rs): all
   required fields, failed-operation rollback, suspended acquisitions, empty values
   and rejection of uninitialized or ended scalar storage.
-- [Integration tests](https://github.com/omework/corboc-rs/blob/62558b660c63aaef123fec9e203a3e006c618ebd/src/ownership/constructor_tests.rs): successful and
+- [Integration tests](../../compiler/src/ownership/constructor_tests.rs): successful and
   missing initialization, early exits, uninitialized access/escape, external read
   and retain contracts, rejected temporary fields, nested/generic construction, module
   visibility, cleanup, async/send integration and resource invalidation.
