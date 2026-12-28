@@ -110,6 +110,12 @@ impl Diagnostic {
             .unwrap();
             for edit in &suggestion.edits {
                 let sp = edit.location.span;
+                if sp.start == sp.end && edit.replacement.ends_with('\n') {
+                    for line in edit.replacement.lines() {
+                        writeln!(out, "    + | {}", paint("32", &plain(line))).unwrap();
+                    }
+                    continue;
+                }
                 if sp.line > 0
                     && let Some(line) = edit
                         .location

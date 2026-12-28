@@ -200,6 +200,17 @@ impl CallableResolver {
                                 }
                             }
                         }
+                    } else {
+                        // Bare variants have no written owner segment. Infer the
+                        // same generic parameters from the saved enum signature.
+                        if let Some(owner) = session
+                            .types
+                            .get(enum_type)
+                            .and_then(Type::symbol)
+                            .and_then(|owner| program.symbols().symbol(owner))
+                        {
+                            generic_parameters = owner.generic_parameters.clone();
+                        }
                     }
                 }
                 Ok((

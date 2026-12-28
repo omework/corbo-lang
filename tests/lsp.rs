@@ -8,7 +8,15 @@ use std::{
     process::{Command, Stdio},
 };
 fn session(messages: Vec<Value>) -> Vec<Value> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_corboc"))
+    session_with_library(messages, None)
+}
+
+fn session_with_library(messages: Vec<Value>, library: Option<&Path>) -> Vec<Value> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_corboc"));
+    if let Some(dir) = library {
+        command.env("CORBO_STDLIB_DIR", dir);
+    }
+    let mut child = command
         .args(["lsp", "--stdio"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -264,5 +272,40 @@ fn incomplete_constructor_publishes_field_locations_and_clears_after_repair() {
         result
             .iter()
             .any(|m| m["params"]["version"] == 2 && m["params"]["diagnostics"] == json!([]))
+    );
+}
+
+#[test]
+fn missing_std_type_has_a_reviewable_import_and_variants_navigate_to_std() {
+    let dir = std::env::temp_dir().join(format!("corbo-variant-lsp-{}", std::process::id()));
+    fs::create_dir_all(dir.join("library")).unwrap();
+    fs::write(
+        dir.join("library/option.crb"),
+        "#(type:T) pub enum Option{Some(T),None}",
+    )
+    .unwrap();
+    let u = uri(&dir.join("caller.crb"));
+    let source = "fn f()Option<i64>{return Some(1);}";
+    let result = session_with_library(
+        vec![
+            open(&u, source),
+            request(1, "codeAction", &u, 0, 6),
+            change(&u, 2, &format!("use std::Option;\n{source}")),
+            request(2, "definition", &u, 1, 26),
+        ],
+        Some(&dir.join("library")),
+    );
+    fs::remove_dir_all(dir).unwrap();
+    let action = &reply(&result, 1)[0];
+    assert_eq!(action["isPreferred"], false, "{result:?}");
+    let edit = &action["edit"]["documentChanges"][0]["edits"][0];
+    assert_eq!(edit["newText"], "use std::Option;\n");
+    assert_eq!(edit["range"]["start"], json!({"line":0,"character":0}));
+    assert!(
+        reply(&result, 2)["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/option.crb"),
+        "{result:?}"
     );
 }

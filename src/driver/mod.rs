@@ -162,16 +162,9 @@ impl Draft {
                 crate::timing::measure("symbols", || {
                     crate::resolver::Resolver::new().resolve_reporting(
                         program,
-                        |errors, p, symbols, scopes| {
-                            ordered(
-                                errors
-                                    .into_iter()
-                                    .map(|e| {
-                                        Diagnostic::resolution(
-                                            sources, p, symbols, scopes, e, fallback,
-                                        )
-                                    })
-                                    .collect(),
+                        |errors, p, symbols, bindings, scopes| {
+                            Diagnostic::resolution_reports(
+                                sources, p, symbols, bindings, scopes, errors, fallback,
                             )
                         },
                     )

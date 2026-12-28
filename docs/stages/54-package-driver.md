@@ -139,8 +139,22 @@ resolve types or bind symbols. The ordinary resolver remains authoritative for
 missing/ambiguous names, privacy, imports and semantic path meaning. Explicitly
 imported namespaces can anchor subsequent imports within the same module; the
 existing fixed-point import mechanism handles that uniformly for root and nested
-modules. Unrelated source modules are not fully parsed for a focused file check.
-Required companions/imports and manifest/filesystem failures can still prevent it.
+modules. A bare `Some`, `None`, `Ok` or `Err` expression also requests the
+configured std root so the [resolver](10-symbol-resolution.md#standard-variants)
+can find its declaration even in a file with no imports. Required companions,
+imports and manifest/filesystem failures can still prevent a check.
+
+For [import guidance](124-diagnostics-and-lsp.md#import-guidance), source loading
+collects path heads used by the root package, excluding that module's explicit
+imports. It checks the selected std tree and any direct `core` dependency.
+[Discovery](../../src/package/sources/std_imports.rs) reads loaded ASTs and
+filters other source files by possible public declaration spelling before
+checking candidate files with the normal parser and AST builder. It respects
+editor overlays and reuses unchanged cached trees. Only active public top-level
+declarations contribute paths to `SourceMap`. A candidate alone never adds a
+module to `Program` or a file to the watch set. An unreadable or malformed
+candidate outside the compilation cannot fail the check. Once imported, it is
+a regular dependency and all ordinary diagnostics apply.
 
 The loader saves each module's owning package and direct package dependencies in
 Program. Resolver namespace-access checks consume those facts. Loading a

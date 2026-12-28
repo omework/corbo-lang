@@ -236,9 +236,24 @@ declaration prepass and subsequent traversal, not a global span sort.
 declaration collection and in statement order inside executable code. Excluded
 AST nodes remain available with an explicit inactive state.
 
-Receiver-dependent member lookup and method overloads remain unimplemented.
-A bare variant name outside its member scope is
-not automatically imported into the enclosing scope.
+## Standard variants
+
+Ordinary lexical bindings take precedence. For an otherwise unresolved
+single-segment value expression, `Pass::prelude_variant` looks up `Some` and
+`None` on `std::Option` and `Ok` and `Err` on `std::Result`. The std package
+must supply a public enum with the expected public variant. The identifier,
+segment, path and expression all bind to that existing variant's `SymbolId`.
+Navigation therefore goes to the std declaration. A local enum with the same
+name cannot supply the default. Qualified paths and match patterns keep their
+ordinary resolution rules. Other variants stay in their own member scopes.
+
+Writing `Option` or `Result` as a type still requires an import or a qualified
+path. For a bare constructor call the callable resolver gets the generic
+parameters from the enum in the saved variant signature. Argument and expected
+result types drive ordinary inference, including `Ok(None)` in a function
+returning `Result<Option<i64>, i64>`. An unconstrained type argument can still
+require an explicit type. See the [package tests](../../tests/packages.rs)
+for native execution with both enum types and nested patterns.
 
 No expression types, call arity, move availability, ownership contracts or
 control-flow legality are validated here. For example, a known parameter can

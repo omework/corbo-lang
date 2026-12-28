@@ -2,29 +2,12 @@ use super::{DiagnosticCode::*, *};
 use crate::ast::Identified;
 use crate::{
     Program,
-    ast::{self, ScopeId, Spanned},
+    ast::{self, Spanned},
     ownership::{ActionKind, ValidationError},
-    resolver::ResolutionErrorKind as R,
-    symbol::{SymbolKind, SymbolTable},
+    symbol::SymbolKind,
 };
-use std::collections::HashMap;
+mod resolution;
 
-fn near(a: &str, b: &str) -> bool {
-    if a.len() < 2 || a.len().abs_diff(b.len()) > 1 || !a.is_ascii() || !b.is_ascii() {
-        return false;
-    }
-    let (a, b) = if a.len() > b.len() { (b, a) } else { (a, b) };
-    let i = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
-    if a.len() < b.len() {
-        return a[i..] == b[i + 1..];
-    }
-    i < a.len()
-        && (a[i + 1..] == b[i + 1..]
-            || i + 1 < a.len()
-                && a[i + 2..] == b[i + 2..]
-                && a.as_bytes()[i] == b.as_bytes()[i + 1]
-                && a.as_bytes()[i + 1] == b.as_bytes()[i])
-}
 fn ancestors(p: &Program, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
     std::iter::successors(Some(n), |&n| p.parent(n))
 }
@@ -33,60 +16,6 @@ impl Diagnostic {
         if let Some(node) = p.node(n) {
             self.related(map, n, node.span(), label)
         }
-    }
-    pub(crate) fn resolution(
-        map: &SourceMap,
-        p: &Program,
-        symbols: &SymbolTable,
-        scopes: &HashMap<NodeId, ScopeId>,
-        e: crate::resolver::ResolutionError,
-        file: &Path,
-    ) -> Self {
-        let code = match &e.kind {
-            R::UnknownName { .. } => E0201,
-            R::DuplicateDeclaration { .. } => E0202,
-            R::UnresolvedImport { .. } | R::PackageNotDependency { .. } => E0203,
-            R::PrivateSymbol { .. } | R::UseBeforeDeclaration { .. } => E0204,
-            R::NativeOutsideUnchecked => E0503,
-            _ => E0205,
-        };
-        let mut d = Self::at(
-            map,
-            e.node_id,
-            e.span,
-            code,
-            typing::prose(&e.to_string(), "invalid name"),
-            file,
-        );
-        match e.kind{
-            R::DuplicateDeclaration{previous,..}=>d.associate(map,p,previous,"previous declaration here"),
-            R::PrivateSymbol{declaration,..}|R::UseBeforeDeclaration{declaration,..}=>d.associate(map,p,declaration,"declared here"),
-            R::UnresolvedImport{path} if path.starts_with("std")=>d.help("Check the module name and the standard library selected by --stdlib-dir or CORBO_STDLIB_DIR."),
-            R::UnknownName{name}=>{
-                let mut scope=ancestors(p,e.node_id).find_map(|n|scopes.get(&n).copied());
-                while let Some(s)=scope.and_then(|id|symbols.scope(id)){
-                    let mut matches=s.symbols().iter().filter_map(|&id|symbols.symbol(id)).filter(|candidate|{
-                        if !near(&name,&candidate.name){return false}
-                        !matches!(candidate.kind,SymbolKind::Variable)||p.node(candidate.declaration).is_some_and(|n|n.span().end<=e.span.start)
-                    });
-                    if let Some(found)=matches.next(){
-                        if matches.next().is_none(){
-                            d.associate(map,p,symbols.name_node(found.id).unwrap_or(found.declaration),"similarly named declaration");
-                            if d.text().as_deref()==Some(&name){
-                                d.edit(Applicability::RequiresReview,format!("Did you mean `{}`?",found.name),found.name.clone());
-                            }
-                        }
-                        break
-                    }
-                    scope=s.parent
-                }
-            }
-            _ => {}
-        }
-        if d.suggestions.is_empty() {
-            d.help(d.code.explanation());
-        }
-        d
     }
     pub(crate) fn typing(
         map: &SourceMap,

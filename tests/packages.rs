@@ -949,6 +949,43 @@ fn migrated_std_io_options_preserve_public_flags_metadata_and_variants() {
 }
 
 #[test]
+fn std_prelude_variants_execute_with_their_generic_owners_and_nested_payloads() {
+    let t = Temp::new();
+    let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("stdlib/src");
+    t.write("package.toml", "[package]\nname='app'");
+    t.write(
+        "src/main.crb",
+        r#"
+use std::{Option,Result};
+fn maybe(b:bool) Option<i64> {
+    if b {return Some(42);}
+    return None;
+}
+fn get(b:bool) Result<Option<i64>,i64> {
+    if b {return Ok(maybe(b));}
+    return Err(5);
+}
+fn main()i64 {
+    match maybe(false) { Some(x)=>{return 1;},None=>{} }
+    match get(false) { Ok(x)=>{return 2;},Err(n)=>{if n!=5{return 3;}} }
+    match get(true) { Ok(Some(x))=>{return x;},_=>{return 4;} }
+}
+"#,
+    );
+    success(
+        t.command()
+            .env("CORBO_STDLIB_DIR", &stdlib)
+            .args(["build", ".", "-o", "variants"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        Command::new(t.0.join("variants")).status().unwrap().code(),
+        Some(42)
+    );
+}
+
+#[test]
 fn migrated_std_result_and_option_use_generic_variants_and_shared_propagation() {
     let t = Temp::new();
     let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("stdlib/src");
@@ -2585,3 +2622,94 @@ mod primitive_extensions {
 
 #[path = "packages/cmake.rs"]
 mod cmake;
+
+#[test]
+fn import_diagnostics_distinguish_private_aliases_from_missing_names() {
+    let t = Temp::new();
+    t.write(
+        "library/sync/lock.crb",
+        "#(type:T is i64 | u64) pub struct Mutex{value:T;}",
+    );
+    t.write("library/sync/asyn/lock.crb", "use std::sync::Mutex;");
+    t.write(
+        "library/result.crb",
+        "#(type:T) #(type:E) pub enum Result{Ok(T), Err(E)}",
+    );
+    t.write("main.crb", "use std::sync::asyn::Mutex;\nstruct Settings{pub const FRAME_SIZE:usize=4;}\nfn f(m:Mutex<i64>) Result<usize,i64>{return Ok(FRAME_SIZE);}");
+    let report = t.run(&[
+        "check",
+        "main.crb",
+        "--stdlib-dir",
+        "library",
+        "--error-format",
+        "json",
+    ]);
+    let errors: serde_json::Value = serde_json::from_slice(&report.stderr).unwrap();
+    assert_eq!(errors.as_array().unwrap().len(), 3, "{errors}");
+    let private = &errors[0];
+    assert_eq!(private["code"], "E0204");
+    assert!(
+        private["message"]
+            .as_str()
+            .unwrap()
+            .contains("imports `Mutex` privately")
+    );
+    assert!(
+        private["suggestions"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("use std::sync::Mutex;")
+    );
+    for label in [
+        "public declaration here",
+        "allowed types for `T`",
+        "`Mutex` needed here",
+    ] {
+        assert!(
+            private["secondary"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["message"] == label),
+            "{private}"
+        );
+    }
+    assert_eq!(
+        errors[1]["suggestions"][0]["edits"][0]["replacement"],
+        "use std::Result;\n"
+    );
+    assert_eq!(
+        errors[2]["suggestions"][0]["edits"][0]["replacement"],
+        "Settings::FRAME_SIZE"
+    );
+}
+
+#[test]
+fn missing_import_edit_is_usable_without_loading_unrelated_modules() {
+    let t = Temp::new();
+    t.write("library/sync/lock.crb", "pub struct Mutex{}");
+    t.write("library/unrelated/a.crb", "invalid syntax");
+    let source = "fn f(m:Mutex){}\r\n";
+    t.write("main.crb", source);
+    let args = [
+        "check",
+        "main.crb",
+        "--stdlib-dir",
+        "library",
+        "--error-format",
+        "json",
+    ];
+    let result = t.run(&args);
+    let errors: serde_json::Value = serde_json::from_slice(&result.stderr).unwrap();
+    let suggestion = &errors[0]["suggestions"][0];
+    assert_eq!(suggestion["applicability"], "review");
+    let edit = &suggestion["edits"][0];
+    assert_eq!(edit["location"]["start"], 0);
+    assert_eq!(edit["location"]["end"], 0);
+    assert_eq!(edit["replacement"], "use std::sync::Mutex;\r\n");
+    t.write(
+        "main.crb",
+        &format!("{}{source}", edit["replacement"].as_str().unwrap()),
+    );
+    success(t.run(&args));
+}

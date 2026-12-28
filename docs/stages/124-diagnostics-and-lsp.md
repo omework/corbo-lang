@@ -70,6 +70,32 @@ and LSP related locations use the same [constructor completion
 evidence](40-constructors.md#missing-initialization). These reports supply
 guidance without inventing default field values or automatic edits.
 
+## Import guidance
+
+`E0201` can offer one edit per exact public name found in the
+[source loader's index](54-package-driver.md). The index covers functions,
+constants, enums and structs in the selected std and a direct `core` dependency.
+Paths are sorted and deduplicated. Each edit inserts one `use` line at the
+start of the source and preserves LF or CRLF. The CLI previews the new line.
+JSON and LSP expose the same review-required edit. No candidate becomes
+preferred just because it comes first. If exactly one visible struct defines
+the accessible associated constant, the compiler can suggest qualifying it,
+for example `Settings::FRAME_SIZE`.
+
+For `use std::sync::asyn::Mutex;`, `E0204` explains that the module imports
+`Mutex` privately. The [report builder](../../src/diagnostics/stages/resolution.rs)
+uses the failed pass's private resolution table to find the original public
+declaration. It checks package visibility, suggests `use std::sync::Mutex;`
+and labels declared type restrictions when available. Subsequent unresolved
+uses of that rejected import in the same module appear as related locations.
+The suggestion is guidance because changing a grouped import can affect other
+names. Correcting a path does not guarantee the supplied type arguments satisfy
+the declaration. The failed pass publishes no bindings.
+
+See [package fixtures](../../src/package/tests.rs), [CLI and native tests](../../tests/packages.rs)
+and [LSP tests](../../tests/lsp.rs) for ambiguous paths, private and malformed
+candidates, applying an edit, and navigation to a default variant.
+
 ## Command line
 
 `corboc check`, `build` and `emit-cpp` show source excerpts, primary carets,

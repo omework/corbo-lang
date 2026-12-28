@@ -4321,3 +4321,20 @@ changes through normal package discovery. [Watch regressions](../tests/packages.
 cover sibling edits, changed imports, broken dependencies, recovery and
 directory checks. Use package watch when relying on unqualified sibling
 declarations. See [Stage 54](stages/54-package-driver.md).
+
+## CLI-004 — Bare standard variants and missing import guidance
+
+**Fixed.** In `fn f() Result<Option<i64>, i64> { return Ok(None); }`
+the compiler could report four unknown names. Even after importing the two
+types the constructor names had no lexical binding. Source discovery now
+includes the std root for bare standard variants and resolution binds them
+to the existing public declarations. Generic calls reuse the enum signature.
+The example needs `use std::{Option, Result};`. Both types receive public
+import suggestions.
+
+Importing `Mutex` through `std::sync::asyn` also led to repeated errors at
+each use. The private import now points to `std::sync::Mutex` and shows its
+integer restriction. Type constraints still apply. Import hints are best
+effort and require the selected library sources. [Stage 124](stages/124-diagnostics-and-lsp.md#import-guidance)
+documents the CLI, JSON and editor regressions. [Native coverage](../tests/packages.rs)
+exercises all four variants with nested generic results.

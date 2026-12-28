@@ -21,6 +21,16 @@ mod named_types;
 mod paths;
 mod visibility;
 
+/// Value prelude shared by module discovery and lexical resolution. This maps
+/// spellings to owners only. The std declarations supply the actual signatures.
+pub(crate) fn prelude_enum(variant: &str) -> Option<&'static str> {
+    match variant {
+        "Some" | "None" => Some("Option"),
+        "Ok" | "Err" => Some("Result"),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResolutionErrorKind {
     PackageNotDependency { name: String },
@@ -120,7 +130,7 @@ impl Resolver {
     /// unchanged on failure. Re-running the pass replaces its previous results
     /// without rebuilding the AST or changing node IDs.
     pub fn resolve(&self, program: &mut Program) -> Result<(), Vec<ResolutionError>> {
-        self.resolve_reporting(program, |errors, _, _, _| errors)
+        self.resolve_reporting(program, |errors, _, _, _, _| errors)
     }
 
     /// Make the failed local namespace available for suggestions without installing it.
@@ -131,13 +141,20 @@ impl Resolver {
             Vec<ResolutionError>,
             &Program,
             &SymbolTable,
+            &ResolutionTable,
             &HashMap<NodeId, ScopeId>,
         ) -> E,
     ) -> Result<(), E> {
         let mut pass = Pass::new();
         pass.compilation(program);
         if !pass.errors.is_empty() {
-            return Err(on_error(pass.errors, program, &pass.symbols, &pass.scopes));
+            return Err(on_error(
+                pass.errors,
+                program,
+                &pass.symbols,
+                &pass.resolutions,
+                &pass.scopes,
+            ));
         }
         program.install_resolution(pass.symbols, pass.scopes, pass.resolutions, pass.inactive);
         program.install_introduced_scopes(pass.introduced_scopes);
@@ -579,6 +596,33 @@ impl Pass {
         }
     }
 
+    /// Look up the public variant in the configured standard library. Never
+    /// turn a private import, user module, or same-named local enum into std.
+    fn prelude_variant(&self, name: &str, scope: ScopeId) -> Option<SymbolId> {
+        let owner = prelude_enum(name)?;
+        let std = self.std_package?;
+        if self.module_packages.get(&std) != Some(&std)
+            || self.symbols.lookup(scope, name).is_some()
+        {
+            return None;
+        }
+        let namespace = *self.module_scopes.get(&std)?;
+        let ty = self
+            .symbols
+            .symbol(self.symbols.lookup_local(namespace, owner)?)?;
+        if ty.kind != SymbolKind::Enum
+            || ty.module != std
+            || ty.visibility != ast::Visibility::Public
+        {
+            return None;
+        }
+        let variant = self
+            .symbols
+            .symbol(self.symbols.lookup_local(ty.member_scope?, name)?)?;
+        (variant.kind == SymbolKind::Variant && variant.visibility == ast::Visibility::Public)
+            .then_some(variant.id)
+    }
+
     fn name(&mut self, name: &ast::NameExpression, scope: ScopeId) {
         self.children(name, scope);
         if self.layout_name(name, scope) {
@@ -598,6 +642,14 @@ impl Pass {
                     return;
                 }
             }
+        }
+        if let [segment] = name.path.segments.as_slice()
+            && let Some(symbol) = self.prelude_variant(&segment.name.text, scope)
+        {
+            for node in [id(&segment.name), id(segment), id(&name.path), id(name)] {
+                self.resolutions.bind(node, symbol);
+            }
+            return;
         }
         if let Some(symbol) = self.path(&name.path, scope) {
             self.resolutions.bind(id(name), symbol);

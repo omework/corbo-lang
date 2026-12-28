@@ -349,3 +349,80 @@ fn shared_cmake_projects_are_configured_once_with_consistent_settings() {
     t.write("app/package.toml","[package]\nname='app'\n[dependencies]\na={path='../lib',cmake={FAST=true}}\nb={path='../lib',cmake={FAST=false}}");
     assert!(load().unwrap_err().message.contains("conflicting CMake"));
 }
+
+#[test]
+fn a_bare_variant_loads_the_real_std_enum_without_an_import() {
+    let t = Temp::new();
+    let mut options = t.options();
+    options.stdlib = Some(t.0.join("library"));
+    t.write(
+        "library/option.crb",
+        "#(type:T) pub enum Option{Some(T),None}",
+    );
+    t.write("main.crb", "fn main(){let item=Some(42);}");
+    let file = t.0.join("main.crb");
+    let checked = driver::check(&file, &options, &mut Tracker::default()).unwrap();
+    let p = &checked.loaded.program;
+    let variant = p
+        .symbols()
+        .symbols()
+        .iter()
+        .find(|s| s.name == "Some")
+        .unwrap();
+    assert_eq!(variant.module, p.module_id("std").unwrap());
+    assert_eq!(variant.kind, crate::symbol::SymbolKind::Variant);
+    assert!(
+        p.node_ids()
+            .any(|id| p.symbol_of(id) == Some(variant.id)
+                && p.module_of(id) == Some(p.entry_module()))
+    );
+    for source in [
+        "#(type:T) enum Option{Some(T),None}",
+        "#(type:T) pub enum Other{Some(T),None}",
+    ] {
+        t.write("library/option.crb", source);
+        let errors = driver::check(&file, &options, &mut Tracker::default()).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("unknown name") && e.message.contains("Some")),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn import_hints_verify_public_ast_items_and_offer_all_matching_paths() {
+    let t = Temp::new();
+    let mut options = t.options();
+    options.stdlib = Some(t.0.join("library"));
+    t.write(
+        "app/package.toml",
+        "[package]\nname='app'\n[dependencies]\ncore={path='../core'}",
+    );
+    t.write("app/src/main.crb", "fn f(v:Absent, n:Primitive){}");
+    t.write("core/package.toml", "[package]\nname='core'");
+    t.write("core/src/types/a.crb", "pub struct Primitive{}");
+    t.write("library/a/one.crb", "pub struct Absent{}");
+    t.write("library/b/two.crb", "struct Prior{}pub enum Absent{First}");
+    t.write(
+        "library/c/three.crb",
+        "// pub struct Absent {}\nstruct Absent{}",
+    );
+    t.write("library/d/four.crb", "pub struct Absent{ broken");
+    let errors = driver::check(&t.0.join("app"), &options, &mut Tracker::default()).unwrap_err();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    let imports = |index: usize| {
+        errors[index]
+            .suggestions
+            .iter()
+            .flat_map(|s| &s.edits)
+            .map(|edit| edit.replacement.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        imports(0),
+        ["use std::a::Absent;\n", "use std::b::Absent;\n"]
+    );
+    assert_eq!(imports(1), ["use core::types::Primitive;\n"]);
+}

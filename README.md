@@ -78,6 +78,27 @@ The server checks through constant evaluation. Run `corboc build` to include
 native code generation and linking. See [Stage 124](docs/stages/124-diagnostics-and-lsp.md)
 for the diagnostic format, editor setup and current limits.
 
+### Standard variants and imports
+
+You can write `Some`, `None`, `Ok` and `Err` directly. Import the types
+`Option` and `Result` when you name them in a signature.
+
+```corbo
+use std::{Option, Result};
+
+fn find(found: bool) Result<Option<i64>, i64> {
+    if found {
+        return Ok(Some(42));
+    }
+    return Ok(None);
+}
+```
+
+If a name is missing, `corboc` can suggest its public import from std or
+a direct `core` dependency. For example, `E0201` on `Mutex` can offer
+`use std::sync::Mutex;` as an editor quick fix. A private import in another
+module gets `E0204` with the public path when available.
+
 ## Technical documentation
 
 [Compiler stage contracts](docs/stages/README.md) document the implemented
@@ -146,6 +167,8 @@ tracks the platform and external dependency checks separately.
 - [x] Select [overloaded `new` constructors](docs/stages/126-constructor-overloads.md) by argument count and types for direct calls and storage aliases.
 - [x] Build and run [fixed-size arrays](docs/stages/125-fixed-arrays.md) with checked indexing and independent construction for each repetition.
 - [x] Emit enums, variant selection, match, if let, while let and question propagation.
+- [x] Resolve `Some`, `None`, `Ok` and `Err` by default through [standard enum declarations](docs/stages/10-symbol-resolution.md#standard-variants), including native execution.
+- [x] Suggest [public imports](docs/stages/124-diagnostics-and-lsp.md#import-guidance) in CLI, JSON and editor diagnostics.
 - [x] Emit cleanup, replacement and restitution for supported stored values.
 - [x] Emit integer-argument range calls and same-type bounded `[u8]` ranges.
 - [x] Compile `narrow` and [String.range](docs/stages/118-narrow.md) through native execution, preserving byte storage, UTF-8 boundaries and restitution.

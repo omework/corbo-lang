@@ -1,3 +1,4 @@
+mod std_imports;
 use super::*;
 use crate::{
     Program,
@@ -18,6 +19,9 @@ pub struct SourceFile {
 pub struct SourceMap {
     pub files: Vec<SourceFile>,
     pub nodes: HashMap<NodeId, usize>,
+    /// Public std declaration paths for diagnostics only. A candidate does
+    /// not introduce a binding or enroll an unused module in compilation.
+    pub(crate) std_imports: BTreeMap<String, BTreeSet<String>>,
 }
 impl SourceMap {
     pub fn source(&self, node: NodeId) -> Option<&SourceFile> {
@@ -118,6 +122,7 @@ fn collect(
     target: CompilationTarget,
     refs: &mut Vec<Vec<String>>,
     imports: &mut Vec<Vec<String>>,
+    mut names: Option<&mut HashSet<String>>,
 ) {
     if let Some(section) = node
         .as_any()
@@ -147,13 +152,24 @@ fn collect(
         paths(&import.path, &[], imports);
         return;
     }
+    // A bare prelude constructor is also a dependency on the std root.
+    // Discover it before building Program, even without an explicit use.
+    if let Some(value) = node.as_any().downcast_ref::<ast::NameExpression>()
+        && let [segment] = value.path.segments.as_slice()
+        && crate::resolver::prelude_enum(&segment.name.text).is_some()
+    {
+        refs.push(vec!["std".into()]);
+    }
     if let Some(path) = node.as_any().downcast_ref::<ast::Path>() {
+        if let (Some(names), Some(first)) = (names.as_deref_mut(), path.segments.first()) {
+            names.insert(first.name.text.clone());
+        }
         if path.segments.len() > 1 {
             refs.push(path.segments.iter().map(|s| s.name.text.clone()).collect());
         }
     }
     for child in node.children() {
-        collect(child, target, refs, imports);
+        collect(child, target, refs, imports, names.as_deref_mut());
     }
 }
 fn candidates(
@@ -405,6 +421,7 @@ pub(crate) fn load_sources_with(
     let mut loaded: BTreeMap<String, Content> = BTreeMap::new();
     let mut references = vec![];
     let mut imports = vec![];
+    let mut wanted = HashSet::new();
     let mut aliases: BTreeMap<String, BTreeMap<String, BTreeSet<Vec<String>>>> = BTreeMap::new();
     loop {
         while let Some(key) = queue.pop_front() {
@@ -426,6 +443,8 @@ pub(crate) fn load_sources_with(
             }
             let mut ast = empty();
             let mut origins = vec![];
+            let mut names = HashSet::new();
+            let mut imported = HashSet::new();
             for path in files {
                 let text: Arc<str> = match cache.as_ref().and_then(|c| c.overlays.get(&path)) {
                     Some(s) => s.clone(),
@@ -452,7 +471,14 @@ pub(crate) fn load_sources_with(
                     .map_err(|e| PackageError::new(&path, format!("stage output: {e}")))?;
                 let mut local_refs = vec![];
                 let mut local_imports = vec![];
-                collect(&parsed, compilation, &mut local_refs, &mut local_imports);
+                collect(
+                    &parsed,
+                    compilation,
+                    &mut local_refs,
+                    &mut local_imports,
+                    (module.owner == graph.root_name).then_some(&mut names),
+                );
+                imported.extend(local_imports.iter().filter_map(|path| path.last().cloned()));
                 references.extend(local_refs.into_iter().map(|p| (key.clone(), p)));
                 imports.extend(local_imports.into_iter().map(|p| (key.clone(), p)));
                 let source = source_map.files.len();
@@ -464,6 +490,7 @@ pub(crate) fn load_sources_with(
                 origins.extend(std::iter::repeat_n(source, parsed.items.len()));
                 ast.items.extend(parsed.items);
             }
+            wanted.extend(names.difference(&imported).cloned());
             loaded.insert(key, Content { ast, origins });
         }
         let mut changed = false;
@@ -516,6 +543,21 @@ pub(crate) fn load_sources_with(
         if queue.is_empty() && !changed {
             break;
         }
+    }
+    let core = graph
+        .packages
+        .get(&graph.root_name)
+        .is_some_and(|p| p.dependencies.contains("core"));
+    if !wanted.is_empty() && (graph.packages.contains_key("std") || core) {
+        source_map.std_imports = std_imports::discover(
+            &wanted,
+            &modules,
+            &loaded,
+            compilation,
+            &parser,
+            cache.as_deref_mut(),
+            core,
+        );
     }
     // Namespace parents carry no fabricated source declarations. Their physical
     // files are parsed only if that module itself belongs to the chosen context.
