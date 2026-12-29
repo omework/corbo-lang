@@ -2,6 +2,9 @@
 
 | Scope | Evidence |
 | --- | --- |
+| [Indexed method calls and enum state](stages/57-enum-backend.md#equality-and-repeated-replacement) | `cargo test --test packages indexed_receivers` covers field inference, indexed receivers, tag comparisons and replacements, read restrictions and permanent move rejection. |
+| [Conditional bindings](cycles/LET_CONDITIONS.md) | Both operators, origin checks, source masking, control-flow exits and native cleanup. |
+| [Iterator and array loops](cycles/ARRAY_ITERATION.md) | Direct and factory cursors, generic specialization, fixed and growing arrays, suspension, restitution, cleanup and rejection tests. |
 | [Future waits and launch handles](cycles/FUTURE_WAITS.md) | Compiler tests, 23 native std clients, 37 README examples and 90 cross-target C++ emission checks. |
 | [Corbo by example](cycles/README_EXAMPLES.md) | 31 native executions and 6 expected diagnostics on macOS arm64. English and French programs match. |
 | [Scoped results and async mutex guards](stages/116-caller-scope.md#verification) | 2,100 Rust tests, 171 default std clients on macOS arm64 and 90 C++ emission checks for Linux and Windows passed. |

@@ -293,7 +293,20 @@ impl OwnershipAnalyzer {
                         // asking for physical output correspondences. A fresh
                         // result is not an assignment place, even if its type
                         // and the declared optional source happen to match.
-                        result_requirements::check(body, callee, &binding, &identities)?;
+                        let projection = call.source.instruction.and_then(|index| {
+                            prepared
+                                .effects
+                                .projected_results
+                                .get(&(call.source.body.clone(), call.source.block, index))
+                                .copied()
+                        });
+                        result_requirements::check(
+                            body,
+                            &bodies,
+                            &binding,
+                            &identities,
+                            projection,
+                        )?;
                         let mut keys = vec![];
                         for (i, _) in callee.effects.parameters.iter().enumerate() {
                             if callee.effects.selects_from(i)

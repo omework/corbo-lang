@@ -368,20 +368,32 @@ impl Pass<'_> {
                         live.push(id(&*index.receiver));
                     }
                 } else if let Some(loop_) = value.downcast_ref::<ast::ForInstruction>() {
-                    if let ast::ForIterator::Range(range) = &loop_.iterator {
-                        let iteration = context
-                            .and_then(|c| c.values.iteration(p))
-                            .or_else(|| self.program.value_types().iteration(p))
-                            .ok_or_else(|| "missing saved range element type".to_owned())?;
-                        let element = env
-                            .apply(&mut self.types, iteration.element)
-                            .map_err(|e| e.to_string())?;
+                    let iteration = context
+                        .and_then(|c| c.values.iteration(p))
+                        .or_else(|| self.program.value_types().iteration(p))
+                        .ok_or_else(|| "missing saved iteration type".to_owned())?;
+                    let cursor = env
+                        .apply(&mut self.types, iteration.cursor)
+                        .map_err(|e| e.to_string())?;
+                    if let ast::ForIterator::Expression(source) = &loop_.iterator {
+                        if id(source) != child {
+                            children.push(cursor);
+                            stored.push((p, cursor));
+                            if let Some(result) = iteration.next_result {
+                                let result = env
+                                    .apply(&mut self.types, result)
+                                    .map_err(|e| e.to_string())?;
+                                children.push(result);
+                                stored.push((id(&loop_.body), result));
+                            }
+                        }
+                    } else if let ast::ForIterator::Range(range) = &loop_.iterator {
                         // The executable range cursor and copied upper bound are
                         // compiler locals with these stable source identities.
-                        children.push(element);
-                        stored.push((id(range), element));
-                        children.push(element);
-                        stored.push((p, element));
+                        children.push(cursor);
+                        stored.push((id(range), cursor));
+                        children.push(cursor);
+                        stored.push((p, cursor));
                     }
                 } else if let Some(binary) = value.downcast_ref::<ast::BinaryExpression>() {
                     if id(&*binary.right) == child {

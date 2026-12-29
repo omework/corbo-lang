@@ -344,13 +344,15 @@ pub enum Condition {
     Let(LetCondition),
 }
 
-/// The `let name = call(...)` form used by if/while. The builder requires an
+/// Both initialization operators are valid in if/while let conditions. The builder requires an
 /// ordinary call or normalized range call. Typing selects its eligible variant and
 /// payload, and resolution limits the new name to the successful control path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LetCondition {
     /// Name introduced only when the call result satisfies the let condition.
     pub binding: Identifier,
+    /// Selects ordinary initialization or temporary acquisition of the success payload.
+    pub operator: AssignmentOperator,
     /// Already-built call expression evaluated once for this condition test.
     pub call: Expression,
     /// Owned CST provenance for diagnostics and tools; inspecting this component never needs the

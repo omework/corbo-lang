@@ -472,7 +472,16 @@ fn builds_let_conditions_loops_ranges_and_with_contracts() {
         ))
         .unwrap();
     assert!(
-        matches!(statement, Statement::If(node) if matches!(node.condition, Condition::Let(_)) && matches!(node.otherwise, Some(ElseBranch::Block(_))))
+        matches!(statement, Statement::If(node) if matches!(&node.condition, Condition::Let(c) if c.operator.kind == AssignmentOperatorKind::Assign) && matches!(node.otherwise, Some(ElseBranch::Block(_))))
+    );
+    let statement = builder
+        .statement(&cst(
+            "while_instruction",
+            "while let item:=foo(){continue;}",
+        ))
+        .unwrap();
+    assert!(
+        matches!(statement, Statement::While(node) if matches!(&node.condition, Condition::Let(c) if c.operator.kind == AssignmentOperatorKind::Temporary && c.operator.span.start == 14 && c.operator.span.end == 16))
     );
     assert!(matches!(
         builder
@@ -1194,6 +1203,21 @@ fn postfix_components_keep_existing_syntax_without_reconstructing_nodes() {
     assert_eq!(&call.syntax, enclosing);
     assert_eq!((call.span.start, call.span.end), (0, 6));
     assert_eq!(raw_syntax(&field.field.syntax), "field");
+
+    let original = cst("expression", "self.buffer[i].get<i64>(42)");
+    let Expression::Call(call) = Builder::new().expression(&original).unwrap() else {
+        panic!()
+    };
+    let Expression::FieldAccess(method) = call.callee.as_ref() else {
+        panic!()
+    };
+    assert_eq!(method.field.text, "get");
+    assert_eq!(method.type_arguments.len(), 1);
+    let Expression::Index(item) = method.receiver.as_ref() else {
+        panic!()
+    };
+    assert_eq!(raw_syntax(item.index.syntax()), "i");
+    assert_eq!(item.syntax.production_name(), "indexed_place_expression");
 
     let original = cst("expression", "obj[1].field[2]");
     let Expression::Index(index) = Builder::new().expression(&original).unwrap() else {

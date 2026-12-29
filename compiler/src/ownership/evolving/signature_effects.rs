@@ -203,8 +203,8 @@ impl Engine<'_> {
         actions: &mut Vec<EvolvingAction>,
     ) -> Result<(), ValidationError> {
         let when = state.reachable();
-        let storage =
-            self.evolving_storage(state, &ConditionalFact::known(Some(position.clone())), when)?;
+        let positions = ConditionalFact::known(Some(position.clone()));
+        let storage = self.evolving_storage(state, &positions, when)?;
         let mut previous = Vec::new();
         for (&component, child) in &shape.children {
             let present = state
@@ -212,27 +212,7 @@ impl Engine<'_> {
                 .map_err(invalid)?;
             previous.push((component, child, present));
         }
-        for (under, address) in storage
-            .guarded_values(&mut state.guards, when)
-            .map_err(guard_error)?
-        {
-            state.set_reachable(under).map_err(invalid)?;
-            state
-                .forget_enum_value(
-                    address.ok_or_else(|| ValidationError::DanglingTarget(position.clone()))?,
-                )
-                .map_err(invalid)?;
-        }
-        state.set_reachable(when).map_err(invalid)?;
-        for tag in self.declared_variant_tags(shape.ty)? {
-            state
-                .update_structural(
-                    position.clone(),
-                    StructuralField::Alternative(tag),
-                    ConditionalFact::known(StructuralValue::Flag(true)),
-                )
-                .map_err(invalid)?;
-        }
+        self.reset_discriminant(state, &positions, &storage, shape.ty, None)?;
         // A new tag belongs to a new value version. Its old payloads are
         // actual possessions, not provisional schema placeholders. Bind the
         // tag first, then reconcile those possessions on the same guard.

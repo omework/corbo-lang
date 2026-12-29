@@ -809,33 +809,60 @@ pub(super) fn prepare(
     }
     drop(lowering_timing);
     for (key, code) in &effects.entries {
-        let mut positions = code
-            .graph
-            .blocks
-            .iter()
-            .flat_map(|block| &block.instructions)
-            .filter_map(|located| match &located.instruction {
-                FlowInstruction::Assign {
-                    target,
-                    acquired: true,
-                    ..
-                } if target.path.is_empty() => Some(target.slot),
-                FlowInstruction::Assign {
-                    source,
-                    effect: AssignmentEffect::Temporary,
-                    ..
+        let mut positions = HashSet::new();
+        let mut projections = HashMap::new();
+        for (block, body) in code.graph.blocks.iter().enumerate() {
+            for (index, step) in body.instructions.iter().enumerate() {
+                match &step.instruction {
+                    FlowInstruction::Assign {
+                        target,
+                        acquired: true,
+                        ..
+                    } if target.path.is_empty() => {
+                        positions.insert(target.slot);
+                    }
+                    FlowInstruction::Assign {
+                        source,
+                        effect: AssignmentEffect::Temporary,
+                        ..
+                    }
+                    | FlowInstruction::CheckTemporarySource(source)
+                        if source.path.is_empty() =>
+                    {
+                        positions.insert(source.slot);
+                    }
+                    FlowInstruction::Assign {
+                        source,
+                        effect: AssignmentEffect::Temporary,
+                        ..
+                    } => {
+                        let [Projection::Static(field @ Component::Alternative(..))] =
+                            &source.path[..]
+                        else {
+                            continue;
+                        };
+                        // Only the success edge needs its payload to have an origin.
+                        projections.insert(source.slot, (*field, (BlockId(block), index)));
+                    }
+                    _ => {}
                 }
-                | FlowInstruction::CheckTemporarySource(source)
-                    if source.path.is_empty() =>
-                {
-                    Some(source.slot)
-                }
-                _ => None,
-            })
-            .collect::<HashSet<_>>();
+            }
+        }
         interfaces::propagate_positions(code, &effects, &mut positions);
         for (block, code) in code.graph.blocks.iter().enumerate() {
             for (instruction, located) in code.instructions.iter().enumerate() {
+                if let FlowInstruction::Invoke { output, .. } = &located.instruction
+                    && let Some(&(field, assignment)) = projections.get(output)
+                    && let Some(rhs) = effects
+                        .rhs_mutations
+                        .get_mut(key)
+                        .and_then(|table| table.get_mut(&assignment))
+                {
+                    effects
+                        .projected_results
+                        .insert((key.clone(), BlockId(block), instruction), field);
+                    rhs.projected_result = Some(field);
+                }
                 if matches!(&located.instruction, FlowInstruction::Invoke { output, .. } if positions.contains(output))
                 {
                     effects

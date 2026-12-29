@@ -337,7 +337,6 @@ saved_scope_mutation!(
     NarrowExpression => "resolved owner and selected storage interval",
     ValueOfExpression => "saved native value provenance and acquisition contract",
     ExpressionStatement => "whether the evaluated result is an alias or an ending temporary",
-    LetCondition => "saved selected payload bindings for the successful let condition",
     ForInstruction => "saved iterator/range cursor and per-iteration item bindings",
     BindingPattern => "the actual matched value for this binding",
     VariantPattern => "saved selected variant payloads and their binding identities",
@@ -350,6 +349,25 @@ saved_scope_mutation!(
     YieldInstruction => "saved live suspension bindings and cancellation finalization",
     NativeInstruction => "saved native operand access and mutable-value effects",
 );
+
+impl LetCondition {
+    /// The condition identifies the selected payload. The call itself names
+    /// the enclosing enum and would give the binding the wrong owner stack.
+    pub fn scope_mutation(&self) -> Option<OwnershipScopeMutation> {
+        if self.operator.kind == AssignmentOperatorKind::Temporary
+            && let (Some(source), Some(receiver)) = (self.node_id, self.binding.node_id)
+        {
+            return Some(temporary_binding(source, source, receiver, false));
+        }
+        unresolved_rhs(
+            self.node_id,
+            self.span,
+            self.node_id,
+            self.binding.node_id,
+            "resolved type and origin of the successful payload",
+        )
+    }
+}
 
 impl VariableDeclaration {
     /// := always introduces a temporary owner. For =, scalar literals already

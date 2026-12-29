@@ -480,7 +480,12 @@ impl Engine<'_> {
                         bindings.push((slot, values));
                     }
                     work.push_back(Work::Operation(EvolvingOperation::unpack(
-                        engine.begin_unpack_selection_evolving(state, &source, &destinations)?,
+                        engine.begin_unpack_selection_evolving(
+                            state,
+                            &source,
+                            &destinations,
+                            false,
+                        )?,
                     )));
                     work.push_back(Work::BindValues(bindings));
                 }
@@ -565,7 +570,11 @@ impl Engine<'_> {
                         engine.begin_replacement_fields_evolving(state, &target, &source)?,
                     )));
                 }
-                FlowInstruction::Unpack { source, components } => {
+                FlowInstruction::Unpack {
+                    source,
+                    components,
+                    scoped_binding,
+                } => {
                     let source = engine.owned_regions_evolving(state, source)?;
                     let mut destinations = BTreeMap::new();
                     let mut bindings = vec![];
@@ -580,7 +589,12 @@ impl Engine<'_> {
                         bindings.push((slot, label));
                     }
                     work.push_back(Work::Operation(EvolvingOperation::unpack(
-                        engine.begin_unpack_fields_evolving(state, &source, &destinations)?,
+                        engine.begin_unpack_fields_evolving(
+                            state,
+                            &source,
+                            &destinations,
+                            *scoped_binding,
+                        )?,
                     )));
                     work.push_back(Work::BindSlots(bindings));
                 }

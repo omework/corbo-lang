@@ -152,6 +152,19 @@ fn collect(
         paths(&import.path, &[], imports);
         return;
     }
+    // A value loop may invoke the array factory implicitly. Load its ordinary
+    // std source before typing, without introducing names in the caller.
+    if node
+        .as_any()
+        .downcast_ref::<ast::ForInstruction>()
+        .is_some_and(|f| matches!(f.iterator, ast::ForIterator::Expression(_)))
+        || node
+            .as_any()
+            .downcast_ref::<ast::FieldAccessExpression>()
+            .is_some_and(|field| field.field.text == "iter")
+    {
+        refs.push(vec!["std".into(), "array".into()]);
+    }
     // A bare prelude constructor is also a dependency on the std root.
     // Discover it before building Program, even without an explicit use.
     if let Some(value) = node.as_any().downcast_ref::<ast::NameExpression>()

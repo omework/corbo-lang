@@ -36,6 +36,49 @@ pub(crate) fn select(
     field: &ast::FieldAccessExpression,
     owner: TypeId,
 ) -> Result<bool, MemberErrorKind> {
+    if field.field.text == "iter"
+        && let Some(Type::Sequence(item) | Type::Array(item, _)) = s.types.get(owner)
+    {
+        let node = field.node_id().unwrap();
+        if output.array_iters.contains_key(&node) {
+            return Ok(true);
+        }
+        let item = *item;
+        let call = s
+            .program
+            .parent(node)
+            .and_then(|n| s.program.node(n))
+            .and_then(|n| n.as_any().downcast_ref::<ast::CallExpression>());
+        if !field.type_arguments.is_empty()
+            || !call.is_some_and(|c| c.callee.node_id() == Some(node) && c.arguments.is_empty())
+        {
+            return Err(MemberErrorKind::TypeData(
+                "array iter() takes no arguments".into(),
+            ));
+        }
+        let factory = array_factory(s, node, owner, item)?;
+        let prototype = s
+            .types
+            .intern(Type::Callable(CallableType {
+                declaration: node,
+                parameters: vec![],
+                partial_parameters: vec![],
+                contracts: vec![],
+                return_type: factory.return_type,
+                generic_parameters: vec![],
+                arguments: vec![],
+                is_async: false,
+                return_contract: None,
+            }))
+            .unwrap();
+        let known = s.graph.known(prototype);
+        s.unify(known, s.inputs[&node].slot, node);
+        s.inputs.get_mut(&node).unwrap().kind =
+            InputKind::Linked(vec![field.receiver.node_id().unwrap()]);
+        output.array_iters.insert(node, factory);
+        output.deferred.remove(&node);
+        return Ok(true);
+    }
     if matches!(s.types.get(owner), Some(Type::Array(..)))
         && matches!(field.field.text.as_str(), "len" | "capacity")
     {
@@ -180,4 +223,68 @@ fn select_query(
     );
     output.deferred.remove(&node);
     Ok(true)
+}
+
+/// Bind the std implementation like a receiver call. Both array forms use
+/// the same body, with the original storage and item types substituted.
+pub(crate) fn array_factory(
+    s: &mut Session<'_>,
+    node: NodeId,
+    owner: TypeId,
+    item: TypeId,
+) -> Result<CallTyping, MemberErrorKind> {
+    let program = s.program;
+    let missing = || {
+        MemberErrorKind::TypeData(
+            "array iteration requires std::array from a matching Corbo standard library".into(),
+        )
+    };
+    let std = program.module_id("std").ok_or_else(missing)?;
+    let module = program.module_id("std::array").ok_or_else(missing)?;
+    if program.module_packages.get(&module) != Some(&std) {
+        return Err(missing());
+    }
+    let root = program.module_root(module).ok_or_else(missing)?;
+    let scope = program
+        .declared_symbols(root)
+        .and_then(|ids| ids.first())
+        .and_then(|id| program.symbols().symbol(*id))
+        .and_then(|symbol| symbol.member_scope)
+        .ok_or_else(missing)?;
+    let symbol = program
+        .symbols()
+        .lookup_local(scope, "iter")
+        .ok_or_else(missing)?;
+    let signature = program.signature(symbol).ok_or_else(missing)?;
+    let [source, element] = signature.generic_parameters.as_slice() else {
+        return Err(missing());
+    };
+    let [input] = signature.parameters.as_slice() else {
+        return Err(missing());
+    };
+    if input.ty.type_id() != Some(*source) || signature.is_async || input.contract.retain {
+        return Err(missing());
+    }
+    let mut substitution = Substitution::default();
+    for (&formal, actual) in [source, element].into_iter().zip([owner, item]) {
+        let parameter = s
+            .types
+            .get(formal)
+            .and_then(Type::symbol)
+            .ok_or_else(missing)?;
+        substitution.insert(parameter, actual);
+    }
+    let return_type = substitution
+        .apply(&mut s.types, signature.return_type.ok_or_else(missing)?)
+        .map_err(|e| MemberErrorKind::TypeData(e.to_string()))?;
+    Ok(CallTyping {
+        node_id: node,
+        callee: node,
+        declaration: signature.declaration,
+        parameters: vec![owner],
+        contracts: vec![input.contract],
+        return_type,
+        return_contract: Some(signature.return_contract.clone()),
+        substitution,
+    })
 }

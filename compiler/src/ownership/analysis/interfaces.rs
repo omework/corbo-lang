@@ -454,6 +454,37 @@ mod tests {
     }
 
     #[test]
+    fn conditional_acquisition_requires_only_the_success_position_before_publication() {
+        let source = concat!(
+            "struct Item{new(){}}enum Maybe{Some(Item),#(?)None}",
+            "fn get(x:Item,ok:bool)Maybe from x{if ok{return Maybe::Some(x);}return Maybe::None;}",
+            "fn main(){let i=Item::new();if let part:=get(i,true){}let restored:=i;}"
+        );
+        let program = resolved(source);
+        let info = program.ownership().unwrap();
+        let effects = info.effects();
+        let mut projections = effects.projected_results.values();
+        let field = *projections.next().unwrap();
+        assert!(matches!(field, Component::Alternative(_, 0)));
+        assert!(projections.next().is_none());
+        assert!(
+            effects
+                .rhs_mutations
+                .values()
+                .flat_map(|table| table.values())
+                .any(|rhs| rhs.projected_result == Some(field))
+        );
+        let mut mixed = typed(&source.replace("Maybe::None;", "Maybe::Some(Item::new());"));
+        let errors = OwnershipAnalyzer::new().resolve(&mut mixed).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|e| matches!(e.error, ValidationError::NoRestitutionOrigin(_)))
+        );
+        assert!(mixed.ownership().is_none());
+    }
+
+    #[test]
     fn byte_selection_keeps_the_exact_projection_and_originating_field() {
         let p = resolved(concat!(
             "struct Bytes{first:[u8];second:[u8];new(){}",

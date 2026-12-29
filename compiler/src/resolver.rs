@@ -708,6 +708,7 @@ impl Pass {
             }
             ast::Condition::Let(condition) => {
                 self.mark(condition, scope);
+                self.mark_only(&condition.operator, scope);
                 self.visit(condition.call.as_component(), scope);
                 let body_scope = self.new_scope_for(id(condition), scope);
                 self.mark_only(&condition.binding, body_scope);

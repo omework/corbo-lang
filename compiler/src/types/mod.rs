@@ -193,11 +193,17 @@ pub struct TypeTable {
     pub(crate) provider_fields: std::collections::BTreeSet<SymbolId>,
     types: Vec<Type>,
     index: HashMap<Type, TypeId>,
+    /// Nominal sums for which a discriminant is the complete value.
+    pub(crate) tag_only_enums: std::collections::BTreeSet<SymbolId>,
     scoped_declarations: std::collections::BTreeMap<SymbolId, crate::ast::NodeId>,
     read_declarations: std::collections::BTreeMap<SymbolId, crate::ast::NodeId>,
 }
 
 impl TypeTable {
+    pub(crate) fn is_tag_only_enum(&self, ty: TypeId) -> bool {
+        matches!(self.get(ty), Some(Type::Enum { symbol, .. }) if self.tag_only_enums.contains(symbol))
+    }
+
     pub(crate) fn declare_read(&mut self, symbol: SymbolId, origin: crate::ast::NodeId) {
         self.read_declarations.insert(symbol, origin);
     }

@@ -106,3 +106,9 @@ and performs zero evaluations. `[]` needs context to determine its item type.
   exercises rejected programs through the CLI. `tests/support/backend_arrays.rs`
   builds and runs source programs, including constructor and cleanup traces,
   nested arrays, generic calls, restitution, keyed selections and fatal bounds.
+
+## Iteration
+
+`for slot in self.buffer` and `self.buffer.iter()` use the same
+[scoped array cursor](27-value-protocols.md#iteration-and-bindings). The
+cursor holds the position. A fixed array still occupies exactly N item slots.

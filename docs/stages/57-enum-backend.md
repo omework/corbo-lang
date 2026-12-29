@@ -5,6 +5,31 @@ type, ownership, memory and constant resources. `Backend::lower` publishes an
 immutable executable snapshot; C++ emission needs neither the AST nor another
 invocation of a preceding compiler pass.
 
+## Equality and repeated replacement
+
+For `==` and `!=` the [operator pass](23-operator-types.md) proves that
+the tag describes the complete enum value. The backend reads the saved
+discriminant layout for both snapshots and operator inputs. It compares
+the two unsigned 32-bit ordinals with the usual binary IR. Other uses of
+the enum keep its aggregate representation.
+
+A direct variant name such as `State::Busy` creates a fresh value. When
+replacing an initialized mutable place of an ordinary payload-free enum,
+typed lowering saves the selected variant in `PreparedRhsMutation`.
+The shared assignment transition checks the source, destination, access
+rights and aliasing. It preserves the destination's owner stack, forgets
+the old tag predicate under the write guard and records the new alternative.
+The same discriminant transition reopens the alternatives after a call
+that may have changed a value.
+
+Memory planning emits `SetInitialized` on the current binding. The ordinary
+write instruction installs the fresh tag there. The expression temporary
+can end in the current iteration, even if the destination belongs to the
+caller or was selected by a runtime index. No reservation escapes the
+loop and no second owner is created. Initial bindings, constructor field
+initialization, named transfers, scoped or intrinsically read-only enums,
+and payload replacements retain their existing placement and cleanup rules.
+
 ## Layout and construction
 
 `TypeLayout::enumeration` saves an `EnumLayout`: the discriminant's byte offset,
@@ -33,9 +58,11 @@ Payload paths reuse the ordinary component-cell operations. A nested pattern
 tests its enclosing variant before accessing the next enum or scalar payload.
 
 The source ownership graph already expresses `match`, `if let`, `while let` and
-question propagation through `TestAlternative`, unpacking and ordinary scope
-edges. Code generation executes that graph, rather than recognizing the source
-construct again. Ordered arms, wildcard/binding arms, nested variants, boolean
+question propagation through `TestAlternative`, component selection and ordinary
+scope edges. For [conditional bindings](36-assignment-operators.md#conditional-bindings),
+`=` uses the saved unpack and initialization. `:=` can acquire the payload
+directly at its existing address. Both use the same tag branch and scope
+cleanup. Ordered arms, wildcard/binding arms, nested variants, boolean
 patterns and scalar equality retain their original order and successors. This
 does not add a match-exhaustiveness rule: unmatched paths follow the existing
 validated graph.

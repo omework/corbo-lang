@@ -35,7 +35,7 @@ widening, signedness conversion or integer/float coercion.
 | `%` | Same integer type | Operand type |
 | `&`, `|`, `^` | Same integer type | Operand type |
 | `<<`, `>>` | Integer left operand; any integer count type | Left operand type |
-| `==`, `!=` | Same builtin scalar type: integer, float, bool, char or str | bool |
+| `==`, `!=` | Same builtin scalar type or same concrete payload-free enum type | bool |
 | `<`, `<=`, `>`, `>=` | Same numeric type, or char/char | bool |
 | `&&`, `||` | bool/bool | bool |
 
@@ -91,7 +91,7 @@ IDs remain available for validating newly concrete capabilities.
 
 ## Dependencies and unresolved capabilities
 
-A proven operator requires valid builtin operand types and completed operand
+A proven operator requires compatible operand types and completed operand
 producers. An expected type alone does not turn a call, member access, inferred
 parameter or other pending producer into a completed value.
 
@@ -99,8 +99,16 @@ For example, `let result:u8 = make() + 1;` propagates u8 into 1 and records the
 addition's expected u8. Because call typing remains pending, the addition itself
 receives no `Program::type_of` result and no completed operator proof.
 
-Generic parameters, nominal types, tuples, partial types and other non-builtin
-operands require capability selection beyond these builtin rules. They remain
+Type resolution records the declaration identities of enums with no payload
+in any variant. Equality and inequality require identical concrete TypeIds
+and membership of that declaration in the saved set. Distinct enums, different
+specializations and payload-bearing enums fail even when the particular
+variants being compared have the same ordinal or no fields. An unresolved
+generic comparison waits for specialization. These comparisons return bool,
+leave both owners intact and grant neither ordering nor implicit copying.
+
+Other nominal operations, tuples, partial types and unresolved generic
+operands require capability selection beyond these rules. They remain
 explicit pending cases. A feature method named add is not automatically an
 operator implementation, and structural tuple equality is not assumed. The
 checker does not impose builtin operand equalities on such unresolved dispatch.
@@ -116,7 +124,7 @@ pending operators remain pending through their saved initializer dependencies.
 
 | API/data | Meaning |
 | --- | --- |
-| `get(node)` / `resolved()` | Completed builtin operator typing records |
+| `get(node)` / `resolved()` | Completed operator typing records |
 | `pending(node)` / `deferred()` | Pending operator descriptions |
 | `OperatorInput` | Operator NodeId, reused AST operator kind, ordered operand NodeIds |
 | `OperatorTyping` | Expression NodeId, input, ordered operand TypeIds and result TypeId |

@@ -124,6 +124,24 @@ its recorded relationships must lead to a valid source position. The same
 requirement applies through fields and returned acquisitions. Introducing an
 anonymous receipt alone must not manufacture an origin.
 
+### 3.1 Conditional initialization
+
+Both `if let` and `while let` accept `=` and `:=`. Each test evaluates
+the call once. Only the unmarked variant initializes the new local.
+The operator applies to the selected payload.
+
+- `=` uses ordinary initialization. A scalar is copied. A produced value
+  keeps any existing acquisition and restitution obligations.
+- `:=` temporarily acquires the selected value. Every successful return
+  must supply a valid restitution destination. An enclosing temporary
+  enum alone supplies none. A fresh value, a copied scalar and a tuple
+  synthesized from multiple payloads cannot serve as that destination.
+
+The other variant creates no binding and requires no payload restitution.
+A binding ends under the ordinary scope rules, including before the next
+loop test. A result clause such as `from source` permits an acquisition.
+An independent successful return still needs `=`.
+
 ## 4. General destination precondition for temporary transfer
 
 A temporary assignment may target only an accessible, uninitialized

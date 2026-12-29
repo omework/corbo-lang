@@ -33,13 +33,53 @@ construction, stage boundaries and native execution coverage.
 ## Iteration and bindings
 
 Range endpoints share one integer type and the binding has that element type.
-Value iteration selects zero-argument synchronous `iter(self)`, then `next(self)`
-on its result. The latter must return a two-variant enum with exactly one `#(?)`
-variant. The unannotated payload supplies the element: no payload means Unit,
-one payload means that type, several mean an ordered tuple. Generic receivers
-use these same method signatures in existing type-constraint annotations.
+A value loop evaluates the source once. A visible synchronous zero-argument
+`iter(self)` supplies the cursor when present. Otherwise the source itself
+is the cursor. A declared invalid factory is an error. Each step calls a
+synchronous zero-argument `next(self)` on the cursor. Its result has two
+variants. The `#(?)` variant ends the loop. The other supplies Unit, a single
+value or an ordered tuple according to its payload count. Existing method
+constraints work for either protocol.
 
-`if let`/`while let` bind the unannotated payload of the returned question enum.
+```corbo
+fn main() i64 {
+    let values = [20, 22];
+    let total = 0;
+    let cursor = values.iter();
+
+    if let first = cursor.next() {
+        total += first;
+    }
+    for remaining in cursor {
+        total += remaining;
+    }
+    return total + 0;
+}
+```
+
+`for item in values` creates a fresh cursor. `for item in cursor` continues
+at its current position. Both `[T; N]` and `[T]` use the ordinary
+[std array cursor](../../stdlib/src/array/iter.crb). Its scoped Handle
+acquires the source. Its position starts at zero, outside the array layout.
+A fixed array visits N elements. A growing sequence visits initialized items
+in order. Empty sources immediately return None. Scalar payload construction
+uses normal scalar copy behavior. A struct element remains at its original
+address and changes to its fields persist. The element must be restored
+before a new acquisition through that cursor. Finish an explicit cursor's
+scope before accessing the original array again. The cursor inherits the
+Handle's send restriction across suspension.
+
+Member resolution saves the specialized factory call. Iteration typing
+records the source, cursor, optional factory, step and question result.
+Body typing enqueues these specializations even for implicit calls. Ordinary
+receiver calls, tag tests, extraction and scope exits drive ownership, memory
+planning and executable lowering. Only a temporary cursor finishes at loop
+exit. See [verification](../cycles/ARRAY_ITERATION.md).
+
+`if let` and `while let` select the unmarked payload of the returned
+question enum. Both `=` and `:=` bind the same type. The operator decides
+how the binding acquires the value. See [conditional bindings](36-assignment-operators.md#conditional-bindings).
+
 Match bindings use the scrutinee type; enum payload patterns instantiate saved
 variant signatures, check enum identity/arity and recursively type their bindings.
 Literal patterns must agree with the scrutinee's scalar category. This pass does
@@ -73,7 +113,10 @@ cases; a successful pass is not by itself final type-stage completeness.
 ## Ownership-lowering metadata
 
 Let conditions now retain their already selected success/failure variant IDs,
-source type and payload type as `ValueTable::question(condition_node)`. Partial
+source type and payload type as `ValueTable::question(condition_node)`.
+`ValueTable::initialization(condition_node)` records the chosen operator
+and payload type. The condition identifies the payload evaluation. Its
+call keeps a separate identity for the whole enum. Partial
 `with` bindings retain the resolved selection type as
 `ValueTable::with_view(binding_node)`. Selection runs in this type pass using the
 existing semantic field-selection operation; later ownership analysis only reads

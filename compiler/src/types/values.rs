@@ -64,8 +64,13 @@ pub struct IterationTyping {
     pub node_id: NodeId,
     pub source: TypeId,
     pub element: TypeId,
+    /// The live cursor is a range integer, or the next receiver.
+    pub cursor: TypeId,
+    /// Absent for direct next receivers and integer ranges.
     pub iter: Option<SymbolId>,
     pub next: Option<SymbolId>,
+    /// Storage for the active question enum can span suspension.
+    pub next_result: Option<TypeId>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AssignmentTyping {
@@ -437,7 +442,7 @@ pub(crate) fn validate(
     output: &mut ValueTable,
 ) -> Result<(), (NodeId, String)> {
     for iteration in output.iterations.values() {
-        if iteration.iter.is_none()
+        if iteration.next.is_none()
             && !super::inference::dependent(&s.types, iteration.element)
             && !integer(s.types.get(iteration.element).unwrap())
         {
@@ -688,6 +693,16 @@ fn control(
             let value = payload_type(s, &payload);
             provide(s, output, id(&c.binding), value)?;
             s.add_node(node, value);
+            // The initializer here is the selected payload, not the enclosing enum.
+            output.initializations.insert(
+                node,
+                InitializationTyping {
+                    node_id: node,
+                    ty: value,
+                    value: node,
+                    operator: c.operator.kind,
+                },
+            );
             output.questions.insert(
                 node,
                 QuestionTyping {
@@ -739,7 +754,7 @@ fn control(
             };
             output.with_views.insert(node, selected);
         } else if let Some(f) = any.downcast_ref::<ast::ForInstruction>() {
-            let (source, element, iter, next) = match &f.iterator {
+            let (source, element, cursor, iter, step) = match &f.iterator {
                 ast::ForIterator::Range(range) => {
                     let a = id(&range.start);
                     let b = id(&range.end);
@@ -754,7 +769,7 @@ fn control(
                     let Some(element) = s.graph.resolve(s.inputs[&a].slot, &mut s.types) else {
                         continue;
                     };
-                    (element, element, None, None)
+                    (element, element, element, None, None)
                 }
                 ast::ForIterator::Expression(expr) => {
                     let receiver = id(expr);
@@ -762,21 +777,35 @@ fn control(
                     else {
                         continue;
                     };
-                    let Some(iter) = protocol(s, members, node, receiver, source, "iter")? else {
+                    let factory = if let Some(Type::Sequence(item) | Type::Array(item, _)) =
+                        s.types.get(source)
+                    {
+                        let call = super::sequence_ops::array_factory(s, node, source, *item)
+                            .map_err(|e| (node, format!("{e:?}")))?;
+                        let symbol = s.program.signature_of(call.declaration).unwrap().symbol;
+                        let result = call.return_type;
+                        members.array_iters.insert(node, call);
+                        Some((symbol, result))
+                    } else {
+                        // An existing factory keeps priority over the direct protocol.
+                        protocol(s, members, node, receiver, source, "iter")?
+                    };
+                    let cursor = factory.map_or(source, |(_, ty)| ty);
+                    let Some((next, result)) =
+                        protocol(s, members, node, receiver, cursor, "next")?
+                    else {
                         continue;
                     };
-                    let Some(next) = protocol(s, members, node, receiver, iter.1, "next")? else {
-                        continue;
-                    };
-                    if matches!(s.types.get(next.1), Some(Type::Parameter { .. })) {
+                    if matches!(s.types.get(result), Some(Type::Parameter { .. })) {
                         continue;
                     }
-                    let (_, _, payload, _) = question_parts(s, node, next.1)?;
+                    let (_, _, payload, _) = question_parts(s, node, result)?;
                     (
                         source,
                         payload_type(s, &payload),
-                        Some(iter.0),
-                        Some(next.0),
+                        cursor,
+                        factory.map(|(method, _)| method),
+                        Some((next, result)),
                     )
                 }
             };
@@ -787,8 +816,10 @@ fn control(
                     node_id: node,
                     source,
                     element,
+                    cursor,
                     iter,
-                    next,
+                    next: step.map(|(method, _)| method),
+                    next_result: step.map(|(_, result)| result),
                 },
             );
         } else if let Some(m) = any.downcast_ref::<ast::MatchInstruction>() {
@@ -1019,12 +1050,20 @@ fn protocol(
     owner: TypeId,
     name: &str,
 ) -> Result<Option<(SymbolId, TypeId)>, (NodeId, String)> {
-    let Some(member) =
-        super::member_ops::select_named(s, members, node, node, receiver, name, &[], owner)
-            .map_err(|e| (node, format!("{e:?}")))?
-    else {
-        return Ok(None);
-    };
+    use crate::member_resolver::MemberErrorKind;
+    let member =
+        match super::member_ops::select_named(s, members, node, node, receiver, name, &[], owner) {
+            Ok(Some(member)) => member,
+            Ok(None) => return Ok(None),
+            Err(MemberErrorKind::UnknownMember { .. }) if name == "iter" => return Ok(None),
+            Err(MemberErrorKind::UnknownMember { .. }) => {
+                return Err((
+                    node,
+                    format!("for requires a next(self) method on {}", s.type_name(owner)),
+                ));
+            }
+            Err(e) => return Err((node, format!("{e:?}"))),
+        };
     let signature = member
         .signature
         .as_ref()
@@ -1038,8 +1077,16 @@ fn protocol(
             format!("{name} requires a synchronous zero-argument instance method"),
         ));
     }
-    // The next receiver is the value produced by iter, not the original source
-    // expression; select_named already specializes self to that exact owner.
+    let Some(receiver) = &signature.receiver else {
+        return Err((node, format!("{name} requires an instance receiver")));
+    };
+    if name == "next" && (signature.drops || receiver.contract.retain) {
+        return Err((
+            node,
+            "next must leave the cursor available for another step".into(),
+        ));
+    }
+    // select_named specializes self to the cursor, including direct iterators.
     let result = signature
         .return_type
         .unwrap_or_else(|| s.types.intern(Type::Unit).unwrap());

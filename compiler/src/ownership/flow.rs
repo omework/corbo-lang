@@ -222,6 +222,9 @@ pub enum FlowInstruction {
         shape: ValueShape,
     },
     Unpack {
+        /// The carrier survives the binding scope. Keep its temporary
+        /// acquisitions active until all selected bindings have ended.
+        scoped_binding: bool,
         source: Place,
         components: Vec<(Component, SlotId, LabelOrigin)>,
     },

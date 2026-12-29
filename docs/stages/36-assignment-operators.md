@@ -20,11 +20,12 @@ restitution into a field.
 operators. Both ordinary and tuple variable declarations consume the new
 initialization production. Existing character/word/tree stages recognize the
 sequence; no separate lexer or hand-written breaking-character rule is added.
-Constant definitions and control-flow let syntax retain their existing grammar.
+`if let` and `while let` also use `INITIALIZATION_OPERATOR`.
+Constant definitions still require `=`.
 
-`VariableDeclaration::operator` and `Assignment::operator` contain the same
-`AssignmentOperator` component. `AssignmentOperatorKind::Temporary` denotes :=;
-Assign denotes =. Each operator preserves its original CST and span and receives
+`VariableDeclaration::operator`, `LetCondition::operator` and `Assignment::operator` share one
+`AssignmentOperator` component. `AssignmentOperatorKind::Temporary` denotes
+`:=` and `Assign` denotes `=`. Each operator preserves its original CST and span and receives
 its own NodeId/scope assignment through ordinary Program indexing. No prior stage
 is asked to rebuild a token, CST node or AST component.
 
@@ -42,6 +43,55 @@ or index. Indexed assignment now saves its selected method symbol, receiver,
 index and result types in `IndexTyping` for the projection node, including inside
 concrete generic contexts. Ownership consumes this saved implementation link
 without reselecting a method or invoking type resolution.
+
+## Conditional bindings
+
+```corbo
+use std::Option;
+
+struct Slot {
+    n: i64;
+    new(n: i64) { self.n = n; }
+    fn bump(self) { self.n += 1; }
+}
+
+fn select(s: Slot, ok: bool) Option<Slot> from s {
+    if ok { return Some(s); }
+    return None;
+}
+
+fn main() i64 {
+    let source = Slot::new(40);
+    if let item := select(source, true) { item.bump(); }
+    while let item = select(source, true) { item.bump(); break; }
+    return source.n + 0;
+}
+```
+
+This program returns 42. Each call supplies an acquired `Slot` on success.
+Replacing `Some(s)` with `Some(Slot::new(40))` makes `:=` invalid even
+with `from s`. That clause permits a source without requiring it. Use `=`
+for an independent result.
+
+1. Typing saves the selected variant and initialization on the condition.
+   The call expression retains the enum type. The binding receives the
+   payload type in the success scope.
+2. The ordinary tag test evaluates the call once per test. On failure,
+   finalize the wrapper before entering `else` or leaving the loop.
+3. On success, `=` unpacks the payload and uses ordinary initialization.
+   While a temporary input is carried by the wrapper, scoped unpack keeps
+   that acquisition active until the binding ends. `:=` acquires the exact
+   selected component through the same assignment primitive as local `let`.
+4. For a call, validation connects the evaluated source slot to its
+   producer. A declared input may be carried by the enum. The caller must
+   have a real origin and each successful callee exit must prove the
+   selected position. Forwarding follows the saved invocation and its
+   input bindings. A different variant never executes the assignment.
+5. The usual exit edges restore acquisitions before cleanup of the carrier,
+   including on `break`, `continue` and return. The backend uses the saved
+   component, binding and cleanup operations.
+
+[Verification and diagnostics](../cycles/LET_CONDITIONS.md)
 
 ## Position state
 

@@ -138,6 +138,9 @@ pub struct EffectTable {
     /// assignment destination or explicit temporary source. Later local return
     /// proofs must discharge each occurrence before publication.
     pub(super) position_results: std::collections::HashSet<(BodyKey, BlockId, usize)>,
+    /// A temporary assignment consumes this projection only when its tag is
+    /// active. Every corresponding callee exit must prove its origin.
+    pub(super) projected_results: HashMap<(BodyKey, BlockId, usize), Component>,
 }
 impl EffectTable {
     /// Saved typed RHS update for one source instruction; this getter performs

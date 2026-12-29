@@ -4,6 +4,77 @@ Statuses distinguish verified fixes, open implementation gaps and deliberately
 deferred design. A passing frontend check is not a native execution claim. Each
 entry records the affected shared stage; no feature-specific compiler path is a fix.
 
+## Conditional bindings lost the selected value’s acquisition
+
+Resolved. Let conditions only parsed `=`. Unpacking a result could also
+release a function input while the selected item was still in use.
+Both condition forms now use the declaration operator and preserve
+the live acquisition. For `:=`, an independent success path fails with
+`E0405` even if the signature lists a possible source. The failure
+variant bypasses initialization. See [verification](cycles/LET_CONDITIONS.md).
+
+## Value loops required a factory on every cursor
+
+Resolved through the [shared iteration protocol](stages/27-value-protocols.md#iteration-and-bindings).
+A named cursor with only `next` now resumes at its current position. Array
+factories and implicit steps carry their specialized bodies through the normal
+call pipeline. The array position belongs to the scoped std cursor.
+
+Extracting a variant could release an indirect target while its payload was
+in use. The scoped receipt now keeps that acquisition live. An ordinary
+input payload can still outlive its temporary enum wrapper. A projected
+result from growing storage records the exact callee path against the same
+guarded parent in the caller. See [verification](cycles/ARRAY_ITERATION.md).
+
+## Repeated enum field replacement
+
+Resolved for fresh payload-free variants. The following program used to
+report E0602. A runtime-selected array item could also trigger E0603 or
+a missing unique input location in a method call.
+
+```corbo
+enum State { Free, Busy }
+
+struct Slot {
+    state: State;
+    new() { self.state = State::Free; }
+}
+
+fn set(slot: Slot) {
+    for i in 0..2 {
+        slot.state = State::Busy;
+    }
+}
+
+fn main() {
+    let s = Slot::new();
+    set(s);
+}
+```
+
+The assignment used to attach each temporary's storage to the caller's
+field. The [in-place tag write](stages/57-enum-backend.md#equality-and-repeated-replacement)
+now preserves the field address and ends each temporary locally.
+Repeated-site and lifetime checks still apply to actual storage transfers.
+
+## Conditional calls over many slots
+
+Resolved for the 16-slot dispatcher regression. The initial debug compiler
+exceeded 3 GB while combining independent enum facts at a method boundary.
+The [ownership solver](stages/34-ownership-flow.md#runtime-selected-inputs)
+now orders selection before item contents and projects out each fresh
+formal decision after its last dependency. The regression builds a native
+client, resets all selected slots and checks the final tag and position.
+
+## Constructor inference and calls through an array index
+
+Resolved. The parser stopped before the arguments of `buffer[i].reset()`
+because an indexed place was absent from method targets. The call pass
+also diagnosed `Vector::new()` before the assigned field could constrain
+its type. Both now follow the [ordinary call pipeline](stages/26-call-types.md).
+The [native tests](../tests/packages.rs) cover the receiver, inferred
+constructor, enum comparisons, repeated writes and rejected transfers.
+
 ## Mutex rejected send structs and repeated generic diagnostics
 
 The old mutex encoded an integer inside its native gate. A valid user struct

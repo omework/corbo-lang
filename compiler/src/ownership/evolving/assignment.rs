@@ -347,7 +347,11 @@ impl Engine<'_> {
                     return Err(ValidationError::RootRequired);
                 }
                 if effect == AssignmentEffect::Temporary {
-                    engine.check_temporary_source_evolving(state, source)?;
+                    engine.check_source_origin(
+                        state,
+                        source,
+                        prepared.and_then(|rhs| rhs.projected_result),
+                    )?;
                 }
                 let resolved = engine.resolve_evolving(state, source, false)?;
                 sources = ConditionalFact::select(&state.guards, under, &resolved, &sources)
@@ -463,15 +467,17 @@ impl Engine<'_> {
                     }
                 }
             }
-            let direct_write = if prepared.map_or_else(
-                || effect == AssignmentEffect::Definitive && engine.is_scalar(expected),
-                |prepared| {
-                    matches!(
-                        prepared.mutation,
-                        OwnershipScopeMutation::CreateValueFrom { .. }
-                    )
-                },
-            ) {
+            let variant = prepared.and_then(|rhs| rhs.inline_variant);
+            let direct_write = if variant.is_some()
+                || prepared.map_or_else(
+                    || effect == AssignmentEffect::Definitive && engine.is_scalar(expected),
+                    |prepared| {
+                        matches!(
+                            prepared.mutation,
+                            OwnershipScopeMutation::CreateValueFrom { .. }
+                        )
+                    },
+                ) {
                 initialized
             } else {
                 state.guards.falsehood()
@@ -484,11 +490,31 @@ impl Engine<'_> {
                         path: position.path.clone(),
                     })
                 });
-                actions.extend(
-                    engine
-                        .write_evolving_regions(state, &target_regions, source)?
-                        .actions,
-                );
+                if variant.is_some() {
+                    actions.extend(
+                        engine
+                            .access_evolving_regions(state, source, false)?
+                            .actions,
+                    );
+                    actions.extend(
+                        engine
+                            .access_evolving_regions(state, &target_regions, true)?
+                            .actions,
+                    );
+                    engine.reset_discriminant(
+                        state,
+                        &targets,
+                        &target_storage,
+                        expected,
+                        variant,
+                    )?;
+                } else {
+                    actions.extend(
+                        engine
+                            .write_evolving_regions(state, &target_regions, source)?
+                            .actions,
+                    );
+                }
             }
             let not_write = state.guards.not(direct_write).map_err(guard_error)?;
             let installing = state.guards.and(when, not_write).map_err(guard_error)?;
@@ -499,6 +525,11 @@ impl Engine<'_> {
                 &ConditionalFact::known(None),
             )
             .map_err(guard_error)?;
+            if variant.is_some() && !state.guards.is_false(installing).map_err(guard_error)? {
+                return Err(ValidationError::ImplementationGap(
+                    "inline tag requires initialized storage".into(),
+                ));
+            }
             let staged = if state.guards.is_false(installing).map_err(guard_error)? {
                 None
             } else {

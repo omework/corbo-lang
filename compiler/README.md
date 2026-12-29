@@ -174,6 +174,9 @@ tracks the platform and external dependency checks separately.
 - [x] Select [overloaded `new` constructors](../docs/stages/126-constructor-overloads.md) by argument count and types for direct calls and storage aliases.
 - [x] Build and run [fixed-size arrays](../docs/stages/125-fixed-arrays.md) with checked indexing and independent construction for each repetition.
 - [x] Emit enums, variant selection, match, if let, while let and question propagation.
+- [x] Infer constructor type arguments from fields and [call methods on indexed receivers](../docs/stages/26-call-types.md).
+- [x] Compare payload-free enums and [replace fresh tags in place](../docs/stages/57-enum-backend.md#equality-and-repeated-replacement) in native loops.
+- [x] Support [`=` and `:=` in `if let` and `while let`](../docs/stages/36-assignment-operators.md#conditional-bindings) through native execution.
 - [x] Resolve `Some`, `None`, `Ok` and `Err` by default through [standard enum declarations](../docs/stages/10-symbol-resolution.md#standard-variants), including native execution.
 - [x] Suggest [public imports](../docs/stages/124-diagnostics-and-lsp.md#import-guidance) in CLI, JSON and editor diagnostics.
 - [x] Emit cleanup, replacement and restitution for supported stored values.
@@ -206,6 +209,8 @@ tracks the platform and external dependency checks separately.
 - [x] Execute recursive finalization contracts requiring recursive cleanup callbacks.
 - [x] Preserve branch-dependent storage lifetimes using saved lexical reservations and caller-supplied slots.
 - [x] Execute integer for ranges, including boundary values and suspended cursors.
+- [x] Iterate directly with `next()` or via `iter().next()`, including growing
+  and fixed arrays. See [value protocols](../docs/stages/27-value-protocols.md#iteration-and-bindings).
 - [x] Forward async reservations rooted in captured inputs, preserving their lifetimes.
 - [x] Preserve constant operands across capture, suspension and await.
 

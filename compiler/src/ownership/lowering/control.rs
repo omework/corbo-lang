@@ -12,6 +12,7 @@ impl Lowerer<'_> {
         source: &Value,
         tag: SymbolId,
         ty: TypeId,
+        scoped_binding: bool,
     ) -> Result<Value, ValidationError> {
         let shape = self.shape(source.ty)?;
         let mut components = vec![];
@@ -31,6 +32,7 @@ impl Lowerer<'_> {
             FlowInstruction::Unpack {
                 source: source.place.clone(),
                 components,
+                scoped_binding,
             },
         );
         if values.len() == 1 {
@@ -73,6 +75,50 @@ impl Lowerer<'_> {
         self.declare_place(symbol, Place::whole(slot));
         Ok(())
     }
+    /// Called only on the success edge, inside its binding scope.
+    pub(super) fn bind_condition(
+        &mut self,
+        condition: &ast::LetCondition,
+        value: &Value,
+        success: SymbolId,
+    ) -> Result<(), ValidationError> {
+        let n = id(condition);
+        let init = self
+            .value_table()
+            .initialization(n)
+            .cloned()
+            .ok_or_else(|| gap("missing saved condition initialization"))?;
+        let ty = self.substitute(init.ty)?;
+        let field = Component::Alternative(success, 0);
+        let payload = if init.operator == ast::AssignmentOperatorKind::Temporary
+            && self
+                .shape(value.ty)?
+                .children
+                .get(&field)
+                .is_some_and(|child| child.ty == ty)
+        {
+            // Acquire the selected place directly. The wrapper stays alive
+            // until the successful scope has restituted its payload.
+            Value {
+                place: value.place.component(field),
+                ty,
+                owned: false,
+            }
+        } else {
+            // Unit and synthesized tuples have no single payload position.
+            // Their normal initialization must also pass the origin check.
+            self.take_payload(n, value, success, ty, true)?
+        };
+        self.initialize_binding(
+            &condition.binding,
+            payload,
+            init.operator,
+            init.value,
+            condition.scope_mutation().as_ref(),
+        )?;
+        Ok(())
+    }
+
     pub(super) fn if_let(
         &mut self,
         i: &ast::IfInstruction,
@@ -99,9 +145,7 @@ impl Lowerer<'_> {
         let scope = self.opened(n)?;
         self.emit(n, FlowInstruction::EnterScope(scope));
         self.depth += 1;
-        let ty = self.substitute(typing.value)?;
-        let payload = self.take_payload(n, &value, typing.success, ty)?;
-        self.bind_name(&c.binding, payload)?;
+        self.bind_condition(c, &value, typing.success)?;
         self.body(&i.body, false)?;
         if self.current.is_some() {
             self.emit(n, FlowInstruction::LeaveScope { carry: None });
@@ -189,7 +233,7 @@ impl Lowerer<'_> {
         }
         self.current = Some(success);
         let ty = self.substitute(info.value)?;
-        let result = self.take_payload(n, &value, info.success, ty)?;
+        let result = self.take_payload(n, &value, info.success, ty, false)?;
         self.emit(
             n,
             FlowInstruction::Finish {
@@ -224,6 +268,7 @@ impl Lowerer<'_> {
                 FlowInstruction::Unpack {
                     source: source.place.clone(),
                     components: unpack,
+                    scoped_binding: false,
                 },
             );
         }

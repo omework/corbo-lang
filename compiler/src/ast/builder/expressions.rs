@@ -155,7 +155,7 @@ impl Builder {
                     scope_id: None,
                 }))
             }
-            "reference_expression" => self.reference(node),
+            "reference_expression" | "indexed_call_target" => self.reference(node),
             "place_expression" | "indexed_place_expression" | "assignment_target" => {
                 let place = self.place(node)?;
                 let mut value = match place.base {
@@ -705,7 +705,9 @@ impl Builder {
     fn reference(&self, node: &cst::Node) -> Result<Expression> {
         let mut cursor = Cursor::new(node);
         let base = cursor.next()?;
-        let mut value = if base.production_name() == "LEFT_PARENT" {
+        let mut value = if base.production_name() == "indexed_place_expression" {
+            self.expression(base)?
+        } else if base.production_name() == "LEFT_PARENT" {
             let value = self.expression(cursor.expect("deref_expression")?)?;
             cursor.expect("RIGHT_PARENT")?;
             value

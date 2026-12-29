@@ -420,6 +420,29 @@ impl Lowerer<'_> {
             }
         })
     }
+    /// Validated enum equality and in-place construction use the same
+    /// physical discriminant. Ordinary enum transfers keep aggregate storage.
+    fn operand_kind(&self, ty: TypeId) -> Result<ValueKind, Error> {
+        if !self.program.types().is_tag_only_enum(ty) {
+            return self.value_kind(ty);
+        }
+        let tag = self
+            .program
+            .memory()
+            .unwrap()
+            .layouts
+            .get(ty)
+            .and_then(|layout| layout.enumeration.as_ref())
+            .ok_or_else(|| self.gap("missing discriminant layout"))?;
+        if tag.tag_offset != 0 || tag.tag_layout.size != 4 {
+            return Err(self.gap("unsupported discriminant layout"));
+        }
+        Ok(ValueKind::Integer {
+            signed: false,
+            bits: 32,
+        })
+    }
+
     fn at(&self, node: NodeId, instruction: Instruction) -> LocatedInstruction {
         LocatedInstruction {
             node,
@@ -526,8 +549,8 @@ impl Lowerer<'_> {
                 }
                 OperatorKind::Binary(op) => Rvalue::Binary {
                     operator: op,
-                    left: self.value_kind(operator.operands[0])?,
-                    right: self.value_kind(operator.operands[1])?,
+                    left: self.operand_kind(operator.operands[0])?,
+                    right: self.operand_kind(operator.operands[1])?,
                 },
             });
         }
@@ -592,7 +615,9 @@ impl Lowerer<'_> {
                                 types.insert(*slot, ty);
                             }
                         }
-                        F::Unpack { source, components } => {
+                        F::Unpack {
+                            source, components, ..
+                        } => {
                             for (component, slot, _) in components {
                                 let p = source.component(*component);
                                 if let Ok(ty) = self.place_type(&p, &types) {
@@ -1220,7 +1245,9 @@ impl Lowerer<'_> {
                             site: required(AllocationKind::Create)?,
                         });
                     }
-                    F::Unpack { source, components } => {
+                    F::Unpack {
+                        source, components, ..
+                    } => {
                         for (component, slot, _) in components {
                             push(Instruction::Alias {
                                 target: Place::whole(*slot),
@@ -1247,7 +1274,7 @@ impl Lowerer<'_> {
                                     register: n,
                                     index: *index,
                                     source: self.place(source, &types)?,
-                                    kind: self.value_kind(self.place_type(source, &types)?)?,
+                                    kind: self.operand_kind(operator.operands[*index])?,
                                     logical,
                                 });
                                 *index += 1;
@@ -1427,12 +1454,17 @@ impl Lowerer<'_> {
                         effect,
                         acquired,
                     } => {
-                        let target_kind = self.value_kind(self.place_type(target, &types)?)?;
                         use crate::memory::MemoryScopeMutation as M;
                         let alias = match &storage.mutation {
                             Some(M::SetBinding { .. }) => true,
                             Some(M::SetInitialized { .. } | M::Batch(_)) => false,
                             _ => return Err(self.gap("missing planned assignment mutation")),
+                        };
+                        let ty = self.place_type(target, &types)?;
+                        let target_kind = if alias {
+                            self.value_kind(ty)?
+                        } else {
+                            self.operand_kind(ty)?
                         };
                         if *acquired {
                             push(Instruction::AssignSelected {

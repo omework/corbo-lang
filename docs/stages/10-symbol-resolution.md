@@ -121,7 +121,7 @@ does not automatically belong to the scope it introduces.
 | Closure parameters | New closure scope enclosing its body block |
 | `for` iterator | Enclosing scope, before the loop binding exists |
 | `for` binding and body block | New loop scope; the body's statements occupy its child block scope |
-| `if let` / `while let` call | Enclosing scope |
+| `if let` / `while let` operator and call | Enclosing scope |
 | `let` condition binding and success body | New success scope; unavailable in `else` or after the instruction |
 | Match pattern bindings and arm body | Independent scope for each arm |
 | Struct/enum definition and declaration name | Enclosing file/block scope |

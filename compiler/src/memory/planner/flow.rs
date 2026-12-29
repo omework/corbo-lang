@@ -107,7 +107,9 @@ impl LocatedInstruction {
                         binding_node_id,
                         value_node_id,
                     }) if !copy && (binding_node_id, value_node_id) == (destination, source) => {
-                        return Ok(request);
+                        if rhs.inline_variant.is_none() {
+                            return Ok(request);
+                        }
                     }
                     Some(Update::Batch(ref items))
                         if copy && initializes(items, source, destination) =>
@@ -121,7 +123,7 @@ impl LocatedInstruction {
                         ));
                     }
                 }
-                if copy {
+                if copy || rhs.inline_variant.is_some() {
                     Some(Update::SetInitialized {
                         value_node_id: destination,
                         source_node_id: Some(source),

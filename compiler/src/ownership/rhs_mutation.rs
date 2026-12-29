@@ -13,6 +13,11 @@ pub struct PreparedRhsMutation {
     pub receiver: NodeId,
     pub ty: TypeId,
     pub mutation: OwnershipScopeMutation,
+    /// A fresh discriminant to construct at the existing destination address.
+    /// Named enum values still transfer by binding, never by scalar copy.
+    pub(crate) inline_variant: Option<crate::symbol::SymbolId>,
+    /// Set only together with a matching call-site proof obligation.
+    pub(super) projected_result: Option<Component>,
 }
 
 impl PreparedRhsMutation {
@@ -77,6 +82,8 @@ impl PreparedRhsMutation {
             receiver,
             ty,
             mutation,
+            inline_variant: None,
+            projected_result: None,
         })
     }
 }

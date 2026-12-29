@@ -1310,7 +1310,9 @@ impl<'a> FlowRunner<'a> {
                 }
                 return Ok(result.actions);
             }
-            FlowInstruction::Unpack { source, components } => {
+            FlowInstruction::Unpack {
+                source, components, ..
+            } => {
                 let mut destinations = BTreeMap::new();
                 let mut bindings = vec![];
                 for &(component, slot, origin) in components {

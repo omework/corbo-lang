@@ -77,6 +77,7 @@ pub(crate) fn analyze_context(
     members.byte_ranges.retain(|&n, _| !s.includes(n));
     members.construction.retain(|&n, _| !s.includes(n));
     members.sequence_pushes.retain(|&n, _| !s.includes(n));
+    members.array_iters.retain(|&n, _| !s.includes(n));
     members.sequence_queries.retain(|&n, _| !s.includes(n));
     if s.context_root.is_some() {
         members.resolved.retain(|&n, _| !s.includes(n));
@@ -740,6 +741,18 @@ pub(crate) fn analyze_context(
             }
         }
         if !missing.is_empty() {
+            // Projected assignment targets are resolved by value typing. Keep
+            // the invocation pending until that pass can constrain its result.
+            if !complete
+                && program
+                    .parent(node)
+                    .and_then(|parent| program.node(parent))
+                    .and_then(|parent| parent.as_any().downcast_ref::<ast::Assignment>())
+                    .is_some_and(|a| id(&a.value) == node)
+            {
+                output.deferred.insert(node, PendingCall::Inference);
+                continue;
+            }
             missing.sort();
             return Err(vec![error(node, CallErrorKind::CannotInfer(missing))]);
         }
@@ -851,6 +864,12 @@ pub(crate) fn analyze_context(
             }
             if let Some(primitive) = members.sequence_push(id(&*call.callee)) {
                 output.sequence_pushes.insert(node, primitive.clone());
+            }
+            if let Some(factory) = members.array_iters.get(&id(&*call.callee)) {
+                let mut saved = factory.clone();
+                saved.node_id = node;
+                output.resolved.insert(node, saved);
+                continue;
             }
             if let Some(primitive) = members.sequence_query(id(&*call.callee)) {
                 output.sequence_queries.insert(node, primitive.clone());
@@ -964,6 +983,7 @@ pub(crate) fn analyze_context(
         members.byte_ranges.retain(|&n, _| s.includes(n));
         members.construction.retain(|&n, _| s.includes(n));
         members.sequence_pushes.retain(|&n, _| s.includes(n));
+        members.array_iters.retain(|&n, _| s.includes(n));
         members.sequence_queries.retain(|&n, _| s.includes(n));
         members.deferred.retain(|&n, _| s.includes(n));
         callables.resolved.retain(|&n, _| s.includes(n));

@@ -9,6 +9,15 @@ impl Engine<'_> {
         state: &mut EvolvingScopeState,
         source: &Region,
     ) -> Result<(), ValidationError> {
+        self.check_source_origin(state, source, None)
+    }
+
+    pub(super) fn check_source_origin(
+        &self,
+        state: &mut EvolvingScopeState,
+        source: &Region,
+        projection: Option<Component>,
+    ) -> Result<(), ValidationError> {
         let when = state.reachable();
         if state.guards.is_false(when).map_err(guard_error)? {
             return Ok(());
@@ -18,7 +27,32 @@ impl Engine<'_> {
             .guarded_values(&mut state.guards, when)
             .map_err(guard_error)?
         {
-            let origin = self.evolving_origin_when(state, position.as_ref().unwrap())?;
+            let position = position.as_ref().unwrap();
+            let mut origin = self.evolving_origin_when(state, position)?;
+            // A signature may hold the input receipt on the result instead
+            // of naming its payload. Follow that receipt only for a projection
+            // whose producer must discharge this exact position requirement.
+            if let Some(field) = projection
+                && position.path.as_slice() == [field]
+            {
+                let mut carrier = position.clone();
+                carrier.path.clear();
+                // Returning a named enum as a whole gives its selected
+                // component a home even after a prior selection was restored.
+                let whole = self.evolving_origin_when(state, &carrier)?;
+                origin = state.guards.or(origin, whole).map_err(guard_error)?;
+                let mut members = vec![];
+                state.enqueue_memberships(&carrier, under, &mut members)?;
+                for (active, member) in members {
+                    let linked = self.evolving_origin_when(state, &member)?;
+                    // A joint receipt cannot use one named input to justify
+                    // another input that has no restitution destination.
+                    if !state.guards.implies(active, linked).map_err(guard_error)? {
+                        return Err(ValidationError::NoRestitutionOrigin(source.clone()));
+                    }
+                    origin = state.guards.or(origin, active).map_err(guard_error)?;
+                }
+            }
             if !state.guards.implies(under, origin).map_err(guard_error)? {
                 return Err(ValidationError::NoRestitutionOrigin(source.clone()));
             }

@@ -12,6 +12,7 @@ check availability for a particular program.
 ## Modules
 
 - [`std`](#module-std)
+- [`std::array`](#module-std-array)
 - [`std::babi`](#module-std-babi)
 - [`std::bytes`](#module-std-bytes)
 - [`std::collections`](#module-std-collections)
@@ -135,6 +136,17 @@ An owned UTF-8 string. Its byte capacity comes from the datastack region in effe
 - [`pub fn split(self: read, separator: read str) scope StringSplit from self.buffer.bytes`](../stdlib/src/string.crb#L47) — The iterator holds this String's current byte interval until it ends.
 - [`pub fn range(self: read, start: read usize, end: read usize) String from self.buffer.bytes`](../stdlib/src/string.crb#L69) — Byte offsets are relative to this String. Invalid bounds are fatal.
 - [`pub fn slice(self: read, start: read usize, end: read usize) Result<[u8],SliceError> from self.buffer.bytes`](../stdlib/src/string.crb#L86) — Request a byte sequence with a recoverable boundary error.
+
+<a id="module-std-array"></a>
+
+## `std::array`
+
+### [iter.crb](../stdlib/src/array/iter.crb)
+
+Each iterator keeps a separate position and a scoped acquisition of the original sequence. S retains the complete storage type, including any N.
+
+- [`pub struct ArrayIter: scope !send`](../stdlib/src/array/iter.crb#L8)
+- [`pub fn next(self) Option<T> from self.source`](../stdlib/src/array/iter.crb#L18) — End the previous item acquisition before advancing this cursor.
 
 <a id="module-std-babi"></a>
 

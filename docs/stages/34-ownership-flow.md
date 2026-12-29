@@ -62,6 +62,30 @@ A value-less return has no callee payload. Source-call adaptation can produce it
 Unit expression binding in the resumed caller. Implicit cleanup does not request
 such an expression result. Explicit Unit values retain ordinary value semantics.
 
+### Runtime-selected inputs
+
+A call such as `slots[i].reset()` has one receiver. The saved alternatives
+link that receiver to each candidate slot under its own index condition.
+In the local equation arena, import these selection conditions before
+the Boolean and tag facts of the items. An ordered decision diagram can
+then choose the item before considering its contents. Importing all tags
+first can force a split on every unrelated item.
+
+`Equations::project_call` joins the callee requirement with every saved
+formal-to-actual implication. Each term goes into the bucket for its
+first remaining invocation-local predicate. Process buckets in predicate
+order. Quantify a predicate only after joining all terms that depend on
+it, then insert the resulting term under its next predicate. Terms with
+no local variables still constrain the caller. This uses the identity
+`exists x (A and B) = (exists x A) and B` when `B` does not mention `x`.
+Caller guards, original witnesses, reachable paths and analysis budgets
+stay intact.
+
+The equation tests compare the result with full conjunction followed
+by projection for shared, conditional inputs. A second test bounds node
+growth for 32 independent bindings. The native `indexed_receivers` tests
+exercise an indexed call over 16 slots with four possible tags each.
+
 ## Cycles
 
 A repeated cursor alone is not convergence. At real cyclic entries, the runner

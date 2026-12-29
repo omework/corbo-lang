@@ -617,7 +617,7 @@ impl Builder {
             let mut cursor = Cursor::new(node);
             cursor.expect("LET")?;
             let binding = self.identifier(cursor.expect("NAME")?)?;
-            cursor.expect("EQUAL")?;
+            let operator = self.assignment_operator(cursor.expect("INITIALIZATION_OPERATOR")?)?;
             let call = self.expression(cursor.next()?)?;
             if !matches!(call, Expression::Call(_) | Expression::RangeAccess(_)) {
                 return Err(error(node, "let condition requires a call"));
@@ -625,6 +625,7 @@ impl Builder {
             cursor.finish()?;
             Ok(Condition::Let(LetCondition {
                 binding,
+                operator,
                 call,
                 syntax: node.clone(),
                 node_id: None,

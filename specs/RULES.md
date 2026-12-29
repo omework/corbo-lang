@@ -126,6 +126,24 @@ An enum with no payload is still an enum. Duplication of a non-scalar
 requires an operation supplied by its type, such as `clone()`. Inspect its
 contract to see what the clone shares.
 
+Two values of the same concrete enum type support `==` and `!=` if every
+variant is payload-free. Comparing them reads their tags and leaves both
+values with their owners. Use `match` to inspect an enum with payloads.
+
+```corbo
+enum State { Free, Busy }
+struct Slot { state: State; new() { self.state = State::Free; } }
+
+fn claim(slot: Slot) {
+    if slot.state == State::Free {
+        slot.state = State::Busy;
+    }
+}
+```
+
+`State::Busy` constructs a new value in the field. Assigning a named
+enum instead still requires definitive ownership of that value.
+
 **Rejected · E0402.** Moving the read below the closing brace restores
 access. Changing the first assignment to `let current = count;` would
 change the meaning instead. The increment would affect a separate integer.
@@ -558,8 +576,32 @@ In a two-variant enum, `#(?)` marks the arm that triggers propagation.
 `?` extracts the other arm or takes the declared propagation path.
 `?.return(1)` exits with the chosen status on the marked arm. A different
 error type needs explicit handling. `if let` and `while let` bind the
-unmarked payload. Value iteration calls `iter()`, then `next()`, using the
-same two-arm convention to distinguish an item from the end of iteration.
+unmarked payload. Choose `=` to accept a fresh value or a result that
+already carries a restitution obligation. Use `:=` to require a temporary
+acquisition with a proven origin. When an iterator supplies an acquired
+item, both forms can update that same item. A scalar copy needs `=`.
+
+```corbo
+let cursor = slots.iter();
+while let slot := cursor.next() {
+    slot.bump();
+}
+```
+
+Each iteration restores its acquired item before the next call.
+[Conditional initialization](ASSIGNMENT_OPERATORS_REVISION.md#31-conditional-initialization)
+also explains the failure path.
+
+A value loop evaluates its source once. If it provides
+`iter()`, the loop calls that factory once and advances its result with
+`next()`. Otherwise the source itself must provide `next()`. The same
+two-arm convention distinguishes each item from exhaustion. A named iterator
+keeps its position after `break`.
+
+Both `[T]` and `[T; N]` provide `iter()`. The returned scoped cursor owns
+the position. Each new traversal starts at zero and stops at the current
+initialized length. [Array iteration](../docs/stages/27-value-protocols.md#iteration-and-bindings)
+explains acquisition and restitution.
 See [value protocols](../docs/stages/27-value-protocols.md). All exits still owe cleanup and
 restitution. [Error handling](ERROR_HANDLING.md) records why the compiler
 does not automatically widen the declared error type.

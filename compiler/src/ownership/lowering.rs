@@ -455,6 +455,14 @@ impl<'a> Lowerer<'a> {
             })
             .ok_or_else(|| gap(format!("missing saved declaration {n:?}")))
     }
+    fn name_symbol(&self, n: NodeId) -> Result<SymbolId, ValidationError> {
+        self.context
+            .and_then(|c| c.callables.static_path(n))
+            .or_else(|| self.program.callable_types().static_path(n))
+            .map(|p| p.symbol)
+            .map(Ok)
+            .unwrap_or_else(|| self.symbol(n))
+    }
     fn symbol(&self, n: NodeId) -> Result<SymbolId, ValidationError> {
         self.program
             .symbol_of(n)
@@ -504,7 +512,7 @@ impl<'a> Lowerer<'a> {
     ) -> Result<(), ValidationError> {
         if let Some(block) = self.current {
             let index = self.graph.blocks[block.0].instructions.len();
-            let mutation = PreparedRhsMutation::complete(
+            let mut mutation = PreparedRhsMutation::complete(
                 request,
                 source_node,
                 receiving_role,
@@ -512,6 +520,33 @@ impl<'a> Lowerer<'a> {
                 self.scalar(source.ty),
                 effect,
             )?;
+            // Assignments to existing places can construct a fresh tag in
+            // place. Declarations and constructor initialization still bind
+            // storage, and a named enum operand still transfers ownership.
+            if effect == AssignmentEffect::Produced
+                && self
+                    .program
+                    .node(node)
+                    .is_some_and(|n| n.as_any().is::<ast::Assignment>())
+                && !self
+                    .construction
+                    .as_ref()
+                    .is_some_and(|c| c.place.slot == target.slot)
+                && self.types.is_tag_only_enum(source.ty)
+                && !self.types.is_scoped(source.ty)
+                && !self.types.is_read(source.ty)
+                && self
+                    .program
+                    .node(source_node)
+                    .is_some_and(|node| node.as_any().is::<ast::NameExpression>())
+            {
+                mutation.inline_variant = Some(self.name_symbol(source_node)?).filter(|&id| {
+                    self.program
+                        .symbols()
+                        .symbol(id)
+                        .is_some_and(|s| s.kind == crate::symbol::SymbolKind::Variant)
+                });
+            }
             self.rhs_mutations.insert((block, index), mutation);
             self.emit(
                 node,
@@ -889,13 +924,7 @@ impl<'a> Lowerer<'a> {
             }
             ast::Expression::Unit(_) | ast::Expression::Literal(_) => self.fresh(n, ty),
             ast::Expression::Name(_) | ast::Expression::SelfValue(_) => {
-                let symbol = self
-                    .context
-                    .and_then(|c| c.callables.static_path(n))
-                    .or_else(|| self.program.callable_types().static_path(n))
-                    .map(|p| p.symbol)
-                    .map(Ok)
-                    .unwrap_or_else(|| self.symbol(n))?;
+                let symbol = self.name_symbol(n)?;
                 if let Some(place) = self.env.get(&symbol) {
                     Ok(Value {
                         place: place.clone(),
@@ -1009,6 +1038,35 @@ impl<'a> Lowerer<'a> {
                 }
                 if left.owned {
                     self.emit(n, FlowInstruction::Finalize(left.place));
+                }
+                // Evaluate both operands first. A usize cannot be below a
+                // fixed zero extent. Publish the proven Boolean so every
+                // flow consumer sees the same unreachable edge.
+                if matches!(
+                    self.types.get(left.ty),
+                    Some(Type::Builtin(ast::BuiltinTypeKind::Usize))
+                ) && matches!(
+                    b.operator.kind,
+                    ast::BinaryOperatorKind::GreaterOrEqual | ast::BinaryOperatorKind::LessThan
+                ) && let Some(query) = self
+                    .context
+                    .map(|c| &c.calls)
+                    .unwrap_or_else(|| self.program.call_types())
+                    .sequence_query(id(&*b.right))
+                    && matches!(
+                        query.kind,
+                        types::SequenceQueryKind::Length | types::SequenceQueryKind::Capacity
+                    )
+                    && matches!(self.types.get(query.owner), Some(Type::Array(_, 0)))
+                {
+                    let shape = self.shape(ty)?;
+                    let known = b.operator.kind == ast::BinaryOperatorKind::GreaterOrEqual;
+                    return Ok(self.bind(
+                        n,
+                        LabelOrigin::Temporary(n),
+                        ValueInit::Boolean(shape, known),
+                        ty,
+                    ));
                 }
                 self.fresh(n, ty)
             }
@@ -1228,20 +1286,45 @@ impl<'a> Lowerer<'a> {
             .dereferences(id(f))
             .to_vec();
         for step in chain {
-            let mut finish = vec![];
-            if v.owned {
-                finish.push(v.place.slot);
-            }
-            let input = self.acquire(id(f), v, TEMP);
-            finish.push(input.place.slot);
-            let target = self.substitute(step.return_type)?;
-            v = self.invoke_typed(id(f), &step, vec![input.place], finish, None, target)?;
+            v = self.invoke_receiver(id(f), &step, v, TEMP)?;
         }
         Ok(v)
     }
 
+    fn invoke_receiver(
+        &mut self,
+        n: NodeId,
+        step: &types::CallTyping,
+        source: Value,
+        contract: ParameterContract,
+    ) -> Result<Value, ValidationError> {
+        let mut finish = vec![];
+        if source.owned {
+            finish.push(source.place.slot);
+        }
+        let input = self.acquire(n, source, contract);
+        finish.push(input.place.slot);
+        let target = self.substitute(step.return_type)?;
+        self.invoke_typed(n, step, vec![input.place], finish, None, target)
+    }
+
+    fn array_factory(&self, n: NodeId) -> Option<types::CallTyping> {
+        self.context
+            .map(|c| &c.members)
+            .unwrap_or_else(|| self.program.member_types())
+            .array_iters
+            .get(&n)
+            .cloned()
+    }
+
     fn call(&mut self, c: &ast::CallExpression) -> Result<Value, ValidationError> {
         let n = id(c);
+        if let ast::Expression::FieldAccess(field) = &*c.callee
+            && let Some(factory) = self.array_factory(id(field))
+        {
+            let source = self.method_receiver(field)?;
+            return self.invoke_receiver(n, &factory, source, factory.contracts[0]);
+        }
         if let Some(&future) = self
             .context
             .and_then(|ctx| ctx.calls.joins.get(&n))
@@ -1698,6 +1781,7 @@ impl<'a> Lowerer<'a> {
                                 FlowInstruction::Unpack {
                                     source: bundle.place.clone(),
                                     components,
+                                    scoped_binding: false,
                                 },
                             );
                             let mut survivors = vec![];

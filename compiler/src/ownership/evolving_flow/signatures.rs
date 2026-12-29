@@ -126,12 +126,19 @@ where
             .and_then(|table| table.get(code.return_type))
             .cloned()
             .ok_or_else(|| gap("missing saved return shape"))?;
-        // For := every returning path must later prove an actual acquisition.
-        let requires_position = point.instruction.is_some_and(|instruction| {
-            self.effects
-                .position_results
-                .contains(&(point.body.clone(), point.block, instruction))
-        }) && !sources.is_empty()
+        // A whole result needs a position on every return. A selected
+        // component needs one only on the edge that binds that component.
+        let site = point
+            .instruction
+            .map(|i| (point.body.clone(), point.block, i));
+        let projected = !sources.is_empty()
+            && site
+                .as_ref()
+                .is_some_and(|s| self.effects.projected_results.contains_key(s));
+        let requires_position = !sources.is_empty()
+            && site
+                .as_ref()
+                .is_some_and(|s| self.effects.position_results.contains(s))
             && (narrowed_path.is_some()
                 || sources
                     .iter()
@@ -372,7 +379,11 @@ where
                 let forwards_scope = engine.types.is_scoped(shape.ty)
                     && !self.effects.constructed_returns.contains(key)
                     && !choices.carried.is_empty();
-                if requires_position || bindings.is_some() || projection.is_some() || forwards_scope
+                if requires_position
+                    || projected
+                    || bindings.is_some()
+                    || projection.is_some()
+                    || forwards_scope
                 {
                     // This is a saved operation precondition, not an inferred
                     // public contract. Its later return proof must establish

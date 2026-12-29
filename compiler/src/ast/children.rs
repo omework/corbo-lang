@@ -456,7 +456,11 @@ component_children!(PlaceExpression { base, projections });
 component_children!(FieldProjection { name });
 component_children!(IndexProjection { index });
 component_children!(ExpressionStatement { expression });
-component_children!(LetCondition { binding, call });
+component_children!(LetCondition {
+    binding,
+    operator,
+    call
+});
 component_children!(IfInstruction {
     condition,
     body,

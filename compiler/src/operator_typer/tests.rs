@@ -487,3 +487,12 @@ fn saved_constraint_outputs_keep_both_rerun_baseline_and_enriched_operator_facts
         .unwrap();
     assert_eq!(types.get(actual), Some(&Type::Builtin(B::U8)));
 }
+
+#[test]
+fn same_payload_free_enum_operands_resolve_to_bool() {
+    let p = resolve(
+        "enum State { Free, Busy } fn f(a: State, b: State) { let same = a == b; let different = a != b; }",
+    );
+    builtin(&p, initializer(&p, "same"), B::Bool);
+    builtin(&p, initializer(&p, "different"), B::Bool);
+}

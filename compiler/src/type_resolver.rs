@@ -561,6 +561,13 @@ impl<'a> Pass<'a> {
     fn run(&mut self) {
         let program = self.program;
         for symbol in program.symbols().symbols() {
+            if program
+                .node(symbol.declaration)
+                .and_then(|n| n.as_any().downcast_ref::<ast::EnumDefinition>())
+                .is_some_and(|e| e.variants.iter().all(|v| v.payload.is_empty()))
+            {
+                self.types.tag_only_enums.insert(symbol.id);
+            }
             let qualifier = program.node(symbol.declaration).and_then(|n| {
                 let value = n.as_any();
                 value

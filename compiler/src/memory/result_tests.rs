@@ -397,3 +397,33 @@ fn scalar_copy_keeps_semantic_actions_without_physical_events_on_assignment() {
     assert!(step.events.is_empty());
     assert!(point.reserve.is_empty() && point.release.is_empty());
 }
+
+#[test]
+fn fresh_discriminant_reuses_the_initialized_field_across_iterations() {
+    let p = super::tests::planned(
+        "enum State { Free, Busy } struct Slot { state: State; new(){self.state=State::Free;} }
+         fn set(slot: Slot) { for i in 0..2 { slot.state = State::Busy; } }",
+    );
+    let plan = by_name(&p, "set");
+    let body = p.ownership().unwrap().body(&plan.key).unwrap();
+    let mut writes = 0;
+    for (b, block) in body.effects.graph.blocks.iter().enumerate() {
+        for (i, instruction) in block.instructions.iter().enumerate() {
+            if let crate::ownership::FlowInstruction::Assign { target, .. } =
+                &instruction.instruction
+            {
+                if target.path.is_empty() {
+                    continue;
+                }
+                let point = &plan.blocks[b].instructions[i];
+                assert!(matches!(
+                    point.mutation,
+                    Some(MemoryScopeMutation::SetInitialized { .. })
+                ));
+                assert!(point.reserve.is_empty() && point.release.is_empty());
+                writes += 1;
+            }
+        }
+    }
+    assert_eq!(writes, 1);
+}

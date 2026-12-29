@@ -1869,6 +1869,590 @@ mod scoped_handles {
         assert_eq!(output.stdout, trace);
     }
 
+    mod indexed_receivers {
+        use super::*;
+
+        const SLOT: &str = r#"
+            enum State { Available, Busy, Consumed }
+            struct Slot {
+                state: State;
+                new() { self.state = State::Available; }
+                fn reset(self) { self.state = State::Consumed; }
+            }
+        "#;
+
+        #[test]
+        fn constructor_infers_vector_element_from_field() {
+            execute(
+                r#"
+                #(datastack:region_size=4K)
+                use std::Vector;
+                struct Group { n: i64; }
+                struct Table {
+                    groups: Vector<Group>;
+                    new() { self.groups = Vector::new(); }
+                }
+                fn main() i64 {
+                    let table = Table::new();
+                    if table.groups.len() == 0 { return 42; }
+                    return 0;
+                }
+            "#,
+                &[],
+            );
+        }
+
+        #[test]
+        fn runtime_index_selects_the_receiver_before_combining_tag_facts() {
+            execute(
+                r#"
+                #(datastack:region_size=4K)
+                use std::Vector;
+
+                enum SlotState { Unallocated, Available, Busy, Consumed }
+
+                struct Slot {
+                    state: SlotState;
+                    position: usize;
+
+                    new() {
+                        self.state = SlotState::Available;
+                        self.position = 41;
+                    }
+
+                    pub fn reset(self) {
+                        self.position += 1;
+                        self.state = SlotState::Unallocated;
+                    }
+                }
+
+                struct GroupMetadata { n: i64; }
+                struct Table {
+                    groups: Vector<GroupMetadata>;
+                    buffer: [Slot; 16];
+
+                    new() {
+                        self.groups = Vector::new();
+                        self.buffer = [Slot::new(); 16];
+                    }
+
+                    fn check(self) i64 {
+                        for index in 0..self.buffer.len() {
+                            if self.buffer[index].state == SlotState::Available {
+                                self.buffer[index].reset();
+                            }
+                        }
+                        let last := self.buffer[15];
+                        if last.state != SlotState::Unallocated { return 1; }
+                        if last.position == 42 { return 42; }
+                        return 2;
+                    }
+                }
+
+                fn main() i64 {
+                    let table = Table::new();
+                    return table.check();
+                }
+                "#,
+                &[],
+            );
+        }
+
+        #[test]
+        fn indexed_call_selects_one_slot_and_equality_keeps_both_values_live() {
+            execute(
+                &format!(
+                    r#"{SLOT}
+                struct Dispatcher {{
+                    buffer: [Slot; 2];
+                    new() {{ self.buffer = [Slot::new(); 2]; }}
+                    fn check(self, index: usize) i64 {{
+                        if self.buffer[index].state != State::Available {{ return 1; }}
+                        self.buffer[index].reset();
+                        if self.buffer[index].state != State::Consumed {{ return 2; }}
+                        if self.buffer[1].state == State::Available {{ return 42; }}
+                        return 0;
+                    }}
+                }}
+                fn main() i64 {{
+                    let d = Dispatcher::new();
+                    return d.check(0);
+                }}
+            "#
+                ),
+                &[],
+            );
+        }
+
+        #[test]
+        fn repeated_tag_writes_through_temporary_and_yielded_slots_restitute() {
+            execute(
+                &format!(
+                    r#"{SLOT}
+                fn main() i64 {{
+                    let slots = [Slot::new(); 2];
+                    for i in 0..slots.len() {{
+                        let slot := slots[i];
+                        if slot.state == State::Available {{ slot.state = State::Busy; }}
+                    }}
+                    for slot in slots {{
+                        if slot.state != State::Busy {{ return 1; }}
+                        slot.reset();
+                    }}
+                    match slots[1].state {{
+                        State::Consumed => {{ return 42; }},
+                        _ => {{ return 0; }}
+                    }}
+                }}
+            "#
+                ),
+                &[],
+            );
+        }
+
+        #[test]
+        fn specialized_call_and_repeated_local_construction() {
+            execute(
+                r#"
+                enum State { Free, Busy }
+                struct Slot {
+                    new() {}
+                    #(type:T) fn get(self, val: T) T from val { return val; }
+                }
+                fn main() i64 {
+                    let slots = [Slot::new(); 2];
+                    let state = State::Free;
+                    for i in 0..2 { state = State::Busy; }
+                    if state == State::Busy { return slots[1].get<i64>(42); }
+                    return 0;
+                }
+            "#,
+                &[],
+            );
+        }
+
+        #[test]
+        fn indexed_calls_and_enum_comparison_preserve_restrictions() {
+            reject(
+                &format!(
+                    "{SLOT} fn use_slot(slots: [Slot; 2], i: usize) {{ let slot = slots[i]; slot.reset(); }}"
+                ),
+                "E0404",
+            );
+            reject(
+                &format!(
+                    "{SLOT} fn reset(slots: read [Slot; 2], i: usize) {{ slots[i].reset(); }}"
+                ),
+                "E0501",
+            );
+            reject(
+                "enum A { V } enum B { V } fn main() { if A::V == B::V {} }",
+                "E0306",
+            );
+            reject(
+                "enum A { V, W(i64) } fn main() { if A::V != A::V {} }",
+                "E0306",
+            );
+        }
+    }
+
+    mod iteration {
+        use super::*;
+
+        const SLOT: &str = r#"
+            struct Slot {
+                n: i64;
+                new(value: i64) { self.n = value; }
+                fn bump(self) { self.n += 1; }
+            }
+        "#;
+
+        fn run_counter(program: &str) {
+            let count = r#"
+                enum Maybe<T> { Some(T), #(?) None }
+                struct Count {
+                    n: i64;
+                    new() { self.n = 0; }
+                    fn next(self) Maybe<i64> {
+                        if self.n == 2 { return Maybe::None; }
+                        self.n += 1;
+                        return Maybe::Some(20 + self.n);
+                    }
+                }
+            "#;
+            execute(&format!("{count}{program}"), &[]);
+        }
+
+        #[test]
+        fn next_only_resumes_after_break_and_factory_takes_precedence() {
+            run_counter(
+                r#"
+                struct Items {
+                    new() {}
+                    fn iter(self: read) Count { return Count::new(); }
+                    fn next(self) Maybe<i64> { return Maybe::None; }
+                }
+                fn main() i64 {
+                    let c = Count::new();
+                    let total = 0;
+                    for x in c { total += x; break; }
+                    for x in c { total += x; }
+                    let items = Items::new();
+                    for x in items { total += x; }
+                    return total - 44;
+                }
+            "#,
+            );
+        }
+
+        #[test]
+        fn generic_next_constraint_advances_the_concrete_cursor() {
+            run_counter(
+                r#"
+                #(type:I with { fn next(self) Maybe<i64>; })
+                fn sum(c: I) i64 {
+                    let total = 0;
+                    for x in c { total += x; }
+                    return total - 1;
+                }
+                fn main() i64 {
+                    let c = Count::new();
+                    return sum(c);
+                }
+            "#,
+            );
+        }
+
+        #[test]
+        fn suspended_next_only_cursor_keeps_its_position() {
+            run_counter(
+                r#"
+                use std::babi;
+                async fn sum() i64 {
+                    let c = Count::new();
+                    let total = 0;
+                    for x in c { yield; total += x; break; }
+                    for x in c { total += x; }
+                    return total - 1;
+                }
+                fn main() i64 {
+                    let job = babi::spawn(sum());
+                    return job.join();
+                }
+            "#,
+            );
+        }
+
+        #[test]
+        fn fixed_arrays_restitute_struct_elements_and_explicit_cursor_resumes() {
+            execute(
+                &format!(
+                    "{SLOT} {}",
+                    r#"
+                struct Table {
+                    buffer: [Slot; 2];
+                    new() { self.buffer = [Slot::new(19); 2]; }
+                    fn fill(self) { for slot in self.buffer { slot.bump(); } }
+                }
+                fn main() i64 {
+                    let table = Table::new();
+                    table.fill();
+                    {
+                        let cursor = table.buffer.iter();
+                        if let first = cursor.next() { first.bump(); }
+                        for slot in cursor { slot.bump(); }
+                    }
+                    return table.buffer[0].n + table.buffer[1].n;
+                }
+            "#
+                ),
+                &[],
+            );
+        }
+
+        #[test]
+        fn growing_storage_visits_initialized_prefix_and_restores_each_item() {
+            execute(
+                &format!(
+                    "#(datastack:region_size=4K) {SLOT} {}",
+                    r#"
+                struct Slots: storage<Slot>(data) {
+                    data: [Slot];
+                    new() {}
+                    alias push = new;
+                    system fn offset(self) usize { return self.data.len() * Slot::SIZE; }
+                }
+                fn main() i64 {
+                    let slots = Slots::new();
+                    for slot in slots.data { return 1; }
+                    slots.push(20);
+                    slots.push(20);
+                    for slot in slots.data { slot.bump(); }
+                    return slots.data[0].n + slots.data[1].n;
+                }
+            "#
+                ),
+                &[],
+            );
+        }
+
+        #[test]
+        fn scalar_loops_use_fresh_cursors_and_zero_extent_is_empty() {
+            execute(
+                r#"
+                fn main() i64 {
+                    let empty: [i64; 0] = [];
+                    for x in empty { return 1; }
+                    let a = [1, 2, 3];
+                    let total = 0;
+                    for x in a { if x == 1 { continue; } total += x; break; }
+                    for x in a { total += x; }
+                    return total + 34;
+                }
+            "#,
+                &[],
+            );
+            execute(
+                r#"
+                #(datastack:region_size=4K)
+                struct Bytes { data: [i64]; new() {} }
+                fn main() i64 {
+                    let a = Bytes::new();
+                    a.data.push(20);
+                    a.data.push(22);
+                    let total = 0;
+                    let it = a.data.iter();
+                    while let x = it.next() { total += x; }
+                    return total + 0;
+                }
+            "#,
+                &[],
+            );
+        }
+
+        #[test]
+        fn early_exit_restitutes_before_the_array_cleans_each_item_once() {
+            execute(
+                r#"
+                struct Slot {
+                    n: i64;
+                    new(value: i64) { self.n = value; }
+                    fn clean(self) { unchecked { @c++ { std::putchar(67); } } }
+                }
+                fn main() i64 {
+                    let a = [Slot::new(20), Slot::new(21)];
+                    for slot in a { slot.n += 1; break; }
+                    return a[0].n + a[1].n;
+                }
+            "#,
+                b"CC",
+            );
+        }
+
+        const MAYBE_SLOT: &str = r#"
+            enum Maybe { Some(Slot), #(?) None }
+            fn get(x: Slot, ok: bool) Maybe from x {
+                if ok { return Maybe::Some(x); }
+                return Maybe::None;
+            }
+        "#;
+
+        #[test]
+        fn let_conditions_keep_inputs_masked_until_the_success_scope_ends() {
+            for op in ["=", ":="] {
+                let program = r#"
+                    fn main() i64 {
+                        let s = Slot::new(40);
+                        if let y OP get(s, true) { y.bump(); }
+                        if let y OP get(s, false) { return 1; } else { s.bump(); }
+                        return s.n + 0;
+                    }
+                "#
+                .replace("OP", op);
+                execute(&format!("{SLOT}{MAYBE_SLOT}{program}"), b"");
+                reject(
+                    &format!(
+                        "{SLOT}{MAYBE_SLOT}{}",
+                        program.replace("y.bump();", "s.bump(); y.bump();")
+                    ),
+                    "E0402",
+                );
+            }
+        }
+
+        #[test]
+        fn let_conditions_check_forwarded_successes_and_accept_independent_failures() {
+            let code = format!(
+                "{SLOT}{MAYBE_SLOT}{}",
+                r#"
+                fn forward(s: Slot) Maybe from s { return get(s, true); }
+                fn main() i64 {
+                    let s = Slot::new(41);
+                    if let y := forward(s) { y.bump(); }
+                    return s.n + 0;
+                }
+            "#
+            );
+            execute(&code, b"");
+            reject(
+                &code.replace("get(s, true)", "get(Slot::new(41), true)"),
+                "E0405",
+            );
+            reject(
+                &code.replace("return Maybe::None;", "return Maybe::Some(Slot::new(1));"),
+                "E0405",
+            );
+            let fresh = format!(
+                "{SLOT}{MAYBE_SLOT}{}",
+                r#"
+                fn make() Maybe { return Maybe::Some(Slot::new(42)); }
+                fn main() i64 {
+                    if let item = make() { return item.n + 0; }
+                    return 0;
+                }
+            "#
+            );
+            execute(&fresh, b"");
+            reject(&fresh.replace("item = make()", "item := make()"), "E0405");
+        }
+
+        #[test]
+        fn if_let_can_reacquire_the_same_stored_scalar_after_restitution() {
+            let code = r#"
+                enum Maybe { Some(i64), #(?) None }
+                fn select(x: Maybe) Maybe from x { return x; }
+                fn main() i64 {
+                    let saved = Maybe::Some(41);
+                    if let first := select(saved) { first += 1; }
+                    if let second := select(saved) { return second + 0; }
+                    return 0;
+                }
+            "#;
+            execute(code, b"");
+            reject(
+                &code.replace("select(saved)", "select(Maybe::Some(41))"),
+                "E0405",
+            );
+            reject(&code.replace("select(saved)", "Maybe::Some(41)"), "E0405");
+        }
+
+        #[test]
+        fn while_let_temporary_finishes_before_retesting_and_on_early_return() {
+            let code = format!(
+                "{SLOT}{}",
+                r#"
+                fn main() i64 {
+                    let a = [Slot::new(20), Slot::new(21)];
+                    let cursor = a.iter();
+                    while let item := cursor.next() {
+                        item.bump();
+                        if item.n == 22 { return item.n + 20; }
+                    }
+                    return 0;
+                }
+            "#
+            );
+            execute(&code, b"");
+            reject(
+                &code.replace("item.bump();", "let more = cursor.next(); item.bump();"),
+                "E0402",
+            );
+            reject(&code.replace("return 0;", "return item.n + 0;"), "E0201");
+        }
+
+        #[test]
+        fn while_let_restitutes_on_continue_break_and_exhaustion() {
+            let program = r#"
+                fn main() i64 {
+                    let a = [Slot::new(19), Slot::new(19)];
+                    {
+                        let cursor = a.iter();
+                        let first = true;
+                        while let item := cursor.next() {
+                            item.bump();
+                            if first { first = false; continue; }
+                            break;
+                        }
+                    }
+                    {
+                        let cursor = a.iter();
+                        while let item = cursor.next() { item.bump(); }
+                    }
+                    return a[0].n + a[1].n;
+                }
+            "#;
+            let with_cleanup = SLOT.replace(
+                "fn bump",
+                "fn clean(self) { unchecked { @c++ { std::putchar(67); } } } fn bump",
+            );
+            execute(&format!("{with_cleanup}{program}"), b"CC");
+        }
+
+        #[test]
+        fn let_conditions_check_the_selected_payload_origin_and_permissions() {
+            for keyword in ["if", "while"] {
+                let main = format!(
+                    "fn main() {{ let s = Slot::new(1); {keyword} let y := get(s,true) {{ y.bump(); }} }}"
+                );
+                let program = format!("{SLOT}{MAYBE_SLOT}{main}");
+                for (before, after, code) in [
+                    (
+                        "return Maybe::None;",
+                        "return Maybe::Some(Slot::new(9));",
+                        "E0405",
+                    ),
+                    ("get(s,true)", "get(Slot::new(1),true)", "E0405"),
+                    ("get(s,true)", "Maybe::Some(Slot::new(1))", "E0405"),
+                    ("x: Slot", "x: read Slot", "E0501"),
+                    (":=", "+=", "E0102"),
+                ] {
+                    reject(&program.replace(before, after), code);
+                }
+                reject(
+                    &format!("{program} fn eat(x: retain Slot) {{}}")
+                        .replace("y.bump();", "eat(y);"),
+                    "E0404",
+                );
+            }
+        }
+
+        #[test]
+        fn arrays_have_no_next_and_cursor_acquisitions_cannot_be_bypassed() {
+            reject("fn main(){let a=[1,2];let x=a.next();}", "E0303");
+            reject(
+                "fn main(){let a=[1,2];let x=a.iter(2);}",
+                "array iter() takes no arguments",
+            );
+            reject(
+                "use std::babi;async fn read_all() {let a=[20,22];for x in a{yield;}}fn main(){let job=babi::spawn(read_all());job.join();}",
+                "E0309",
+            );
+            for (body, code) in [
+                ("for x in a { a[0].n += 1; }", "E0402"),
+                ("for x in a { consume(x); }", "E0404"),
+                (
+                    "let c=a.iter();if let x=c.next(){let other=c.next();x.bump();}",
+                    "E0402",
+                ),
+            ] {
+                reject(
+                    &format!(
+                        "{SLOT} fn consume(x:retain Slot){{}} fn main(){{let a=[Slot::new(1);2];{body}}}"
+                    ),
+                    code,
+                );
+            }
+            reject(
+                &format!("{SLOT} fn bad(a:read [Slot;2]){{for x in a{{x.bump();}}}} fn main(){{}}"),
+                "E0501",
+            );
+            reject(
+                "use std::array::ArrayIter; fn bad() ArrayIter<[i64;2],i64>{let a=[1,2];return a.iter();}fn main(){}",
+                "E0403",
+            );
+        }
+    }
+
     #[test]
     fn nested_scoped_target_exists_only_on_the_selected_payload() {
         let declarations = r#"

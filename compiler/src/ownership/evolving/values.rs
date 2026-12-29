@@ -174,6 +174,53 @@ impl EvolvingScopeState {
     }
 }
 impl Engine<'_> {
+    /// Start a new discriminant version without changing the owner or storage.
+    /// A known constructor selects one tag. A mutable call can leave any tag.
+    /// Old branch predicates still describe the input, never this new value.
+    pub(super) fn reset_discriminant(
+        &self,
+        state: &mut EvolvingScopeState,
+        positions: &ConditionalFact<Option<OwnershipPosition>>,
+        storage: &ConditionalFact<Option<AddressId>>,
+        ty: crate::types::TypeId,
+        selected: Option<crate::symbol::SymbolId>,
+    ) -> Result<(), ValidationError> {
+        let when = state.reachable();
+        let tags = self.declared_variant_tags(ty)?;
+        if let Some(tag) = selected {
+            if !self.types.is_tag_only_enum(ty) || !tags.contains(&tag) {
+                return Err(ValidationError::InvalidType(ty));
+            }
+        }
+        for (under, address) in storage
+            .guarded_values(&mut state.guards, when)
+            .map_err(guard_error)?
+        {
+            state.set_reachable(under).map_err(invalid)?;
+            let address = address.ok_or(ValidationError::InvalidType(ty))?;
+            state.forget_enum_value(address).map_err(invalid)?;
+        }
+        for (under, position) in positions
+            .guarded_values(&mut state.guards, when)
+            .map_err(guard_error)?
+        {
+            state.set_reachable(under).map_err(invalid)?;
+            let position = position.as_ref().ok_or(ValidationError::InvalidType(ty))?;
+            for &tag in &tags {
+                state
+                    .update_structural(
+                        position.clone(),
+                        StructuralField::Alternative(tag),
+                        ConditionalFact::known(StructuralValue::Flag(
+                            selected.is_none_or(|value| tag == value),
+                        )),
+                    )
+                    .map_err(invalid)?;
+            }
+        }
+        state.set_reachable(when).map_err(invalid)
+    }
+
     pub fn constant_boolean_evolving(
         &self,
         state: &mut EvolvingScopeState,

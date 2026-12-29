@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Each iterator keeps a separate position and a scoped acquisition of the
+//! original sequence. S retains the complete storage type, including any N.
+use std::{Handle, Option};
+
+#(type:S)
+#(type:T)
+pub struct ArrayIter: scope !send {
+    source: Handle<S>;
+    position: usize;
+
+    new(source: retain Handle<S>) from source {
+        self.source = source;
+        self.position = 0;
+    }
+
+    /// End the previous item acquisition before advancing this cursor.
+    pub fn next(self) Option<T>
+        from self.source {
+        let data := *self.source;
+        if self.position >= data.len() {
+            return None;
+        }
+
+        let i = self.position;
+        self.position += 1;
+        return Some(data[i]);
+    }
+}
+
+// The sequence member resolver supplies S and its actual element type T.
+// Keep construction private so callers cannot choose an unrelated T.
+#(type:S)
+#(type:T)
+fn iter(source: S) scope ArrayIter<S, T>
+    from source {
+    return ArrayIter<S, T>::new(Handle<S>::new(source));
+}

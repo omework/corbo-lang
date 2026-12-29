@@ -106,6 +106,35 @@ impl Equations {
         Ok(result)
     }
 
+    /// Compute exists(locals, conjunction(terms)) without materializing a
+    /// simultaneous equality between every caller and callee slot. A term
+    /// waits at its first remaining local. Once that bucket is complete,
+    /// no other term mentions the local, so it can be quantified exactly.
+    fn project_call(
+        &mut self,
+        terms: Vec<GuardId>,
+        locals: &BTreeSet<PredicateId>,
+    ) -> Result<GuardId, GuardError> {
+        let mut buckets = BTreeMap::new();
+        let mut result = self.arena.truth();
+        let mut terms = terms.into_iter();
+        loop {
+            let term = if let Some(term) = terms.next() {
+                term
+            } else if let Some((variable, joined)) = buckets.pop_first() {
+                self.arena.exists(joined, variable)?
+            } else {
+                return Ok(result);
+            };
+            let support = self.arena.support(term)?;
+            let target = match support.intersection(locals).next() {
+                Some(&variable) => buckets.entry(variable).or_insert(self.arena.truth()),
+                None => &mut result,
+            };
+            *target = self.arena.and(*target, term)?;
+        }
+    }
+
     /// Instantiate the callee's saved formal formula in a fresh equation
     /// namespace and bind its inputs jointly. Quantification removes only that
     /// invocation's local variables, preserving every caller correlation.
@@ -118,9 +147,10 @@ impl Equations {
     ) -> Result<GuardId, ValidationError> {
         let saved = self.arena.save_proof();
         let mut renamed = HashMap::new();
-        let mut relation = saved
+        let relation = saved
             .bind_equation_variables(&mut self.arena, guard, &mut renamed)
             .map_err(guard_error)?;
+        let mut terms = vec![relation];
         for predicate in &binding.input_predicates {
             let formal = self.import(callee, predicate.formal)?;
             let saved = self.arena.save_proof();
@@ -149,7 +179,7 @@ impl Equations {
                     .arena
                     .bind_when(under, formal, value)
                     .map_err(guard_error)?;
-                relation = self.arena.and(relation, implication).map_err(guard_error)?;
+                terms.push(implication);
             }
         }
         let remove = renamed
@@ -158,10 +188,7 @@ impl Equations {
                 set.extend(self.arena.support(guard).map_err(guard_error)?);
                 Ok::<_, ValidationError>(set)
             })?;
-        let mut result = relation;
-        for variable in remove {
-            result = self.arena.exists(result, variable).map_err(guard_error)?;
-        }
+        let result = self.project_call(terms, &remove).map_err(guard_error)?;
         let reach = self.import(caller, binding.call.source.when)?;
         self.arena.and(result, reach).map_err(guard_error)
     }
@@ -176,6 +203,28 @@ pub(super) fn close(
     ids: &OwnershipIdentities,
 ) -> Result<HashMap<BodyKey, BoundaryRequirements>, Failure> {
     let mut equations = Equations::default();
+    // A selected receiver is a multiplexer. Give the selector decisions
+    // earlier ranks than per-item contents in this solver's local arena.
+    // Otherwise an ordered guard can split on every item's tag before it
+    // knows which item the call actually uses.
+    for binding in bindings {
+        let caller = &bodies[&binding.call.caller].proof;
+        let mut seen = std::collections::HashSet::new();
+        for input in &binding.input_predicates {
+            if input.actuals.len() < 2 {
+                continue;
+            }
+            for actual in &input.actuals {
+                for &guard in actual.condition.terms() {
+                    if seen.insert(guard) {
+                        equations.import(caller, guard).map_err(|why| {
+                            (binding.call.caller.clone(), binding.call.source.node, why)
+                        })?;
+                    }
+                }
+            }
+        }
+    }
     let mut writes: HashMap<BodyKey, BTreeMap<InputRegion, GuardId>> = HashMap::new();
     let mut insertions = HashMap::new();
     let mut scopes = scoped::Requirements::new(program, bodies);
@@ -389,4 +438,58 @@ pub(super) fn close(
             )
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn projection_keeps_shared_and_conditional_input_correlations() {
+        let mut eq = Equations::default();
+        let a = &mut eq.arena;
+        let x = a.new_predicate();
+        let y = a.new_predicate();
+        let left = a.new_predicate();
+        let right = a.new_predicate();
+        let guard = a.new_predicate();
+        let locals = [x, y]
+            .into_iter()
+            .flat_map(|p| a.support(p).unwrap())
+            .collect::<BTreeSet<_>>();
+        let terms = vec![
+            a.or(x, y).unwrap(),
+            a.bind_when(guard, x, left).unwrap(),
+            a.bind_when(a.truth(), y, right).unwrap(),
+            a.bind_when(right, x, y).unwrap(),
+        ];
+        let mut reference = a.truth();
+        for &term in &terms {
+            reference = a.and(reference, term).unwrap();
+        }
+        for &local in &locals {
+            reference = a.exists(reference, local).unwrap();
+        }
+        assert_eq!(eq.project_call(terms, &locals).unwrap(), reference);
+    }
+
+    #[test]
+    fn unrelated_slot_bindings_do_not_form_a_cross_product() {
+        let mut eq = Equations::default();
+        let a = &mut eq.arena;
+        let slots = (0..32).map(|_| a.new_predicate()).collect::<Vec<_>>();
+        let locals = slots
+            .iter()
+            .flat_map(|&p| a.support(p).unwrap())
+            .collect::<BTreeSet<_>>();
+        let mut terms = vec![slots[0]];
+        let first = a.new_predicate();
+        for (i, slot) in slots.into_iter().enumerate() {
+            let actual = if i == 0 { first } else { a.new_predicate() };
+            terms.push(a.bind_when(a.truth(), slot, actual).unwrap());
+        }
+        let count = a.node_count();
+        assert_eq!(eq.project_call(terms, &locals).unwrap(), first);
+        assert!(eq.arena.node_count() - count < 256);
+    }
 }

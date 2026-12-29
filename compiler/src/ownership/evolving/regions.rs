@@ -67,7 +67,14 @@ impl Engine<'_> {
                     let tracked = state.guards.and(under, tracked).map_err(guard_error)?;
                     let provider = engine.containing_field(parent)
                         .is_some_and(|field| engine.types.provider_fields.contains(&field));
-                    if index.is_none() && (!provider || !state.guards.is_false(tracked).map_err(guard_error)?
+                    // A typed target preserves the acquired prefix across
+                    // a call, even when the provider field is in another body.
+                    let acquired = storage.predicate(&mut state.guards, |value| {
+                        value.and_then(|id| engine.ids.address(id))
+                            .is_some_and(|entry| matches!(entry.parent, Some((_, Component::Target))))
+                    }).map_err(guard_error)?;
+                    if index.is_none() && ((!provider && !state.guards.implies(under, acquired).map_err(guard_error)?)
+                        || !state.guards.is_false(tracked).map_err(guard_error)?
                         || engine.types.is_scoped(*element))
                     {
                         return Err(ValidationError::ImplementationGap(

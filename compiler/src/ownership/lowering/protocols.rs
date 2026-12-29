@@ -556,9 +556,7 @@ impl Lowerer<'_> {
         let scope = self.opened(n)?;
         self.emit(n, FlowInstruction::EnterScope(scope));
         self.depth += 1;
-        let ty = self.substitute(info.value)?;
-        let payload = self.take_payload(n, &value, info.success, ty)?;
-        self.bind_name(&c.binding, payload)?;
+        self.bind_condition(c, &value, info.success)?;
         // Closing the binding scope and the enum value is shared by ordinary
         // iteration, continue and break; their edges differ only by successor.
         let again = self.block(n);
@@ -603,10 +601,13 @@ impl Lowerer<'_> {
         let mut range = None;
         if let ast::ForIterator::Expression(e) = &f.iterator {
             let source = self.expr(e)?;
-            let symbol = info
-                .iter
-                .ok_or_else(|| gap("missing resolved iter implementation"))?;
-            iterator = Some(self.method(n, symbol, source, vec![])?);
+            iterator = Some(match info.iter {
+                Some(_) if let Some(factory) = self.array_factory(n) => {
+                    self.invoke_receiver(n, &factory, source, factory.contracts[0])?
+                }
+                Some(symbol) => self.method(n, symbol, source, vec![])?,
+                None => source,
+            });
         } else if let ast::ForIterator::Range(r) = &f.iterator {
             let start = self.expr(&r.start)?;
             let cursor = self.initialized(id(r), start);
@@ -625,8 +626,10 @@ impl Lowerer<'_> {
             let symbol = info
                 .next
                 .ok_or_else(|| gap("missing resolved next implementation"))?;
+            // The step result coexists with the cursor. Give each a distinct
+            // flow origin, also used by the suspension inventory.
             let value = self.method(
-                n,
+                id(&f.body),
                 symbol,
                 Value {
                     owned: false,
@@ -689,7 +692,7 @@ impl Lowerer<'_> {
         self.depth += 1;
         let ty = self.substitute(info.element)?;
         let element = if let Some((value, tag)) = &next {
-            self.take_payload(n, value, *tag, ty)?
+            self.take_payload(n, value, *tag, ty, true)?
         } else {
             let cursor = &range.as_ref().ok_or_else(|| gap("missing range cursor"))?.0;
             self.bind(
@@ -781,7 +784,9 @@ impl Lowerer<'_> {
             self.emit(n, FlowInstruction::Finalize(cursor.place));
             self.emit(n, FlowInstruction::Finalize(limit.place));
         }
-        if let Some(iterator) = iterator {
+        // A named next-only iterator belongs to the surrounding scope.
+        // Factory results and anonymous cursors end with the loop.
+        if let Some(iterator) = iterator.filter(|v| v.owned) {
             self.emit(n, FlowInstruction::Finalize(iterator.place));
         }
         Ok(())

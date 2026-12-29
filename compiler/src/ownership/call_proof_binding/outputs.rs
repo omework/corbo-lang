@@ -2,6 +2,24 @@
 //! coordinate. No new payload, return, address alias or constructor is invented.
 use super::*;
 
+impl GuardedBodyProof {
+    /// A result produced by a signature has no local construction instruction.
+    /// Its saved call path distinguishes separate invocations of the same body.
+    pub(in crate::ownership) fn result_invocation(
+        &self,
+        source: &EvolvingFlowPoint,
+    ) -> Option<usize> {
+        self.calls.iter().position(|nested| {
+            nested.declared_signature
+                && source.instruction.is_none()
+                && source.body == nested.key
+                && source.node == nested.source.node
+                && source.calls.split_last()
+                    == Some((&nested.source.node, nested.source.calls.as_slice()))
+        })
+    }
+}
+
 fn selected_element(ids: &OwnershipIdentities, path: &[Component]) -> Option<Option<u64>> {
     element(ids, path.get(..1)?)
 }
@@ -341,17 +359,7 @@ pub(super) fn resolve(
                         .resources
                         .birth_coordinate(*storage)
                         .ok_or_else(|| gap("result has no saved construction origin"))?;
-                    if let Some((invocation, _)) =
-                        callee.calls.iter().enumerate().find(|(_, nested)| {
-                            let mut prefix = nested.source.calls.clone();
-                            prefix.push(nested.source.node);
-                            nested.declared_signature
-                                && source.instruction.is_none()
-                                && source.body == nested.key
-                                && source.node == nested.source.node
-                                && source.calls == prefix
-                        })
-                    {
+                    if let Some(invocation) = callee.result_invocation(source) {
                         OutputOrigin::CallResult {
                             invocation,
                             path: path.to_vec(),
@@ -393,6 +401,7 @@ pub(super) fn resolve(
                 ),
                 _ => None,
             };
+            let mut projections = vec![];
             let mut matching = vec![];
             let logical_components = actuals
                 .iter()
@@ -427,6 +436,7 @@ pub(super) fn resolve(
                             let region = input_binding
                                 .ok_or_else(|| gap("returned input has no region binding"))?;
                             for input_value in &region.actuals {
+                                let mut projection = None;
                                 let same = match (&input_value.value, actual) {
                                     (
                                         BoundValue::Owned {
@@ -436,7 +446,24 @@ pub(super) fn resolve(
                                         BoundValue::Owned { storage: b, .. },
                                     ) => {
                                         let suffix = &input.path[region.input.path.len()..];
-                                        if let Some(expected) = selected_element(identities, suffix)
+                                        // A whole-source contract masks the bound parent.
+                                        // The exact selection belongs to the callee and
+                                        // has no caller-side index. Keep its saved path
+                                        // under the same guarded entry/result membership.
+                                        if a == b
+                                            && actual_member.is_some()
+                                            && caller.calls[call.invocation].declared_signature
+                                            && matches!(
+                                                suffix.first(),
+                                                Some(Component::Selected(_))
+                                            )
+                                            && selected_element(identities, suffix).is_some()
+                                            && selected_root(identities, *storage, suffix)
+                                                == Some(region.formal_storage)
+                                        {
+                                            projection = Some(suffix);
+                                        } else if let Some(expected) =
+                                            selected_element(identities, suffix)
                                         {
                                             let Some(root) =
                                                 selected_root(identities, *b, &suffix[1..])
@@ -501,6 +528,18 @@ pub(super) fn resolve(
                                     };
                                 }
                                 if let Some(condition) = condition {
+                                    if let Some(suffix) = projection {
+                                        projections.push(OutputProjectionBinding {
+                                            caller_event: actual_event.clone(),
+                                            formal_parent: region.formal_storage,
+                                            actual_parent: SavedResourceValue {
+                                                condition,
+                                                value: value.value.clone(),
+                                            },
+                                            path: suffix.to_vec(),
+                                        });
+                                        continue;
+                                    }
                                     matching.push((
                                         actual_event.clone(),
                                         SavedResourceValue {
@@ -573,7 +612,6 @@ pub(super) fn resolve(
                 }
             }
             let absent_input = input_binding.is_some_and(|region| region.actuals.is_empty());
-            let mut projections = vec![];
             if resource_membership
                 && !matches!(origin, OutputOrigin::Input(_))
                 && caller.calls[call.invocation].declared_signature

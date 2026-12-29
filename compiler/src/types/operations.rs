@@ -99,22 +99,35 @@ pub(crate) fn refine(
             })
             .collect();
         if let Some(types) = types {
-            // Non-builtin capability selection is not guessed from a nominal
-            // name, a generic bound or a structurally matching tuple.
-            if types
-                .iter()
-                .any(|&ty| !matches!(session.types.get(ty), Some(Type::Builtin(_))))
-            {
-                continue;
-            }
-            let kinds: Vec<_> = types
-                .iter()
-                .map(|&ty| match session.types.get(ty).unwrap() {
-                    Type::Builtin(kind) => *kind,
-                    _ => unreachable!(),
-                })
-                .collect();
-            if !valid(input.kind, &kinds) {
+            let compatible =
+                if matches!(input.kind, OperatorKind::Binary(Bin::Equal | Bin::NotEqual))
+                    && types
+                        .iter()
+                        .any(|&ty| matches!(session.types.get(ty), Some(Type::Enum { .. })))
+                {
+                    // Equality observes the entire variant. A tag suffices only
+                    // for identical concrete types with no payload in any arm.
+                    if types
+                        .iter()
+                        .any(|&ty| super::inference::dependent(&session.types, ty))
+                    {
+                        continue;
+                    }
+                    types[0] == types[1] && session.types.is_tag_only_enum(types[0])
+                } else {
+                    let Some(kinds) = types
+                        .iter()
+                        .map(|&ty| match session.types.get(ty) {
+                            Some(Type::Builtin(kind)) => Some(*kind),
+                            _ => None,
+                        })
+                        .collect::<Option<Vec<_>>>()
+                    else {
+                        continue;
+                    };
+                    valid(input.kind, &kinds)
+                };
+            if !compatible {
                 errors.push(OperatorTypeError {
                     node_id: input.operator,
                     span: program.node(input.operator).unwrap().span(),
@@ -125,8 +138,8 @@ pub(crate) fn refine(
                 });
                 continue;
             }
-            // A context may have deferred constraint propagation because its
-            // shape was non-builtin. Concrete builtin operands settle that.
+            // The operands now establish the result even if the earlier
+            // constraint pass deferred this operation.
             let result = if boolean_result(input.kind) {
                 session.builtin(B::Bool)
             } else {

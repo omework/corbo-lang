@@ -231,10 +231,11 @@ impl BodyTyper {
             .resolved()
             .chain(program.call_types().provider_calls())
             .chain(program.member_types().dereferences.values().flatten())
+            .chain(program.member_types().array_iters.values())
         {
             enqueue(program, program.types(), call, &mut queue, 0);
         }
-        enqueue_indices(
+        enqueue_protocols(
             program,
             program.types(),
             program.value_types(),
@@ -356,10 +357,11 @@ impl BodyTyper {
                 .resolved()
                 .chain(calls.provider_calls())
                 .chain(members.dereferences.values().flatten())
+                .chain(members.array_iters.values())
             {
                 enqueue(program, &types, call, &mut queue, depth + 1);
             }
-            enqueue_indices(program, &types, &values, &mut queue, depth + 1);
+            enqueue_protocols(program, &types, &values, &mut queue, depth + 1);
             let mut surrounding = Substitution::default();
             for &(symbol, ty) in &key.arguments {
                 surrounding.insert(symbol, ty);
@@ -548,9 +550,9 @@ fn enqueue(
     );
 }
 
-// An index expression or assignment invokes a method without a CallExpression.
-// Queue its specialization even when no explicit .index() call exists.
-fn enqueue_indices(
+// Indexing and iteration invoke methods without an explicit CallExpression.
+// Specialize both sides of the protocol using the actual receiver at each step.
+fn enqueue_protocols(
     program: &Program,
     types: &types::TypeTable,
     values: &types::ValueTable,
@@ -559,21 +561,33 @@ fn enqueue_indices(
 ) {
     let mut indices: Vec<_> = values.indices().filter(|i| i.method.is_some()).collect();
     indices.sort_by_key(|i| i.node_id);
+    let mut method = |node, owner, symbol| {
+        if let Some(signature) = program.signature(symbol).filter(|s| s.receiver.is_some()) {
+            let mut environment = Substitution::default();
+            environment.bind_receiver(program, types, owner);
+            enqueue_body(
+                program,
+                types,
+                signature.declaration,
+                node,
+                &environment,
+                queue,
+                depth,
+            );
+        }
+    };
     for index in indices {
-        let Some(signature) = index.method.and_then(|symbol| program.signature(symbol)) else {
-            continue;
-        };
-        let mut environment = Substitution::default();
-        environment.bind_receiver(program, types, index.receiver);
-        enqueue_body(
-            program,
-            types,
-            signature.declaration,
-            index.node_id,
-            &environment,
-            queue,
-            depth,
-        );
+        method(index.node_id, index.receiver, index.method.unwrap());
+    }
+    let mut loops: Vec<_> = values.iterations.values().collect();
+    loops.sort_by_key(|i| i.node_id);
+    for iteration in loops {
+        if let Some(factory) = iteration.iter {
+            method(iteration.node_id, iteration.source, factory);
+        }
+        if let Some(next) = iteration.next {
+            method(iteration.node_id, iteration.cursor, next);
+        }
     }
 }
 

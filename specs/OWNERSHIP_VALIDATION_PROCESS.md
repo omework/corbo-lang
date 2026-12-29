@@ -772,6 +772,13 @@ The assignment amendment distinguishes = (scalar copy or definitive transfer)
 from := (temporary acquisition). Function/capture/constructor contracts retain
 their established behavior. Explicit := applies to scalars as well as composites.
 
+An `if let` or `while let` binding uses the selected success payload as
+its source and opens its destination in the success scope. Apply the same
+operator rules there. A temporary binding must have a restitution origin
+on every reachable successful exit, including through forwarding calls.
+The marked variant carries no obligation to initialize the binding.
+See [conditional initialization](ASSIGNMENT_OPERATORS_REVISION.md#31-conditional-initialization).
+
 An assignment destination has explicit lifetime/initialization state. Initialized,
 uninitialized, partially initialized, suspended and ended/inaccessible positions
 are distinct. Only accessible, eligible, wholly uninitialized positions accept
@@ -898,6 +905,14 @@ iteration receives an independent scalar copy. An inclusive range exits before
 incrementing its final item, including at the integer maximum. Hidden cursor and
 bound locals spanning suspension are recorded in the existing future inventory.
 There is no range-specific ownership validator.
+
+For value loops, bind a factory result once or advance the existing iterator
+in place. Acquire its receiver for each synchronous step. Test the returned
+variant and bind the unmarked payload using ordinary extraction. Keep a
+scoped source receipt active until its dependent payload ends. Finish the
+iteration scope before advancing, breaking or finishing the temporary cursor.
+An existing named iterator remains in its enclosing scope. A suspension keeps
+live cursor and result storage and inherits their send restrictions.
 
 Scope-unwind witnesses retain their original CFG block in TraceStep::Unwind.
 Contract replay preserves that coordinate; memory planning must not reinterpret a

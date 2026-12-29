@@ -188,6 +188,7 @@ impl Engine<'_> {
             state,
             &ConditionalFact::known(Some(source.clone())),
             destinations,
+            false,
         )
     }
     pub fn begin_unpack_fields_evolving(
@@ -195,18 +196,20 @@ impl Engine<'_> {
         state: &mut EvolvingScopeState,
         source: &ConditionalFact<Option<Region>>,
         destinations: &BTreeMap<Component, LabelId>,
+        scoped_binding: bool,
     ) -> Result<EvolvingUnpack, ValidationError> {
         let destinations = destinations
             .iter()
             .map(|(&component, &label)| (component, ConditionalFact::known(Some(label))))
             .collect();
-        self.begin_unpack_selection_evolving(state, source, &destinations)
+        self.begin_unpack_selection_evolving(state, source, &destinations, scoped_binding)
     }
     pub(super) fn begin_unpack_selection_evolving(
         &mut self,
         state: &mut EvolvingScopeState,
         source: &ConditionalFact<Option<Region>>,
         destinations: &BTreeMap<Component, ConditionalFact<Option<LabelId>>>,
+        scoped_binding: bool,
     ) -> Result<EvolvingUnpack, ValidationError> {
         let when = state.reachable();
         if state.guards.is_false(when).map_err(guard_error)? {
@@ -303,6 +306,24 @@ impl Engine<'_> {
                         .guards
                         .or(borrowed, borrowed_here)
                         .map_err(guard_error)?;
+                }
+                // A scoped receipt on the wrapper can guard an indirect
+                // target. Preserve its mask through payload restitution.
+                // Branch-local selections also keep ordinary input receipts
+                // here until the binding ends, even for an unscoped type.
+                if matches!(engine.types.get(ty), Some(Type::Enum { .. })) {
+                    let mut members = vec![];
+                    state.enqueue_memberships(position, under, &mut members)?;
+                    for (live, member) in members {
+                        let Some(address) = engine.ids.address(member.address) else {
+                            return Err(ValidationError::DanglingTarget(member));
+                        };
+                        if !scoped_binding && !engine.types.is_scoped(address.ty) {
+                            continue;
+                        }
+                        let linked = state.temporary_when(&member, live)?;
+                        borrowed = state.guards.or(borrowed, linked).map_err(guard_error)?;
+                    }
                 }
                 temporary = state.guards.or(temporary, borrowed).map_err(guard_error)?;
                 let owned = state.guards.not(borrowed).map_err(guard_error)?;

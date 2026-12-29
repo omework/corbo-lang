@@ -890,7 +890,13 @@ range_instruction
     = range_call, SEMICOLON;
 
 call_target
-    = reference_expression;
+    = reference_expression | indexed_call_target;
+
+indexed_call_target
+    = indexed_place_expression, DOT, ( (NAME - (RESERVED_NAME | "await")) | NEW ),
+      [ method_type_arguments ],
+      { call_arguments, DOT, ( (NAME - (RESERVED_NAME | "await")) | NEW ),
+        [ method_type_arguments ] };
 
 index_access
     = LEFT_BRACKET, expression, RIGHT_BRACKET;
@@ -1070,7 +1076,7 @@ unchecked_instruction
     = UNCHECKED, bloc;
 
 let_condition
-    = LET, (NAME - RESERVED_NAME), EQUAL, ( call | range_call );
+    = LET, (NAME - RESERVED_NAME), INITIALIZATION_OPERATOR, ( call | range_call );
 
 control_condition
     = boolean_operation

@@ -114,11 +114,66 @@ fn loop_binding_uses_iter_next_contract_and_specialized_payload() {
     assert!(!p.has_deferred_expressions());
 }
 #[test]
+fn next_alone_binds_the_original_cursor_and_checks_the_protocol() {
+    for declaration in [
+        "struct I{fn next(self)Maybe<u8>{}}",
+        "#(type:I with {fn next(self)Maybe<u8>;})",
+    ] {
+        let p = resolve(&format!(
+            "enum Maybe<T>{{Some(T),#(?)None}} {declaration} fn visit(c:I){{for x in c{{let copy=x;}}}}"
+        ));
+        let it = p
+            .node_ids()
+            .find_map(|n| p.value_types().iteration(n))
+            .unwrap();
+        assert_eq!(it.cursor, it.source);
+        assert!(it.iter.is_none() && it.next.is_some() && it.next_result.is_some());
+        assert_eq!(
+            p.types().get(it.element),
+            Some(&Type::Builtin(ast::BuiltinTypeKind::U8))
+        );
+    }
+    for method in [
+        "fn next(self)u8{}",
+        "fn next(self,n:u8)Maybe<u8>{}",
+        "fn next(self:retain)Maybe<u8>{}",
+        "async fn next(self)Maybe<u8>{}",
+        "fn iter(self)u8{} fn next(self)Maybe<u8>{}",
+    ] {
+        assert!(!errors(&format!(
+            "enum Maybe<T>{{Some(T),#(?)None}}struct I{{{method}}}fn visit(c:I){{for x in c{{}}}}"
+        )).is_empty());
+    }
+}
+
+#[test]
 fn let_conditions_extract_success_payload() {
     let p = resolve(
-        "enum Maybe<T>{Some(T),#(?)None}fn get()Maybe<u8>{}fn take(n:u8){}fn main(){if let item=get(){take(item);}while let other=get(){take(other);}}",
+        "enum Maybe<T>{Some(T),#(?)None}fn get()Maybe<u8>{}fn take(n:u8){}fn main(){if let item=get(){take(item);}while let other:=get(){take(other);}}",
     );
     assert!(!p.has_deferred_expressions());
+    let mut operators = vec![];
+    for id in p.node_ids() {
+        let Some(condition) = p
+            .node(id)
+            .unwrap()
+            .as_any()
+            .downcast_ref::<ast::LetCondition>()
+        else {
+            continue;
+        };
+        let saved = p.value_types().initialization(id).unwrap();
+        assert_eq!(saved.operator, condition.operator.kind);
+        assert_eq!(saved.value, id);
+        assert_eq!(
+            p.types().get(saved.ty),
+            Some(&Type::Builtin(ast::BuiltinTypeKind::U8))
+        );
+        operators.push(saved.operator);
+    }
+    assert_eq!(operators.len(), 2);
+    assert!(operators.contains(&ast::AssignmentOperatorKind::Assign));
+    assert!(operators.contains(&ast::AssignmentOperatorKind::Temporary));
 }
 #[test]
 fn variant_patterns_bind_payloads_and_reject_wrong_shapes() {

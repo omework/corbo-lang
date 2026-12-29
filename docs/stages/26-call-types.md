@@ -20,6 +20,20 @@ are not global inference variables. A completed call records the inferred
 SymbolId-to-TypeId substitution. A generic binder with no determining context
 produces a CannotInfer diagnostic instead of silently adopting an arbitrary type.
 
+For `self.groups = Vector::new();` the first call pass may reach `new`
+before the assignment target has a concrete type. A missing binder on the
+assignment RHS remains `PendingCall::Inference` until value typing supplies
+the field constraint. A field declared as `Vector<Group>` then determines
+`T = Group`. The completion pass still diagnoses missing arguments.
+An explicit incompatible type still fails unification.
+
+An indexed method target such as `self.buffer[i].reset()` starts with the
+existing indexed place. The AST builder applies the same member and call
+suffixes used for ordinary receivers, including explicit method type
+arguments. Resolution, saved selection, receiver acquisition and restitution
+all operate on that one indexed expression. Binding it to a new identifier
+is unnecessary. A non-scalar array item still cannot be moved out with `=`.
+
 An instance method may specify a leading prefix of its type arguments.
 The remaining binders receive fresh invocation slots. [Stage 120](120-iterator-map.md)
 describes the equations supplied by a callback stored in the returned type.

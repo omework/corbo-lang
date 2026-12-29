@@ -34,6 +34,8 @@ pub struct DeferredMember {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MemberTable {
     pub(crate) construction: HashMap<NodeId, super::storage::Construction>,
+    /// Typed std array factories, keyed by explicit member or implicit loop.
+    pub(crate) array_iters: HashMap<NodeId, super::CallTyping>,
     /// Ordered implicit receiver calls, keyed by the original member access.
     pub(crate) dereferences: HashMap<NodeId, Vec<super::CallTyping>>,
     pub(crate) baseline: Option<Box<super::inference::InferencePlan>>,
@@ -58,6 +60,7 @@ impl MemberTable {
             || self.joins.contains_key(&node)
             || self.byte_ranges.contains_key(&node)
             || self.sequence_pushes.contains_key(&node)
+            || self.array_iters.contains_key(&node)
             || self.sequence_queries.contains_key(&node)
     }
 
@@ -93,6 +96,7 @@ impl MemberTable {
             && self.joins.is_empty()
             && self.byte_ranges.is_empty()
             && self.sequence_pushes.is_empty()
+            && self.array_iters.is_empty()
             && self.sequence_queries.is_empty()
     }
 }
