@@ -4,19 +4,29 @@
 
 Calling an async function acquires its inputs immediately. Its body starts
 when first driven. A suspension keeps the live scopes intact. Use `.await`
-inside an async body. Synchronous code joins a spawned task using its handle. A consuming wait
-restores inputs except for any obligations the result still carries.
+inside an async body. A consuming wait restores inputs except for obligations
+the result still carries.
+
+A Future has no `join()` method. If a function needs an async result, make
+the function async and await the call. Repeat this for its callers up to
+the synchronous entry point. There, launch the outer task through Babi
+and join the returned handle.
 
 ```corbo
 use std::babi;
 
 async fn task() i64 {
     yield;
-    return 42;
+    return 40;
+}
+
+async fn application() i64 {
+    let value = task().await;
+    return value + 2;
 }
 
 fn main() i64 {
-    let worker = babi::spawn(task());
+    let worker = babi::spawn(application());
     return worker.join();
 }
 ```
@@ -25,7 +35,7 @@ fn main() i64 {
 | --- | --- |
 | Drive a local Future in an async body | `task().await` |
 | Schedule transferable async work | `babi::spawn(task())` |
-| Offload a blocking operation | `babi::spawn_blocking(...)` |
+| Offload a blocking operation | `let pending = babi::spawn_blocking(...);` then `pending.await` |
 | Run a callable on a dedicated OS thread | `thread::spawn(work)` |
 
 Babi starts on demand. A program can explicitly call `babi::start()` and

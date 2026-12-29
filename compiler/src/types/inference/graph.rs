@@ -547,16 +547,25 @@ impl Graph {
         }
     }
     pub fn future_result(&mut self, slot: Slot, types: &TypeTable) -> Option<Slot> {
+        self.future_parts(slot, types).map(|(_, result)| result)
+    }
+
+    /// Keep the originating declaration even before the output is concrete.
+    pub fn future_parts(
+        &mut self,
+        slot: Slot,
+        types: &TypeTable,
+    ) -> Option<(crate::ast::NodeId, Slot)> {
         match self.entries[self.root(slot)].shape.clone() {
             Shape::Known(ty) => match types.get(ty)? {
-                Type::Future(c) => Some(self.known(c.return_type)),
+                Type::Future(c) => Some((c.declaration, self.known(c.return_type))),
                 _ => None,
             },
             Shape::Construct {
                 prototype,
                 children,
             } => match types.get(prototype)? {
-                Type::Future(c) => children.get(c.parameters.len()).copied(),
+                Type::Future(c) => Some((c.declaration, *children.get(c.parameters.len())?)),
                 _ => None,
             },
             _ => None,

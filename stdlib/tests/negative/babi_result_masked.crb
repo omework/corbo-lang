@@ -1,9 +1,15 @@
+use std::babi;
 struct Data {value:i64; new(){self.value=42;}}
 async fn pass(n:Data) Data from n {yield;return n;}
-fn main() i64 {
+async fn application() i64 {
     let n=Data::new();
-    let a=pass(n).join();
+    let a=pass(n).await;
     n.value=5;
     let b=a.value;
     return b;
+}
+
+fn main() i64 {
+    let task = babi::spawn(application());
+    return task.join();
 }

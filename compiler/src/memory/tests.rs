@@ -15,13 +15,39 @@ pub(crate) fn typed(source: &str) -> Program {
     )
 }
 fn typed_with_target(source: &str, target: Option<Target>) -> Program {
+    typed_program(Program::new(parse_file(source)), target)
+}
+
+fn parse_file(source: &str) -> ast::SourceFile {
     let mut grammar = crate::grammar::Parser::new(include_str!("../corbo.ebnf"));
     grammar.parse().unwrap();
     let mut input = crate::cst::consumer::Source::new(source);
     let tree = crate::cst::consumer::Parser::new(grammar.grammar, &mut input)
         .parse()
         .unwrap();
-    let mut p = Program::new(ast::Builder::new().source_file(&tree).unwrap());
+    ast::Builder::new().source_file(&tree).unwrap()
+}
+
+pub(super) fn planned_with_babi(source: &str) -> Program {
+    let mut p = Program::new(parse_file(source));
+    p.add_module("std", parse_file("")).unwrap();
+    p.add_module(
+        "std::babi",
+        parse_file(include_str!("../../../stdlib/src/babi/launch.crb")),
+    )
+    .unwrap();
+    let mut p = typed_program(
+        p,
+        Some(Target {
+            os: OperatingSystem::Linux,
+            arch: Architecture::X86_64,
+        }),
+    );
+    MemoryPlanner::new().plan(&mut p).unwrap();
+    p
+}
+
+fn typed_program(mut p: Program, target: Option<Target>) -> Program {
     if let Some(target) = target {
         p.set_target(target);
     }

@@ -1,4 +1,7 @@
-# Reading current Corbo programs
+# Corbo quick reference
+
+[How Corbo works](../../specs/RULES.md) is the unified guide to ownership,
+memory and signatures. Use this page as a short lookup table.
 
 [Documentation](../README.md) · [Executable example](../../examples/ownership/batch/src/main.crb)
 

@@ -1,5 +1,7 @@
 # Corbo — Implications du modèle Zero Ref
 
+> [Guide unifié](RULES.md) · Les exemples historiques ci-dessous illustrent le raisonnement. Pour du code vérifié avec le compilateur actuel, consultez le guide.
+
 Révision du 14 décembre 2026. Référentiel : `RULES_REVISION.md`. Les exemples utilisent une syntaxe illustrative, non une nouvelle grammaire normative. Les mécanismes de bibliothèque et les décisions d'implémentation ne sont pas des règles core.
 
 Les affectations suivent désormais `ASSIGNMENT_OPERATORS_REVISION.md`, qui

@@ -49,14 +49,14 @@ its own pair of async halves. Each pair uses the original descriptor.
 Only the PlatformSocket closes it. Async methods offload the native operation
 through the existing worker mechanism. The separate input and output
 buffers remain acquired until their respective completions. A local
-Future is lazy. Both acquisitions can be pending before either join.
+Future is lazy. Both acquisitions can be pending before either `.await`.
 
-For a joined operation followed by `?`, the error payload may survive the
+For an awaited operation followed by `?`, the error payload may survive the
 Future, the first Result wrapper and the calling scope. During deferred
 routing the planner follows the previously resolved lifetime root through
 attached or projected storage. If it reaches the caller result, that
 caller supplies the required storage before creation. The same binding
-survives nested waits. No payload relocation or allocation at join is
+survives nested waits. No payload relocation or allocation at await is
 required.
 
 ## Reproduction

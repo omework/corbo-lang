@@ -2,7 +2,9 @@
 
 [Français](README-fr.md) · [Standard library](stdlib/README.md) · [Source reference](docs/STDLIB.md) · [Memory management](specs/MEMORY_ALLOCATION.md) · [Specifications](specs) · [Guides](docs/README.md)
 
-Corbo is an experimental systems language. Try changing where a block ends and watch what the compiler lets you do.
+Corbo is an experimental systems language. A function can take a value, change it and give it back automatically.
+
+[**How Corbo works**](specs/RULES.md) explains the seven ownership rules, how to read a function signature and where values live in memory. Start there for the model or try the example below.
 
 ## One value, two names, one active owner
 
@@ -1020,7 +1022,7 @@ fn main() {
 
 ## Read the specifications
 
-Start with the [revised rules](specs/RULES_REVISION.md),
+Start with [How Corbo works](specs/RULES.md). For details, read the [seven core rules](specs/RULES_REVISION.md),
 [partial acquisitions](specs/PARTIAL_RESOURCES.md) and
 [callable contracts](specs/RETURN_CONTRACTS.md). Compare the
 [grammar](compiler/src/corbo.ebnf) with the [compiler stages](docs/stages/README.md).

@@ -2160,15 +2160,17 @@ mod scoped_handles {
                  fn forward()scope Ticket{{return make();}}
                  async fn fetch()scope Ticket{{yield;return forward();}}
                  async fn relay()scope Ticket{{return fetch().await;}}
-                 fn take()scope Ticket{{return relay().join();}}"
+                 async fn take()scope Ticket{{return relay().await;}}"
             );
             execute(
-                &format!("{header}fn main()i64{{let t=take();let n=t.n;return n;}}"),
+                &format!(
+                    "use std::babi; {header}async fn application()i64{{let t=take().await;let n=t.n;return n;}}fn main()i64{{let task=babi::spawn(application());return task.join();}}"
+                ),
                 &[],
             );
             for body in [
                 "fn fail()scope Ticket{let t=forward();return t;}fn main(){let x=fail();}",
-                "async fn fail()scope Ticket{let t=fetch().await;return t;}fn main(){let x=fail().join();}",
+                "async fn fail()scope Ticket{let t=fetch().await;return t;}fn main(){let x=fail();}",
                 "fn main(){let x=make();{x=forward();}}",
             ] {
                 reject(&format!("{header}{body}"), "E0403");
@@ -2208,6 +2210,7 @@ mod scoped_handles {
         execute(include_str!("../stdlib/tests/async_sync.crb"), &[]);
         execute(
             r#"
+            use std::babi;
             use std::sync::asyn::Mutex;
             async fn locked() i64 {
                 let mutex = Mutex<i64>::new(41);
@@ -2220,7 +2223,7 @@ mod scoped_handles {
                 return again.get();
             }
 
-            fn main() i64 { return locked().join(); }
+            fn main() i64 { let task=babi::spawn(locked()); return task.join(); }
             "#,
             &[],
         );
@@ -2874,6 +2877,10 @@ mod lifecycle {
     fn client(library: &str, body: &str) -> Temp {
         let t = Temp::new();
         t.write("library/resources/resource.crb", library);
+        t.write(
+            "library/babi/launch.crb",
+            include_str!("../stdlib/src/babi/launch.crb"),
+        );
         t.write("main.crb", &format!("use std::resources::Writer; {body}"));
         t
     }
@@ -2948,18 +2955,20 @@ mod lifecycle {
         trace(
             WRITER,
             "
+            use std::babi;
             async fn flush(w: Writer) { yield; w.flush(); }
             async fn worker() {
                 let w=Writer::new();
                 flush(w).await;
                 w.write();
             }
-            fn main() i64 {
+            async fn application() i64 {
                 let w=Writer::new();
-                flush(w).join();
-                worker().join();
+                flush(w).await;
+                worker().await;
                 return 42;
             }
+            fn main() i64 {let task=babi::spawn(application());return task.join();}
         ",
             b"FFWCC",
         );
@@ -2979,12 +2988,14 @@ mod lifecycle {
         trace(
             &library,
             "
-            fn main() i64 {
+            use std::babi;
+            async fn application() i64 {
                 { let w=Writer::new(); let task=w.run(); }
                 { let w=Writer::new(); w.flush(); let task=w.run(); }
-                { let w=Writer::new(); w.run().join(); }
+                { let w=Writer::new(); w.run().await; }
                 return 42;
             }
+            fn main() i64 {let task=babi::spawn(application());return task.join();}
         ",
             b"FCFCWFC",
         );

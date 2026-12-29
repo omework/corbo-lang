@@ -2,9 +2,11 @@
 
 [Français](README-fr.md) · [Run the first example](../README.md) · [Library guide](../stdlib/README.md) · [Source index](STDLIB.md)
 
-Start with [the batch example](../examples/ownership/batch/src/main.crb). It shows a partial
-parameter, a bounded collection and a pending operation in one short program.
-[The current model](guides/CURRENT_MODEL.md) explains the rules behind those lines.
+Start with [How Corbo works](../specs/RULES.md). It follows a value through
+a call, explains the seven rules and shows how to read ownership contracts.
+In the [batch example](../examples/ownership/batch/src/main.crb), the Future
+acquires only `values`. The caller can still update `bias`. Awaiting `fill`
+restores the vector. The synchronous entry point joins the Babi task.
 
 For compiler internals, start with the [stage index](stages/README.md).
 The [result contracts](../specs/RETURN_CONTRACTS.md) and

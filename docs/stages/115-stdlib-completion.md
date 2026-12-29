@@ -104,13 +104,13 @@ result, preserving its address and cleanup. The backend test
 observes both exits and counts cleanup.
 
 Keep application entry synchronous. The [local execution client](../../stdlib/tests/executor.crb)
-uses `task(local).join()` to drive a fresh Future on the calling thread.
-The [synchronization client](../../stdlib/tests/async_sync.crb) supplies
-arguments at Future creation. Both use the typed consuming wait directly.
+launches the outer job through Babi, then uses `task(local).await` inside it.
+The [synchronization client](../../stdlib/tests/async_sync.crb) transfers the
+channel to its task and awaits the operations that temporarily acquire it.
 
-Member resolution records the concrete Future receiver. Ownership opens
-its captures and invokes the saved body through the same operations as
-await, without suspending the caller. Generated code calls
+Only a launch handle supplies a generated synchronous join. For that wait,
+ownership opens the captures and invokes the saved body through the same
+operations as await, without suspending the caller. Generated code calls
 `corbo_task_complete`, saves the result binding, then consumes the frame
 with `corbo_task_take`. This preserves the caller's result reservation and
 restitutes inputs that the result does not carry. Local waits require no

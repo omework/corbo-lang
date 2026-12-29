@@ -39,10 +39,8 @@ pub fn spawn(action: retain send F) completion<execute<F,R>,R>
 
 #(type:F)
 pub fn run(action: retain send F) i64 {
-    let pending = execute<F,i64>(action);
-    unchecked { start(addrof(pending)); }
-    let value:i64 = pending.join();
-    return value;
+    let worker = spawn<F,i64>(action);
+    return worker.join();
 }
 
 #(type:T)
@@ -57,6 +55,6 @@ async fn execute_with(action: retain send F, value: retain send T) i64 {
 pub fn run_with(action: retain send F, value: retain send T) i64 {
     let pending = execute_with(action,value);
     unchecked { start(addrof(pending)); }
-    let code:i64 = pending.join();
-    return code;
+    let worker = completion<execute_with<T,F>,i64>(pending);
+    return worker.join();
 }

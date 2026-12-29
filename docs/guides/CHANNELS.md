@@ -15,7 +15,7 @@ guard returned by `lock()`. Guard cleanup releases the lock.
 Import `std::sync::asyn::channel::Channel` for async sends and receives.
 Channel and mutex payloads are currently limited to integers. The async
 mutex is a separate type, `std::sync::asyn::Mutex`. Use `mutex.lock().await`
-in an async body or `mutex.lock().join()` in synchronous code. Keep the
+in an async body. For synchronous access use the blocking mutex. Keep the
 guard inside the receiving block and release it before the mutex ends.
 
 [Synchronous cases](../../stdlib/tests/sync.crb) · [Async cases](../../stdlib/tests/async_sync.crb) · [Worker communication](../../stdlib/tests/thread_sync.crb)

@@ -11,7 +11,9 @@ Known defects, fixes, reproductions and validation boundaries are tracked in
 
 Run the repository commands from the root of `corbo-lang`. The [root
 manifest](../Cargo.toml) also declares the [profiling example](../benchmarks/README.md).
-See the [language guide](../README.md) for executable examples.
+Read [How Corbo works](../specs/RULES.md) for the ownership rules, memory
+model and callable contracts. The [language guide](../README.md) includes
+executable examples.
 
 ## How to install
 
@@ -337,7 +339,8 @@ scope, [API replacements](../stdlib/MIGRATION.md#public-api-replacements) and [v
 - [x] Compile std-only [primitive extensions](../docs/stages/117-primitive-extensions.md) through native execution. HashMap accepts keys satisfying the existing `eq` and `hash` method requirements.
 - [x] Forward scoped results to the first receiving block and enforce receiver lifetime through wrappers, including [async mutex guards](../stdlib/tests/async_sync.crb).
 - [x] Compile `scope` on types and results through native execution. [Pool.get(i)](../docs/stages/116-caller-scope.md) returns an exclusive `A<T>`. Ending it restores the same initialized item.
-- [x] Drive local Futures, schedule named and anonymous Futures with [Babi](../stdlib/README.md#babi) and independent providers, and run [OS threads](../docs/stages/121-async-execution.md) through std.
+- [x] Require `.await` on ordinary Futures and allow `.join()` on spawned handles, including through generic helpers.
+- [x] Await local Futures, schedule named and anonymous Futures with [Babi](../stdlib/README.md#babi) and independent providers, and run [OS threads](../docs/stages/121-async-execution.md) through std.
 - [x] Port encoding, compression, crypto, I/O, networking and platform modules.
 - [x] Exercise process arguments, initialized payload counters, bounded channels, mutex guards, async I/O and worker cancellation.
 - [x] Verify Windows x86-64 socket cancellation and default file operations with MinGW and Wine. Native Windows ACL checks remain platform-specific.

@@ -9,6 +9,41 @@ use crate::{
     member_resolver::MemberErrorKind,
 };
 
+/// Shared guidance for member selection, generic waits and result mismatches.
+pub(crate) const WAIT_HELP: &str = "Use `.await` inside an async body and propagate async through waiting callers. In synchronous code, launch transferable work with `babi::spawn` and join the task handle.";
+
+pub(crate) fn wait_error(message: &str) -> String {
+    format!("{message}. {WAIT_HELP}")
+}
+
+/// A launch handle uses the same frame machinery as a lazy Future. Its
+/// identity comes from the resolved std launch signature, including when a
+/// caller forwards the handle through a generic parameter.
+fn launch_result(program: &crate::Program, declaration: ast::NodeId) -> Option<ast::NodeId> {
+    let adapter = program
+        .symbols()
+        .symbol(program.signature_of(declaration)?.symbol)?;
+    if !["std::babi", "std::thread"]
+        .iter()
+        .any(|path| program.module_id(path) == Some(adapter.module))
+    {
+        return None;
+    }
+    let spawn = program.symbols().lookup_local(adapter.scope_id, "spawn")?;
+    let result = program.signature(spawn)?.return_type?;
+    let Type::Future(handle) = program.types().get(result)? else {
+        return None;
+    };
+    Some(handle.declaration)
+}
+
+pub(crate) fn check_join(program: &crate::Program, declaration: ast::NodeId) -> Result<(), String> {
+    if launch_result(program, declaration) == Some(declaration) {
+        return Ok(());
+    }
+    Err(wait_error("a Future has no `join()` method"))
+}
+
 pub(crate) fn select(
     s: &mut Session<'_>,
     output: &mut MemberTable,
@@ -21,6 +56,7 @@ pub(crate) fn select(
     if field.field.text != "join" {
         return Ok(false);
     }
+    check_join(s.program, future.declaration).map_err(MemberErrorKind::TypeData)?;
     let node = field.node_id().unwrap();
     if output.joins.contains_key(&node) {
         return Ok(true);

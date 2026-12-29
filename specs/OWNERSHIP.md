@@ -1,5 +1,7 @@
 # Corbo — Modèle de propriété
 
+> **Archive.** Cette version précède les règles de copie scalaire et de restitution actuelles. Voir [le modèle actuel](RULES.md).
+
 ## 1. Principes fondamentaux
 
 - Toute valeur possède un unique propriétaire actif à un instant donné.

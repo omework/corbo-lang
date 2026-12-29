@@ -862,10 +862,10 @@ fn execution_storage_requires_a_wait_on_every_path() {
         ("if flag {job.join();}", true),
         ("", true),
     ] {
-        let p = super::tests::planned(&format!(
-            "async fn task()i64{{yield;return 42;}}
-             fn submit(job:retain send task)task from job{{return job;}}
-             fn run(flag:read bool){{let job=submit(task());{ending}}}"
+        let p = super::tests::planned_with_babi(&format!(
+            "use std::babi;
+             async fn task()i64{{yield;return 42;}}
+             fn run(flag:read bool){{let job=babi::spawn(task());{ending}}}"
         ));
         let plan = named_plan(&p, "run");
         let result = plan.deferred_results.iter().find(|r| r.created).unwrap();

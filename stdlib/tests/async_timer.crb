@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+use std::babi;
 use std::time::{Duration,Instant};
 use std::time::asyn::{sleep,Timer};
 
@@ -9,7 +10,8 @@ async fn task() i64 {
 }
 fn main() i64 {
     let start = Instant::now()?.return(1);
-    let status = task().join();
+    let timer = babi::spawn(task());
+    let status = timer.join();
     let elapsed = start.elapsed()?.return(3);
     if elapsed.as_nanos() < 2000000 {return 4;}
     return status;

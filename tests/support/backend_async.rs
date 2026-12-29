@@ -477,6 +477,21 @@ release(stack,frame);corbo_runtime_close(deferred_runtime);deferred_runtime=null
 }
 
 #[test]
+fn local_await_restitutes_non_send_state_without_launching_it() {
+    let source = "
+        struct Local: !send {value:i64; new(){self.value=41;}}
+        async fn task(input:Local){yield;input.value+=1;}
+        async fn parent()i64{
+            let local=Local::new();
+            task(local).await;
+            let status=local.value;
+            return status;
+        }
+        fn main(){let pending=parent();}";
+    drive_source_body(source, "parent", "assert(load(stack,output,K{64,1})==42);");
+}
+
+#[test]
 fn async_captured_input_requirements_are_reserved_before_creation_and_survive_await() {
     let code = "struct Leaf{n:i64;new(){self.n=9;}}struct Data{leaf:Leaf;new(){self.leaf=Leaf::new();}async fn replace(self){self.leaf=Leaf::new();yield;self.leaf.n+=1;}}async fn parent()i64{let data=Data::new();data.replace().await;yield;let result=data.leaf.n;return result;}fn main(){let future=parent();}";
     drive_source_body(code, "parent", "assert(load(stack,output,K{64,1})==10);");
@@ -635,24 +650,26 @@ fn unstarted_future_enum_capture_finalization_uses_the_future_root_guards() {
 
 #[test]
 fn consuming_join_preserves_result_storage_and_restitutes_inputs_without_suspending_main() {
-    returns(
+    assert_babi(
         "struct Data{n:i64;new(){self.n=0;}}
          async fn update(data:Data){yield;data.n=42;}
          async fn read(data:Data)Data from data{yield;return data;}
-         #(type:F)#(type:R)fn run(future:retain F) R {return future.join();}
-         fn main()i64{
+         #(type:F)#(type:R)fn finish(handle:retain F) R {return handle.join();}
+         async fn application()i64{
              let data=Data::new();
-             run(update(data));
-             {let active=run(read(data));if active.n!=42{return 1;}}
+             update(data).await;
+             {let active=read(data).await;if active.n!=42{return 1;}}
              let n=data.n;return n;
-         }",
+         }
+         fn main()i64{let task=babi::spawn(application());return finish(task);}",
         42,
+        &[],
     );
 }
 
 #[test]
 fn forwarding_await_through_a_local_preserves_the_original_input() {
-    returns(
+    assert_babi(
         "struct Item { n:i64; new(){self.n=41;} }
          async fn acquire(a:Item) Item from a {yield;return a;}
          fn inspect(x:read Item){}
@@ -668,38 +685,42 @@ fn forwarding_await_through_a_local_preserves_the_original_input() {
              let n=item.n;
              return n;
          }
-         fn main()i64{return test().join();}",
+         fn main()i64{let task=babi::spawn(test());return task.join();}",
         42,
+        &[],
     );
 }
 
 #[test]
 fn ordinary_join_methods_and_effectful_wait_wrappers_keep_their_own_bodies() {
-    returns(
+    assert_babi(
         "struct Job{new(){} fn join(self:retain)i64{return 40;}}
          async fn task()i64{yield;return 2;}
          #(type:F)fn finish(future:retain F)i64{let n=future.join();return n+1;}
-         fn main()i64{let job=Job::new();return job.join()+finish(task());}",
+         fn main()i64{let job=Job::new();let handle=babi::spawn(task());return job.join()+finish(handle);}",
         43,
+        &[],
     );
 }
 
 #[test]
 fn anonymous_futures_share_named_waits_and_capture_storage() {
-    returns(
+    assert_babi(
         "async fn one()i64{yield;return 1;}
          #(type:F)fn finish(job:retain send F)i64{return job.join();}
          fn main()i64{
              let n=41;
-             return finish({let x=one().await;yield;return n+x;});
+             let handle=babi::spawn({let x=one().await;yield;return n+x;});
+             return finish(handle);
          }",
         42,
+        &[],
     );
 }
 
 #[test]
 fn propagated_payload_survives_nested_future_and_call_scope_exit() {
-    returns(
+    assert_babi(
         r#"
         #(type:T) #(type:E) enum Result { Ok(T), #(?) Err(E) }
         enum Fault { Os(i64), Closed }
@@ -714,25 +735,27 @@ fn propagated_payload_survives_nested_future_and_call_scope_exit() {
             return nested(flag).await;
         }
 
-        fn process(flag:bool) Result<i64,Fault> {
+        async fn process(flag:bool) Result<i64,Fault> {
             {
                 let future = value(flag);
-                let n = future.join()?;
+                let n = future.await?;
                 if n != 2 { return Result::Ok(0); }
             }
             return Result::Ok(2);
         }
 
-        fn main() i64 {
-            let n = process(false)?.return(1);
-            match process(true) {
+        async fn application() i64 {
+            let n = process(false).await?.return(1);
+            match process(true).await {
                 Result::Err(e) => {
                     match e { Fault::Os(code) => {return n+code;}, _ => {return 1;} }
                 },
                 _ => {return 1;}
             }
-        }"#,
+        }
+        fn main() i64 {let task=babi::spawn(application());return task.join();}"#,
         42,
+        &[],
     );
 }
 
@@ -756,8 +779,8 @@ fn await_and_join_select_the_completed_return_path_before_releasing_the_frame() 
                 mark(2);
                 return 42;
             }
-            fn main()i64{return test().join();}"
+            fn main()i64{let task=babi::spawn(test());return task.join();}"
             .replace("FLAG", flag);
-        assert_trace(&source, 42, expected);
+        assert_babi(&source, 42, expected);
     }
 }

@@ -17,18 +17,23 @@ async fn change(n:i64) {yield;n=42;}
 fn main() i64 {
     { let first = babi::spawn(job()); let item = first.join(); }
     { let worker = thread::spawn(work); let item = worker.join(); }
-    {
-        let handle = babi::spawn_blocking(job());
-        let value = handle.join();
-        if value.value != 1 {return 4;}
-    }
+    let blocking = babi::spawn({
+        let pending = babi::spawn_blocking(job());
+        let value = pending.await;
+        let result: i64 = value.value;
+        return result;
+    });
+    if blocking.join() != 1 {return 4;}
     {
         let item=Token::new(7);
         let task=babi::spawn({yield;return item;});
         let taken=task.join();
         if taken.value!=7 {return 8;}
     }
-    let n=0;
-    change(n).join();
-    return n;
+    let updated = babi::spawn({
+        let n = 0;
+        change(n).await;
+        return n;
+    });
+    return updated.join();
 }

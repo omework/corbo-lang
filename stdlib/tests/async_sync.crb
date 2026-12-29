@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+use std::babi;
 use std::sync::asyn::Mutex;
 use std::sync::asyn::channel::Channel;
 async fn exchange(queue:Channel<i64>) i64 {
@@ -11,20 +12,25 @@ async fn inspect(mutex:Mutex<i64>) i64 {
     return guard.get();
 }
 
-fn updated_clone(status: read i64) Mutex<i64> {
+async fn updated_clone(status: read i64) Mutex<i64> {
     let mutex = Mutex<i64>::new(status);
     let peer = mutex.clone();
     {
-        let guard = mutex.lock().join();
+        let guard = mutex.lock().await;
         let n = guard.get() - 1;
         guard.set(n);
     }
     return peer;
 }
 
+async fn application(queue: retain Channel<i64>) i64 {
+    let status=exchange(queue).await;
+    let peer = updated_clone(status).await;
+    return inspect(peer).await + 1;
+}
+
 fn main() i64 {
-    let queue:Channel<i64>=Channel<i64>::open(1)?.return(1);
-    let status=exchange(queue).join();
-    let peer = updated_clone(status);
-    return inspect(peer).join() + 1;
+    let queue = Channel<i64>::open(1)?.return(1);
+    let task = babi::spawn(application(queue));
+    return task.join();
 }

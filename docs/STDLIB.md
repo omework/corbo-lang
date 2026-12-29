@@ -142,12 +142,12 @@ An owned UTF-8 string. Its byte capacity comes from the datastack region in effe
 
 ### [launch.crb](../stdlib/src/babi/launch.crb)
 
-Babi schedules send futures. Local execution uses Future.join().
+Babi schedules send Futures. Join a launched task or await it in async code.
 
 - [`pub fn start()`](../stdlib/src/babi/launch.crb#L4)
 - [`pub fn shutdown()`](../stdlib/src/babi/launch.crb#L8)
 - [`pub fn spawn(future: retain send F) completion<F,R> from future`](../stdlib/src/babi/launch.crb#L37)
-- [`pub fn spawn_blocking(future: retain send F) completion<F,R> from future`](../stdlib/src/babi/launch.crb#L45)
+- [`pub fn spawn_blocking(future: retain send F) blocking_completion<F,R> from future`](../stdlib/src/babi/launch.crb#L54)
 
 <a id="module-std-bytes"></a>
 
@@ -1909,7 +1909,7 @@ OS threads use the shared typed frame and an independent native thread.
 
 - [`pub fn spawn(action: retain send F) completion<execute<F,R>,R> from action`](../stdlib/src/thread/worker.crb#L33)
 - [`pub fn run(action: retain send F) i64`](../stdlib/src/thread/worker.crb#L41)
-- [`pub fn run_with(action: retain send F, value: retain send T) i64`](../stdlib/src/thread/worker.crb#L57)
+- [`pub fn run_with(action: retain send F, value: retain send T) i64`](../stdlib/src/thread/worker.crb#L55)
 
 <a id="module-std-time"></a>
 

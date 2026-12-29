@@ -11,8 +11,8 @@ puis retourne `Option::None`.
 Avec `std::sync::Mutex`, `mutex.clone()` partage le même entier protégé.
 Pour les envois et réceptions asynchrones, importez
 `std::sync::asyn::channel::Channel`. Avec `std::sync::asyn::Mutex`, utilisez
-`mutex.lock().await` dans une fonction asynchrone ou `mutex.lock().join()`
-dans une fonction synchrone. La garde doit rester dans le bloc qui la
+`mutex.lock().await` dans une fonction asynchrone. En code synchrone,
+utilisez le mutex bloquant. La garde doit rester dans le bloc qui la
 reçoit et prendre fin avant le mutex.
 
 Une garde de mutex maintient l'accès jusqu'au nettoyage. Utilisez

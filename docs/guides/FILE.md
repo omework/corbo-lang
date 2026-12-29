@@ -11,7 +11,7 @@ possible. The writable span of a `[u8]` buffer is its initialized extent.
 Import `std::io::File` for blocking operations and `std::io::asyn::File`
 for the [async API](../../stdlib/tests/async_file.crb). Both use the modes and
 errors from `std::io`. The async methods return Futures. Wait with `.await`
-inside async code or `.join()` in synchronous code.
+inside async code. From synchronous code, [launch the async caller with Babi](ASYNC_API.md).
 
 ## Buffer without giving up the stream
 

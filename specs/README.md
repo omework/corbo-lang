@@ -1,11 +1,16 @@
 # Corbo specifications
 
+**Start with [How Corbo works](RULES.md).** It brings the seven ownership rules,
+memory management, markers and callable contracts together. Follow the examples
+from acquisition to cleanup before consulting an individual amendment. The
+older documents at the end of this page use different rule numbers.
+
 The [grammar](../compiler/src/corbo.ebnf) defines the syntax accepted by the
 compiler. The [stage guides](../docs/stages/README.md) and
 [compiler checklist](../compiler/README.md#compiler-pipeline-checklist)
 record what is implemented. An approved design can precede its implementation.
 
-## Reading order
+## Detailed rules and amendments
 
 1. Start with the [revised rules](RULES_REVISION.md) and
    [implications](RULES_REVISION_IMPLICATIONS.md). The
@@ -23,7 +28,7 @@ record what is implemented. An approved design can precede its implementation.
 
 ## Earlier models and proposals
 
-[Original rules](RULES.md), [their implications](RULES_IMPLICATIONS.md),
+[Original rules](RULES_ORIGINAL.md), [their implications](RULES_IMPLICATIONS.md),
 [ownership](OWNERSHIP.md) and [ownership validation](OWNERSHIP_VALIDATION.md)
 provide historical context. Where they disagree, follow the amendments above.
 [Mow](MOW.md), [call-site retain](RETAIN.md) and [error handling](ERROR_HANDLING.md)

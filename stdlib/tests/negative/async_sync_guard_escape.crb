@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+use std::babi;
 use std::sync::asyn::Mutex;
 use std::sync::MutexGuard;
 
-fn escape(mutex: Mutex<i64>) scope MutexGuard<i64> {
-    let local = mutex.lock().join();
+async fn escape(mutex: Mutex<i64>) scope MutexGuard<i64> {
+    let local = mutex.lock().await;
     return local;
 }
 
-fn main() i64 {
+async fn application() i64 {
     let mutex = Mutex<i64>::new(42);
-    let guard = escape(mutex);
+    let guard = escape(mutex).await;
     return guard.get();
+}
+
+fn main() i64 {
+    let task = babi::spawn(application());
+    return task.join();
 }

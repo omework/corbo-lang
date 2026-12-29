@@ -120,9 +120,11 @@ NEGATIVE = {
         ("tcp_split_retain", "E0404"),
     ],
     "partial": [("partial_masked", "E0402")],
+    "executor": [("executor_non_send", "E0309")],
     "babi": [
         ("babi_not_future", "expected a future"),
         ("babi_double_join", "E0401"),
+        ("babi_blocking_join", "Future has no `join()`"),
         ("babi_masked", "E0404"),
         ("babi_non_send_block", "parameter requires send"),
         ("babi_non_send", "parameter requires send"),

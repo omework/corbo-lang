@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::babi;
+struct Local: !send {
+    value: i64;
+    new() { self.value = 41; }
+}
+
+async fn task(input: Local) {
+    yield;
+    input.value += 1;
+}
+
+async fn application() i64 {
+    let local = Local::new();
+    task(local).await;
+    let status = local.value;
+    return status;
+}
+
+fn main() i64 {
+    let task = babi::spawn(application());
+    return task.join();
+}

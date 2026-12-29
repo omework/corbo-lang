@@ -331,3 +331,28 @@ fn wrong_std_import_has_a_reviewable_path_replacement() {
     assert_eq!(edit["range"]["start"], json!({"line":0,"character":4}));
     assert_eq!(edit["range"]["end"], json!({"line":0,"character":14}));
 }
+
+#[test]
+fn future_join_diagnostic_clears_after_propagating_await() {
+    let file = std::env::temp_dir().join(format!("corbo-await-{}.crb", std::process::id()));
+    let uri = uri(&file);
+    let source = "async fn answer()i64{return 42;}async fn work()i64{return answer().join();}fn main(){let pending=work();}";
+    let replies = session(vec![
+        open(&uri, source),
+        request(1, "codeAction", &uri, 0, 0),
+        change(&uri, 2, &source.replace(".join()", ".await")),
+        request(2, "codeAction", &uri, 0, 0),
+    ]);
+    let error = replies
+        .iter()
+        .map(|m| &m["params"]["diagnostics"][0])
+        .find(|d| d["code"] == "E0303")
+        .expect("reject join on an ordinary Future");
+    let message = error["message"].as_str().unwrap();
+    for detail in ["join()", ".await", "babi::spawn"] {
+        assert!(message.contains(detail), "{error}");
+    }
+    assert!(replies.iter().any(|m| {
+        m["params"]["version"] == 2 && m["params"]["diagnostics"] == json!([])
+    }));
+}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Babi schedules send futures. Local execution uses Future.join().
+//! Babi schedules send Futures. Join a launched task or await it in async code.
 
 pub fn start() {
     unchecked { @c++ { corbo_babi_start(execution_runtime()); } }
@@ -40,10 +40,19 @@ pub fn spawn(future: retain send F) completion<F,R>
     return completion<F,R>(future);
 }
 
+// Blocking offload returns an await-only Future, distinct from a task handle.
 #(type:F)
 #(type:R)
-pub fn spawn_blocking(future: retain send F) completion<F,R>
+async fn blocking_completion(future: retain send F) R {
+    let value:R = future.await;
+    check_result(value);
+    return value;
+}
+
+#(type:F)
+#(type:R)
+pub fn spawn_blocking(future: retain send F) blocking_completion<F,R>
     from future {
     unchecked { submit(addrof(future),true); }
-    return completion<F,R>(future);
+    return blocking_completion<F,R>(future);
 }

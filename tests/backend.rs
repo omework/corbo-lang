@@ -14,13 +14,17 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 fn ready(source: &str) -> Program {
+    ready_ast(parse_file(source))
+}
+
+fn parse_file(source: &str) -> ast::SourceFile {
     let mut grammar = grammar::Parser::new(include_str!("../compiler/src/corbo.ebnf"));
     grammar.parse().unwrap();
     let mut input = cst::consumer::Source::new(source);
     let cst = cst::consumer::Parser::new(grammar.grammar, &mut input)
         .parse()
         .unwrap_or_else(|e| panic!("{source}: {e}"));
-    ready_ast(ast::Builder::new().source_file(&cst).unwrap())
+    ast::Builder::new().source_file(&cst).unwrap()
 }
 
 #[test]
@@ -231,7 +235,10 @@ fn ready_parts(pieces: &[&str]) -> Program {
     ready_ast(ast.unwrap())
 }
 fn ready_ast(ast: ast::SourceFile) -> Program {
-    let mut p = Program::new(ast);
+    ready_program(Program::new(ast))
+}
+
+fn ready_program(mut p: Program) -> Program {
     p.set_target(Target {
         os: if cfg!(target_os = "macos") {
             OperatingSystem::Macos
@@ -263,14 +270,31 @@ fn run(source: &str) -> std::process::Output {
 // Cleanup must be observable without installing an external counter in a field.
 // Each mark writes one byte, so order, omissions and duplicate calls are visible.
 fn traced_program(source: &str) -> Program {
-    let trace = r#"fn mark(code:read i64){
+    ready(&format!("{source}{TRACE}"))
+}
+
+const TRACE: &str = r#"fn mark(code:read i64){
         let value=code;
         unchecked {
             let p=addrof(value);
             @c++(includes={"stdio.h","stdint.h"}){putchar(*static_cast<int64_t*>(${p}));}
         }
     }"#;
-    ready(&format!("{source}{trace}"))
+
+/// Use the actual provider declaration and its generated completion adapter.
+fn assert_babi(source: &str, status: i32, trace: &[u8]) {
+    let source = format!("use std::babi; {source}{TRACE}");
+    let mut program = Program::new(parse_file(&source));
+    program.add_module("std", parse_file("")).unwrap();
+    program
+        .add_module(
+            "std::babi",
+            parse_file(include_str!("../stdlib/src/babi/launch.crb")),
+        )
+        .unwrap();
+    let output = run_program(ready_program(program), true);
+    assert_eq!(output.status.code(), Some(status), "{source}: {output:?}");
+    assert_eq!(output.stdout, trace, "{source}");
 }
 
 fn assert_trace(source: &str, status: i32, trace: &[u8]) {
@@ -1058,7 +1082,8 @@ fn generated_bindings_have_only_physical_operands_and_preplanned_cleanup() {
 
 #[test]
 fn inherits_generic_async_method_forwards_the_formal_across_yield() {
-    let output = run(r#"
+    assert_babi(
+        r#"
         #(type:T)
         struct Badge {
             id:i64;
@@ -1069,14 +1094,17 @@ fn inherits_generic_async_method_forwards_the_formal_across_yield() {
                 return Badge<T>::new(self);
             }
         }
-        fn main()i64{
+        async fn application()i64{
             let original=Badge<u8>::new();
-            let next=original.duplicate().join();
+            let next=original.duplicate().await;
             next.id+=1;
             return next.id+original.id-41;
         }
-    "#);
-    assert_eq!(output.status.code(), Some(42), "{output:?}");
+        fn main()i64{let task=babi::spawn(application());return task.join();}
+    "#,
+        42,
+        &[],
+    );
 }
 
 #[test]

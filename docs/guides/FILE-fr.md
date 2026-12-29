@@ -5,7 +5,8 @@
 Importez `std::io::File` pour les opérations bloquantes ou
 `std::io::asyn::File` pour la [version asynchrone](../../stdlib/tests/async_file.crb).
 Les modes et erreurs restent dans `std::io`. Attendez le résultat asynchrone
-avec `.await` dans une fonction asynchrone ou `.join()` en code synchrone.
+avec `.await` dans une fonction asynchrone. Depuis le code synchrone,
+[lancez cette fonction avec Babi](ASYNC_API-fr.md).
 
 `File::open` ouvre un chemin selon le mode demandé. `File::create` permet
 de préciser les permissions. `read` et `write` utilisent la position courante.

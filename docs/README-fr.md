@@ -2,10 +2,11 @@
 
 [English](README.md) · [Premier programme](../README-fr.md) · [Bibliothèque standard](../stdlib/README.md) · [Index des sources](STDLIB.md)
 
-Dans [le premier exemple](../examples/ownership/batch/src/main.crb), le Future prend
-possession du champ `values`. L'appelant garde accès à `bias`. Après `join()`,
-il retrouve les deux champs. Cette séparation permet de décrire ce qu'une
-fonction utilise sans introduire de références dans le code vérifié.
+Le [guide unifié de Corbo](../specs/RULES.md) explique la propriété, les contrats
+et la mémoire. Dans [le premier exemple](../examples/ownership/batch/src/main.crb),
+le Future acquiert seulement `values`. L’appelant peut encore modifier `bias`.
+Après `pending.await`, il retrouve le vecteur. Dans `main`, `join()` récupère le
+résultat de la tâche lancée par Babi.
 
 Pour le compilateur, consultez les [étapes de compilation](stages/README.md),
 les [contrats de retour](../specs/RETURN_CONTRACTS.md) et le
@@ -16,7 +17,7 @@ observées avec cette version.
 | Objectif | Guide |
 | --- | --- |
 | Choisir le compilateur et la bibliothèque | [Installation](COMPILER_REPOSITORY.md) |
-| Comprendre les possessions, affectations et restitutions | [Modèle actuel](guides/CURRENT_MODEL.md) |
+| Comprendre les possessions, affectations et restitutions | [Guide unifié](../specs/RULES.md) |
 | Utiliser un vecteur, un pool ou une table | [Collections](guides/COLLECTIONS_API.md) · [Tables](guides/HASH_MAP-fr.md) |
 | Parcourir des éléments | [Itérateurs](guides/ITERATORS.md) |
 | Découper une chaîne | [Texte UTF-8](guides/UTF8_STRINGS-fr.md) |

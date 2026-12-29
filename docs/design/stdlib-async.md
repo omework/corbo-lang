@@ -44,7 +44,7 @@ when moved into another holder. A helper cannot extend the limit by
 returning that local, even with its own `scope` result marker.
 
 The async helper and `lock()` forward the result directly. The block
-receiving `mutex.lock().await` or `mutex.lock().join()` limits the guard.
+receiving `mutex.lock().await` limits the guard. Use `std::sync::Mutex` for blocking access.
 The mutex must outlive the guard. See [Stage 116](../stages/116-caller-scope.md).
 
 ## Historical scope-bound proposal

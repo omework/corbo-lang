@@ -1,5 +1,7 @@
 # Corbo — Zero Ref : règles fondamentales
 
+> [Guide unifié](RULES.md) · Ce texte définit les sept règles CORE. Le guide réunit ces règles, leurs amendements et la syntaxe actuelle.
+
 Révision du 14 décembre 2026. Ce document remplace le précédent référentiel de propriété. Les exemples et mécanismes d'application sont séparés dans [les implications](RULES_REVISION_IMPLICATIONS.md).
 
 Les effets des opérateurs d’affectation sont amendés par

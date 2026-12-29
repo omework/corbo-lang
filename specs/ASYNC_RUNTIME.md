@@ -186,7 +186,15 @@ invalidates the old identity before storage can be reused.
 An ordinary async call produces a lazy Future. Its caller must be async
 to wait for it with `.await`. Synchronous code can launch work through
 a provider and call `.join()` on the returned task handle. The previous
-local `fetch().join()` rule is superseded. Compiler enforcement is pending.
+local `fetch().join()` rule is superseded. Type analysis rejects such a call,
+including through a generic helper. A custom provider that returns the original
+Future preserves its await-only contract. A provider may expose its own
+nominal handle with a declared method.
+
+An async call creates a Future without driving it. A caller that needs the
+result uses `.await` and is therefore async itself. Continue up the call chain
+until a synchronous caller launches the transferable outer job and joins its
+handle. Neither creating a Future nor discarding it implicitly starts Babi.
 
 In the [Batch example](../examples/ownership/batch/src/main.crb), Babi
 launches `process()`. That task owns the batch and awaits `fill(batch)`

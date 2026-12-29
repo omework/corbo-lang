@@ -374,3 +374,62 @@ fn premature_access_is_distinct_from_an_incomplete_exit_or_a_masked_value() {
     assert!(d["message"].as_str().unwrap().contains("`x`"), "{d}");
     assert_eq!(d["secondary"][0]["message"], "`x` declared here");
 }
+
+fn assert_wait_help(diagnostic: &Value) {
+    let help = diagnostic["suggestions"][0]["message"].as_str().unwrap();
+    for detail in [".await", "async", "babi::spawn", "task handle"] {
+        assert!(help.contains(detail), "{diagnostic}");
+    }
+}
+
+#[test]
+fn ordinary_future_join_reports_the_async_boundary() {
+    for source in [
+        "async fn answer()i64{return 42;}fn main()i64{return answer().join();}",
+        "async fn answer(){}fn main(){let pending=answer();pending.join();}",
+        "async fn completion(){}async fn bad(){completion().join();}fn main(){let work=bad();}",
+        "struct Job{new(){}async fn run(self){}}fn main(){let job=Job::new();job.run().join();}",
+    ] {
+        let diagnostic = report("check", source, "E0303");
+        let message = diagnostic["message"].as_str().unwrap();
+        assert_wait_help(&diagnostic);
+        for detail in ["Future", "join()"] {
+            assert!(message.contains(detail), "{diagnostic}");
+        }
+    }
+    let indirect = report(
+        "check",
+        "async fn answer()i64{return 42;}#(type:F)fn wait(f:retain F)i64{return f.join();}fn main()i64{return wait(answer());}",
+        "E0305",
+    );
+    assert_wait_help(&indirect);
+    assert!(
+        indirect["message"]
+            .as_str()
+            .unwrap()
+            .contains("Future has no `join()`")
+    );
+}
+
+#[test]
+fn synchronous_wait_explains_how_to_propagate_async() {
+    let missing = report(
+        "check",
+        "async fn answer()i64{return 42;}fn direct()i64{return answer();}fn main()i64{return direct();}",
+        "E0305",
+    );
+    let message = missing["message"].as_str().unwrap();
+    assert_wait_help(&missing);
+    for detail in ["Future", "i64"] {
+        assert!(message.contains(detail), "{missing}");
+    }
+
+    let diagnostic = report(
+        "check",
+        "async fn answer()i64{return 42;}fn main()i64{return answer().await;}",
+        "E0305",
+    );
+    let message = diagnostic["message"].as_str().unwrap();
+    assert!(message.contains("async body"), "{diagnostic}");
+    assert_wait_help(&diagnostic);
+}

@@ -155,7 +155,12 @@ pub(crate) struct PendingWait {
     node: NodeId,
     input: Slot,
     output: Slot,
-    required: bool,
+    kind: WaitKind,
+}
+
+enum WaitKind {
+    Await,
+    Join,
 }
 
 pub(crate) fn constrain_waits(
@@ -166,13 +171,17 @@ pub(crate) fn constrain_waits(
     let mut i = 0;
     while i < waits.len() {
         let wait = &waits[i];
-        if let Some(result) = s.graph.future_result(wait.input, &s.types) {
+        if let Some((declaration, result)) = s.graph.future_parts(wait.input, &s.types) {
+            if matches!(wait.kind, WaitKind::Join) {
+                super::future_ops::check_join(s.program, declaration)
+                    .map_err(|message| (wait.node, message))?;
+            }
             s.unify(result, wait.output, wait.node);
             waits.swap_remove(i);
         } else if let Some(ty) = s.graph.resolve(wait.input, &mut s.types)
             && !super::inference::dependent(&s.types, ty)
         {
-            if wait.required {
+            if matches!(wait.kind, WaitKind::Await) {
                 return Err((
                     wait.node,
                     format!("expected a future, found {}", s.type_name(ty)),
@@ -223,7 +232,7 @@ fn deferred_demands(
                 node,
                 input: import(wait.operand.node_id().unwrap()),
                 output: import(node),
-                required: true,
+                kind: WaitKind::Await,
             });
         } else if let Some(call) = syntax.downcast_ref::<ast::CallExpression>()
             && let ast::Expression::Name(name) = &*call.callee
@@ -313,7 +322,7 @@ pub(crate) fn callbacks(
                 node,
                 input,
                 output: expected,
-                required: false,
+                kind: WaitKind::Join,
             });
         }
         let callee = call.callee.node_id().unwrap();

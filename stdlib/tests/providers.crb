@@ -26,10 +26,15 @@ from job {
     return job;
 }
 
-fn main() i64 {
+async fn application(b: retain fetch) i64 {
     let a = babi::spawn(fetch());
-    let b = schedule(fetch());
-    let first = a.join();
-    let second = b.join();
+    let first = a.await;
+    let second = b.await;
     return first+second;
+}
+
+fn main() i64 {
+    let b = schedule(fetch());
+    let task = babi::spawn(application(b));
+    return task.join();
 }

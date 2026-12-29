@@ -14,5 +14,6 @@ fn main() i64 {
     let worker = babi::spawn(task());
     let a = worker.join();
     if a != 21 { return 4; }
-    return application().join();
+    let app = babi::spawn(application());
+    return app.join();
 }

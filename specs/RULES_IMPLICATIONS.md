@@ -1,6 +1,8 @@
 # Corbo — Implications des règles fondamentales
 
-Ce document détaille les conséquences, restrictions et contrats spécifiques associés aux règles de `RULES.md`. Les anciens identifiants servent de références de traçabilité et de cas de test, non de nouvelles règles fondamentales. Les restrictions temporaires et décisions ouvertes ne sont pas des principes permanents.
+> **Archive.** Ce document utilise la numérotation du premier modèle. Voir [les règles actuelles de Corbo](RULES.md).
+
+Ce document détaille les conséquences, restrictions et contrats spécifiques associés aux règles de [RULES_ORIGINAL.md](RULES_ORIGINAL.md). Les anciens identifiants servent de références de traçabilité et de cas de test, non de nouvelles règles fondamentales. Les restrictions temporaires et décisions ouvertes ne sont pas des principes permanents.
 
 ## CORE-01 — Propriété exclusive
 
@@ -184,6 +186,6 @@ Ce document détaille les conséquences, restrictions et contrats spécifiques a
 
 ## Références
 
-- `RULES.md` — règles fondamentales.
+- [RULES_ORIGINAL.md](RULES_ORIGINAL.md) — règles fondamentales.
 - `OWNERSHIP.md` — spécification de propriété.
 - `ERROR_HANDLING.md` — spécification des erreurs.

@@ -8,10 +8,9 @@
 
 | Source | Driver | Completion |
 | --- | --- | --- |
-| `fetch(input).join()` | Calling thread | Consumes the Future and returns its declared result |
 | `fetch(input).await` | Enclosing async activation | Suspends the parent as needed |
 | `babi::spawn(fetch())` | Babi poll pool | Execution handle, consumed by join or await |
-| `babi::spawn_blocking({ return work(); })` | Dedicated blocking worker | Same wait contract |
+| `babi::spawn_blocking({ return work(); })` | Dedicated blocking worker | Completion Future consumed by `.await` |
 | `thread::spawn(work)` | Independent OS thread running a synchronous callable | Consuming join |
 | `schedule(fetch())` in a user package | The provider that accepted this submission | Provider-defined interface |
 
@@ -20,6 +19,36 @@ the same pool. Call `babi::shutdown()` after finishing its jobs. The current
 implementation rejects shutdown with active Babi jobs and treats shutdown as
 terminal for that pool. Explicit OS threads and other provider queues can
 continue. The application chooses a provider at each call site.
+
+## Which results can be joined?
+
+A synchronous caller may create or pass a lazy Future. To consume its result
+locally, the caller must be async and use `.await`. Each waiting caller follows
+the same rule. A synchronous boundary can instead launch a transferable job
+and join the execution handle. No implicit executor is inserted.
+
+[Member selection](../../compiler/src/types/future_ops.rs) checks the saved
+declaration of the generated type against the result of the resolved
+`std::babi::spawn` or `std::thread::spawn` signature. Those signatures expose
+private completion adapters. An ordinary async function, a deferred block
+and the separate `spawn_blocking` completion have no generated `join`.
+A nominal type can still declare its own method. The inference graph carries
+the same declaration alongside the output slot for [generic waits](../../compiler/src/types/demands.rs),
+so forwarding cannot grant a Future the ability to join. These checks run
+before ownership, placement and C++ emission. The shared wait operations
+still consume a valid handle once and preserve the original result binding.
+
+A direct `join()` on an ordinary Future fails member selection with E0303.
+A generic wait that resolves to the same invalid operation fails with
+E0305. E0305 also explains a synchronous `.await` or a call used where
+its completed output was expected. In the latter case the type checker
+compares the expected type with the Future output only after unification
+fails. The [diagnostic tests](../../tests/diagnostics.rs) verify the same
+guidance for the CLI and editor. See the [verification record](../cycles/FUTURE_WAITS.md).
+
+For `pending.await?`, the grammar excludes `await` from the field path of
+the question operand. The parsed await consumes the Future before ordinary
+error propagation examines its result.
 
 ## From syntax to a typed activation
 
@@ -72,7 +101,7 @@ emission even though type resolution and ownership had already succeeded.
 The [partial client](../../stdlib/tests/partial.crb) holds the selected
 Vector through a yield. A write to the sibling succeeds. A competing write
 to the selected Vector [fails validation](../../stdlib/tests/negative/partial_masked.crb).
-After join, indexing and removal use the original backing region.
+After `.await`, indexing and removal use the original backing region.
 
 ## Choosing storage before construction
 

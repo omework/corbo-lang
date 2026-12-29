@@ -114,7 +114,13 @@ impl Diagnostic {
                 break;
             }
         }
-        if d.suggestions.is_empty() && code != E0301 {
+        // The inference callbacks carry prose. Surface their specific wait
+        // guidance as a suggestion instead of generic argument-count advice.
+        use crate::types::future_ops::WAIT_HELP;
+        if let Some(summary) = d.message.strip_suffix(WAIT_HELP) {
+            d.message = summary.trim_end().to_owned();
+            d.help(WAIT_HELP);
+        } else if d.suggestions.is_empty() && code != E0301 {
             d.help(code.explanation())
         }
         d

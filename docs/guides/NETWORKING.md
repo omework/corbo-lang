@@ -19,13 +19,13 @@ returns each I/O result directly.
     let (reader, writer) = stream.split();
     let incoming = reader.read(input.data);
     let outgoing = writer.write(output.data);
-    let sent = outgoing.join()?;
-    let received = incoming.join()?;
+    let sent = outgoing.await?;
+    let received = incoming.await?;
 }
 ```
 
 This fragment assumes distinct initialized byte buffers and a peer that
-replies. Each join consumes one Future. A short transfer is legal. Check the
+replies. Each `.await` consumes one Future inside an async body. A short transfer is legal. Check the
 counts before consuming the buffers. The [async loopback client](../../stdlib/tests/async_tcp_split.crb)
 drives the peer between waits and then reuses the whole stream.
 

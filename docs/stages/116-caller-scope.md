@@ -25,7 +25,7 @@ pub fn get(self, i: read usize) scope A<T>
    comparisons and typed calls carry the same property.
 3. Ownership lowering uses `direct_result` to identify the expression
    going directly to an explicitly scoped destination. A returned call,
-   constructor, variant, `.await` or `.join()` can forward that destination.
+   constructor, variant, `.await` or task-handle `.join()` can forward that destination.
    `limit_received_result` emits the ordinary `Limit` mutation where the
    result is first received for use. A named local already has a limit.
    The same rule applies to the [direct retained inputs](119-string-split.md)
@@ -97,7 +97,7 @@ annotation or backend lifetime check is involved.
 The [async mutex](../../stdlib/src/sync/asyn/mutex.crb) exercises both rules.
 The acquisition helper directly returns the blocking lock result. The
 async method directly returns the awaited helper result. The client
-receives the guard through `.await` or `.join()`. The finalizer releases
+receives the guard through `.await`. The finalizer releases
 the lock when the guard ends. A local mutex cannot supply an escaping
 guard, even on a direct return. No guard is stored in the future frame
 for later relocation. All limits are checked before memory planning.

@@ -4,14 +4,32 @@ Statuses distinguish verified fixes, open implementation gaps and deliberately
 deferred design. A passing frontend check is not a native execution claim. Each
 entry records the affected shared stage; no feature-specific compiler path is a fix.
 
-## Ordinary Future still accepts join
+## Ordinary Future accepted join
 
-**Open, call resolution.** The installed compiler accepts
-`async fn answer() i64 { return 42; } fn main() i64 { return answer().join(); }`.
-The [revised rule](../specs/ASYNC_RUNTIME.md#revised-decision--waiting-on-a-future)
-reserves synchronous joining for task handles. The Batch example and
-partial clients now launch the owner through Babi and await the acquisition
-inside it. Compiler enforcement and migration of other local joins remain open.
+**Resolved in type analysis.** Previously `answer().join()` compiled even if
+`answer` was an ordinary async function. The [wait rule](../specs/ASYNC_RUNTIME.md#revised-decision--waiting-on-a-future)
+now checks the resolved launch result declaration in both direct member
+selection and generic calls. A local Future requires `.await` inside an
+async body. Synchronous code can join Babi and thread handles. See the
+[diagnostics tests](../tests/diagnostics.rs) and [Babi client](../stdlib/tests/babi.crb).
+
+## Ambiguous propagation after awaiting a named Future
+
+**Resolved in the grammar.** In `pending.await?` the question operand
+used to parse as both an await and a field path. The path production now
+excludes `await` like ordinary member access. The [TCP split client](../stdlib/tests/async_tcp_split.crb)
+awaits two named operations with error propagation and reuses the connection.
+
+## Persistent storage for synchronous results across suspension
+
+**Open in memory planning.** Opening a channel with
+`let queue: Channel<i64> = Channel<i64>::open(1)?.return(1);` inside an
+async entry point and then calling `exchange(queue).await` can produce
+E0604 because the successful payload needs storage across suspension.
+The [channel](../stdlib/tests/async_sync.crb) and
+[Windows socket](../stdlib/tests/fixtures/windows/iocp.crb) clients finish
+synchronous setup in `main` and pass the live resources as retained inputs
+to the async entry point. This preserves the frame placement checks.
 
 ## Consolidation checks
 

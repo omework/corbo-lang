@@ -218,8 +218,8 @@ fn forward(value: Data) scope Handle<Data>
 ```
 
 A direct return through an explicitly scoped factory forwards the same
-destination. This includes directly returning the result of `.await` or
-`.join()`. An unmarked return does not forward the destination. Binding
+destination. This includes directly returning the result of `.await` on a
+Future or `.join()` on a launched task handle. An unmarked return does not forward the destination. Binding
 the result to a local first fixes its limit there. Returning that local
 cannot extend the limit. Moving a holder, nesting it or suspending a
 future cannot extend a limit either.

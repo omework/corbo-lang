@@ -1510,6 +1510,15 @@ fn rejects_removed_branch_and_join_annotations() {
 /// order and boundaries, not infer them from an enclosing call string.
 #[test]
 fn async_components_retain_cst_spans_and_postfix_order() {
+    // A named Future followed by .await? cannot also be a field called await.
+    let Expression::Question(named) = expression("pending.await?") else {
+        panic!()
+    };
+    let Expression::Await(wait) = &*named.operand else {
+        panic!()
+    };
+    assert_eq!(name(&wait.operand), "pending");
+
     let Expression::Question(question) = expression("work(1).await?") else {
         panic!()
     };

@@ -593,7 +593,26 @@ pub(crate) fn analyze_context(
                 let prototype = s.types.intern(Type::Future(future)).unwrap();
                 result = s.graph.construct(prototype, children);
             }
-            s.unify(result, s.inputs[&node].slot, node);
+            let expected = s.inputs[&node].slot;
+            let previous_errors = s.errors.len();
+            s.unify(result, expected, node);
+            // Explain a missing wait only when the context expects exactly
+            // this Future's output. Preserve unrelated inference failures.
+            if c.is_async
+                && previous_errors == 0
+                && !s.errors.is_empty()
+                && let Some(output) = s.graph.future_result(result, &s.types)
+                && let Some(ty) = s.graph.resolve(output, &mut s.types)
+                && s.graph.resolve(expected, &mut s.types) == Some(ty)
+            {
+                return Err(vec![error(
+                    node,
+                    CallErrorKind::Value(types::future_ops::wait_error(&format!(
+                        "this async call returns a Future, but its caller expects `{}`",
+                        s.type_name(ty)
+                    ))),
+                )]);
+            }
             if variables
                 .values()
                 .any(|&slot| s.graph.resolve(slot, &mut s.types).is_none())

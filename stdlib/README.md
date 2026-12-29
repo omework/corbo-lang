@@ -144,7 +144,7 @@ items. Applications can implement different reuse policies with the same
 ## Acquiring one field
 
 The [complete Batch example](tests/partial.crb) stores a `Vector<u8>` and
-a status code together. A local Future acquires only the Vector.
+a status code together. In the async caller, a local Future acquires only the Vector.
 
 ```corbo
 async fn fill(batch: Batch{bytes}) {
@@ -157,13 +157,13 @@ async fn fill(batch: Batch{bytes}) {
 let batch = Batch::new();
 let pending = fill(batch);
 batch.status = 1;
-pending.join();
+pending.await;
 let byte = batch.bytes[0];
 ```
 
 Creating the Future masks `bytes` immediately. An attempt to use that field
 before completion fails ownership validation. The sibling `status` remains
-available. Joining restores access to the updated Vector.
+available. Awaiting completion restores access to the updated Vector.
 
 ## Mapping iterator items
 
@@ -187,22 +187,32 @@ enclosing scope and use `it.map_scoped(Handle::new(callback))`.
 ## Babi
 
 Babi is the async provider shipped with Corbo. Its name comes from Abidjan.
-For local execution call `.join()` directly on a fresh Future. It drives
-the computation on the calling thread, including [non-send inputs](tests/executor.crb),
-and returns the declared result.
+Use `.await` on the Future returned by an async call. Each caller that
+waits this way must itself be async. At a synchronous entry point, launch
+the outer job with Babi and join its handle.
 
 ```corbo
+use std::babi;
+
 async fn task() i64 {
     yield;
-    return 42;
+    return 40;
+}
+
+async fn application() i64 {
+    let value = task().await;
+    return value + 2;
 }
 
 fn main() i64 {
-    return task().join();
+    let handle = babi::spawn(application());
+    return handle.join();
 }
 ```
 
-Pass arguments directly, as in [`exchange(queue).join()`](tests/async_sync.crb).
+An ordinary Future has no `join()` method. If an operation temporarily
+acquires a local value, await it inside the task that owns the value.
+See [local restitution](tests/executor.crb) and [channels](tests/async_sync.crb).
 Shared services such as `std::runtime::metrics` keep their existing names.
 Choose the provider at each call site. Babi starts lazily. Use `babi::start()`
 to prepare workers early and `babi::shutdown()` once its jobs have finished.
@@ -219,7 +229,7 @@ fn main() i64 {
 }
 ```
 
-Use `babi::spawn_blocking` for blocking work. A launch requires retained
+Use `babi::spawn_blocking` for blocking work and await its completion Future. A launch requires retained
 send captures. Failure to launch stops the program. A consuming wait returns
 the application's result directly. Dropping a spawned handle waits for
 completion and discards the result, including errors. This can block scope
@@ -296,7 +306,7 @@ fn read_counter(counter: Mutex<i64>) i64 {
 ```
 
 The [async client](tests/async_sync.crb) uses `.await` inside an async
-function and `.join()` in synchronous code. The guard ends in the block
+function and joins the Babi handle in `main`. The guard ends in the block
 that receives it. Returning a named guard or returning a guard from a
 local mutex fails ownership validation with E0403.
 
@@ -324,15 +334,15 @@ A caller can also transfer an existing open file to the async type with
 ## Reading and writing on one TCP connection
 
 With a connected `std::net::asyn::tcp::Connection` and two byte buffers, create both
-operations before waiting. The peer must send data for the read to finish.
+operations in an async body before awaiting either. The peer must send data for the read to finish.
 
 ```corbo
 {
     let (reader, writer) = stream.split();
     let incoming = reader.read(input.data);
     let outgoing = writer.write(output.data);
-    let sent = outgoing.join()?;
-    let received = incoming.join()?;
+    let sent = outgoing.await?;
+    let received = incoming.await?;
 }
 ```
 

@@ -2,7 +2,9 @@
 
 [English](README.md) · [Bibliothèque standard](stdlib/README.md) · [Référence](docs/STDLIB.md) · [Gestion de la mémoire](specs/MEMORY_ALLOCATION.md) · [Spécifications](specs) · [Guides](docs/README-fr.md)
 
-Corbo est un langage expérimental de programmation système. Déplacez la fin d’un bloc et observez ce que le compilateur autorise.
+Corbo est un langage expérimental de programmation système. Une fonction peut prendre possession d’une valeur, la modifier et la rendre automatiquement.
+
+[**Comment fonctionne Corbo**](specs/RULES.md) réunit les sept règles de propriété, la lecture des signatures et la gestion de la mémoire dans un seul guide en anglais. Commencez par ce guide ou essayez directement l’exemple ci-dessous.
 
 ## Une valeur, deux noms, un seul propriétaire actif
 
@@ -1024,7 +1026,7 @@ fn main() {
 
 ## Lire les spécifications
 
-Commencez par les [règles révisées](specs/RULES_REVISION.md), les
+Après le [guide unifié](specs/RULES.md), consultez les [sept règles fondamentales](specs/RULES_REVISION.md), les
 [acquisitions partielles](specs/PARTIAL_RESOURCES.md) et les
 [contrats de retour](specs/RETURN_CONTRACTS.md). Consultez la
 [grammaire](compiler/src/corbo.ebnf), les [étapes du compilateur](docs/stages/README.md)

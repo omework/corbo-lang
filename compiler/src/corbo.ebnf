@@ -897,7 +897,7 @@ index_access
 
 place_expression
     = ( (NAME - (RESERVED_NAME | "self")) | SELF ),
-      { (DOT, (NAME - RESERVED_NAME)) | index_access };
+      { (DOT, (NAME - (RESERVED_NAME | "await"))) | index_access };
 
 indexed_place_expression
     = ( (NAME - (RESERVED_NAME | "self")) | SELF ), { DOT, (NAME - RESERVED_NAME) },

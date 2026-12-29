@@ -1,5 +1,7 @@
 # Corbo — Ownership Validation
 
+> **Historical design.** Start with [the current language rules](RULES.md) and [validation process](OWNERSHIP_VALIDATION_PROCESS.md).
+
 **Status:** Initial design specification — exclusivity and representation.
 
 This document specifies the compiler-side ownership state representation and

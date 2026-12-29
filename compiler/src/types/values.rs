@@ -325,7 +325,10 @@ pub(crate) fn constrain(
                 parent = s.program.parent(p);
             }
             if !asynchronous {
-                return Err((node, "await requires an async body".into()));
+                return Err((
+                    node,
+                    super::future_ops::wait_error("await requires an async body"),
+                ));
             }
             if !matches!(s.inputs[&node].kind, InputKind::Linked(_)) {
                 if let Some(result) = s.graph.future_result(s.inputs[&operand].slot, &s.types) {
