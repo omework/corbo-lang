@@ -86,7 +86,7 @@ impl ReturnSource {
 pub struct ReturnContract {
     /// Input whose existing masks constrain a distinct result. Receiver counts as input zero.
     pub inherits: Option<usize>,
-    /// A fresh result belongs to the immediate caller's current activation.
+    /// The first scope to receive the result for use limits its lifetime.
     /// This property travels with function values and specialized signatures.
     pub caller_scoped: bool,
     pub alternatives: Vec<Vec<ReturnSource>>,

@@ -554,6 +554,7 @@ fn physical_lifetime_reader_keeps_masked_storage_and_conditional_coexistence_exa
     let descriptors = std::sync::Arc::new(vec![]);
     let body = GuardedBodyProof {
         materialized_constants: Default::default(),
+        destructions: Default::default(),
         identity_namespace: f.ids.namespace(),
         models: vec![],
         loop_closures: vec![],

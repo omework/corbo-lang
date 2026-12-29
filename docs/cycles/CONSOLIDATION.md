@@ -55,7 +55,10 @@ both starts before allowing unit 1 to finish. Unit 0 still waits for unit 1
 to finish, preserving the failure-order test. The three parallel tests passed
 six consecutive runs. The production worker pool is unchanged.
 
-## Existing async mutex failure
+## Async mutex failure at consolidation
+
+The [scope revision](../stages/116-caller-scope.md#receiving-a-scoped-result)
+subsequently resolved this failure. The counts above record the merge baseline.
 
 [The pre-merge baseline](STDLIB_62558B6.md) recorded E0403 in
 [Mutex.lock](../../stdlib/src/sync/asyn/mutex.crb#L26). The same client

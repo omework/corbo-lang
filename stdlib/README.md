@@ -295,9 +295,10 @@ fn read_counter(counter: Mutex<i64>) i64 {
 }
 ```
 
-> **Known issue in 62558b6** — The compiler rejects the following async
-> example with E0403 when `lock()` forwards the scoped guard. The blocking
-> example above passes. See the [reproducer](tests/async_sync.crb).
+The [async client](tests/async_sync.crb) uses `.await` inside an async
+function and `.join()` in synchronous code. The guard ends in the block
+that receives it. Returning a named guard or returning a guard from a
+local mutex fails ownership validation with E0403.
 
 ```corbo
 use std::sync::asyn::Mutex;

@@ -65,7 +65,7 @@ E0309 Types "A send contract applies to the complete stored value, including fie
 E0310 Types "A required feature is missing or incompatible. Compare the receiver, parameter contracts, parameter types and return type with the requirement.";
 E0401 Ownership "The previous owner no longer has the value. After `consume(item)` with a retain parameter, using `item` again is invalid. Use it before the transfer, or explicitly clone it before transfer if the type supports cloning.";
 E0402 Ownership "A live acquisition can hide a value or one of its components. Put the temporary owner in a smaller block and use the original after restitution.";
-E0403 Ownership "A scoped value cannot outlive its permitted scope. Keep its uses inside that scope and check what the result carries.";
+E0403 Ownership "Keep the value in the block that first receives it. A scoped method result must end before its receiver. A direct scoped return can forward a fresh result, but cannot extend a local binding.";
 E0404 Ownership "A definitive acquisition cannot discard an outstanding restitution obligation. Return the temporary value to its owner before transferring it permanently.";
 E0405 Ownership "A temporary acquisition requires a valid restitution destination. An independent fresh result has no previous owner to restore.";
 E0406 Ownership "The selected regions may overlap. Use provably disjoint regions or finish the first acquisition before starting the next.";

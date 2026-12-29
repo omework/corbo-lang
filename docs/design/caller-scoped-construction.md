@@ -5,8 +5,8 @@ and [STD-075](../ISSUES.md#std-075--stringsplit-cannot-return-its-newly-construc
 
 ## What the caller owns
 
-When a function returns `scope T`, its caller's current scope limits the
-fresh result. A fresh constructor used directly as a retained argument of
+When a function returns `scope T`, the first scope to receive the result
+for use limits it. A fresh result used directly as a retained argument of
 that result constructor may use the same limit. Apply the rule along the
 direct chain of retained constructions. Every acquired target must still
 outlive its holder. A return annotation must still account for each source.
@@ -49,8 +49,10 @@ return StringSplit::new(handle, SplitState::new(separator));
 
 This version must still fail. The local already has a creation limit.
 Passing it with `retain` cannot change that limit. The same restriction
-applies to a handle obtained from another factory. An ordinary argument,
-a local target, or a call without a scoped result gains no extra lifetime.
+applies to a named handle obtained from a factory. A direct call such as
+`return Parts::new(wrap(self.bytes));` forwards the destination when
+`wrap` declares a scoped result. A local target or an ordinary non-retained
+argument gains no extra lifetime.
 
 ## Points to challenge
 

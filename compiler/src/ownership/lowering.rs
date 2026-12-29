@@ -52,8 +52,8 @@ pub(super) struct Lowerer<'a> {
     next_slot: usize,
     construction: Option<Value>,
     caller_scoped: bool,
-    /// Only the root expression of a fresh result uses caller storage.
-    /// A named local and nested operands retain their original scope limits.
+    /// Expression whose result goes directly to the receiving scope. This
+    /// never changes limits already installed on a value or its contents.
     direct_result: Option<NodeId>,
     loops: Vec<LoopTarget>,
     rhs_mutations: BodyRhsMutations,
@@ -710,6 +710,15 @@ impl<'a> Lowerer<'a> {
         self.depth -= 1;
         Ok(())
     }
+
+    /// A direct return forwards the destination. All other uses, including
+    /// naming a temporary before returning it, fix the limit in this activation.
+    fn limit_received_result(&mut self, node: NodeId, place: Place) {
+        if self.direct_result != Some(node) {
+            self.emit(node, FlowInstruction::Limit(place));
+        }
+    }
+
     fn result_expr(&mut self, expr: &ast::Expression) -> Result<Value, ValidationError> {
         let saved = self.direct_result;
         self.direct_result = self.caller_scoped.then(|| id(expr));
@@ -937,8 +946,8 @@ impl<'a> Lowerer<'a> {
                     .is_some_and(|s| s.kind == crate::symbol::SymbolKind::Variant)
                 {
                     let value = self.fresh(n, ty)?;
-                    if self.types.is_scoped(ty) && self.direct_result != Some(n) {
-                        self.emit(n, FlowInstruction::Limit(value.place.clone()));
+                    if self.types.is_scoped(ty) {
+                        self.limit_received_result(n, value.place.clone());
                     }
                     self.emit(
                         n,
@@ -1374,9 +1383,7 @@ impl<'a> Lowerer<'a> {
         let fields =
             self.lower_call_arguments(c, &saved, &contracts, ty, &mut arguments, &mut cleanup)?;
         let result = self.invoke_typed(n, &saved, arguments, cleanup, descriptor, ty)?;
-        if self.direct_result != Some(n) {
-            self.limit_result_fields(n, &result, fields);
-        }
+        self.limit_result_fields(n, &result, fields);
         Ok(result)
     }
 
@@ -1420,23 +1427,9 @@ impl<'a> Lowerer<'a> {
                 .map(|p| p.contract)
                 .or_else(|| contracts.get(i).copied())
                 .unwrap_or(TEMP);
-            // Only freshly constructed, retained inputs share the result's
-            // creation scope. A local or another factory's result retains its
-            // original limit even when passed to the same constructor.
-            let value_node = id(&arg.value);
-            let direct_child = returned_constructor
-                && contract.retain
-                && matches!(arg.value, ast::Expression::Call(_))
-                && self
-                    .context
-                    .and_then(|body| body.calls.get(value_node))
-                    .or_else(|| self.program.call_types().get(value_node))
-                    .is_some_and(|call| {
-                        self.program
-                            .signatures()
-                            .constructor_at(call.declaration)
-                            .is_some()
-                    });
+            // Forward only the direct expression. A prior binding already
+            // carries its own limit and cannot be promoted by this constructor.
+            let direct_child = returned_constructor && contract.retain;
             let v = if direct_child {
                 self.result_expr(&arg.value)?
             } else {
@@ -1478,7 +1471,7 @@ impl<'a> Lowerer<'a> {
         address_fields: Vec<(Component, TypeId)>,
     ) {
         for (field, _) in address_fields {
-            self.emit(n, FlowInstruction::Limit(result.place.component(field)));
+            self.limit_received_result(n, result.place.component(field));
         }
     }
 
@@ -1594,15 +1587,13 @@ impl<'a> Lowerer<'a> {
                 .return_contract
                 .as_ref()
                 .is_some_and(|c| c.caller_scoped);
-        if scoped_call
-            || (self.direct_result != Some(n)
-                && self.types.is_scoped(ty)
-                && self.program.node(saved.declaration).is_some_and(|node| {
-                    node.as_any().is::<ast::ConstructorDefinition>()
-                        || node.as_any().is::<ast::EnumVariant>()
-                }))
-        {
-            self.emit(n, FlowInstruction::Limit(Place::whole(output)));
+        let scoped_construction = self.types.is_scoped(ty)
+            && self.program.node(saved.declaration).is_some_and(|node| {
+                node.as_any().is::<ast::ConstructorDefinition>()
+                    || node.as_any().is::<ast::EnumVariant>()
+            });
+        if scoped_call || scoped_construction {
+            self.limit_received_result(n, Place::whole(output));
         }
         Ok(Value {
             place: Place::whole(output),

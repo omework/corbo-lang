@@ -20,13 +20,14 @@ fn region_binding<'a>(
 }
 
 pub(super) fn close(
+    program: &Program,
     effects: &mut EffectTable,
     types: &crate::types::TypeTable,
     bodies: &HashMap<BodyKey, BodyOwnership>,
     bindings: &[ResolvedCallProofBinding],
     identities: &OwnershipIdentities,
 ) -> Result<(), (BodyKey, NodeId, ValidationError)> {
-    let guarded = guarded::close(effects, types, bodies, bindings, identities)?;
+    let guarded = guarded::close(program, effects, types, bodies, bindings, identities)?;
     for (key, body) in bodies {
         let mut required = BTreeSet::new();
         for step in &body.proof.steps {

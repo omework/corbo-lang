@@ -10,9 +10,10 @@ puis retourne `Option::None`.
 
 Avec `std::sync::Mutex`, `mutex.clone()` partage le même entier protégé.
 Pour les envois et réceptions asynchrones, importez
-`std::sync::asyn::channel::Channel`. Le compilateur actuel refuse le retour
-de la garde de `std::sync::asyn::Mutex` avec E0403.
-Voir le [rapport](../cycles/CONSOLIDATION.md).
+`std::sync::asyn::channel::Channel`. Avec `std::sync::asyn::Mutex`, utilisez
+`mutex.lock().await` dans une fonction asynchrone ou `mutex.lock().join()`
+dans une fonction synchrone. La garde doit rester dans le bloc qui la
+reçoit et prendre fin avant le mutex.
 
 Une garde de mutex maintient l'accès jusqu'au nettoyage. Utilisez
 `get()` et `set(value)` dans sa portée. Les deux API acceptent actuellement

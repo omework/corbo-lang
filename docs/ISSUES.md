@@ -11,9 +11,54 @@ declaration addresses. The simulated native compiler synchronizes both worker
 starts before it permits completion. See [the reproduction and verification
 record](cycles/CONSOLIDATION.md#compiler-regression-tests).
 
-**Open.** Returning the scoped guard through the async mutex helper fails
-ownership validation with E0403. See [the standalone client](../stdlib/tests/async_sync.crb)
-and [the pre-merge baseline](cycles/STDLIB_62558B6.md#open-issue-with-async-locking).
+### Scoped async guard forwarding
+
+**Resolved in ownership validation.** The [pre-merge client](cycles/STDLIB_62558B6.md#open-issue-with-async-locking)
+failed with E0403 because both the helper's direct call and the async
+method's direct await fixed the result limit before the guard reached
+its receiving block. The shared `Limit` mutation now uses that block.
+The [standalone client](../stdlib/tests/async_sync.crb) exercises both
+`.join()` and `.await`. The package suite also suspends with a live guard
+and acquires the same mutex again after cleanup. The target matrix emitted
+all 90 C++ outputs, including this client on Linux and Windows for both
+x86_64 and aarch64. The native run used macOS arm64.
+
+**Receiver safety.** Forwarding a fresh result alone would allow
+`let m = Mutex<i64>::new(42); return m.lock().await;` in a scoped
+factory. The existing guarded call equations carry receiver constraints
+through actual result bindings. They reject that
+[local receiver](../stdlib/tests/negative/async_sync_receiver_escape.crb)
+and still reject a [named local guard](../stdlib/tests/negative/async_sync_guard_escape.crb).
+The ownership test `scoped_receiver_endings_follow_helper_inputs_and_branch_guards`
+also distinguishes replacing a field through a helper from mutating its
+contents. See [Stage 116](stages/116-caller-scope.md).
+
+### Replacement placement outside scoped returns
+
+**Open, memory planning.** While isolating receiver replacement, these
+two reduced checks each gave E0603 without a scoped type or a method.
+
+```corbo
+struct Owner { new() {} }
+
+fn change(o: Owner) { o = Owner::new(); }
+fn main() { let o = Owner::new(); change(o); }
+```
+
+```corbo
+struct Owner { new() {} }
+
+fn change(flag: read bool) {
+    let o = Owner::new();
+    if flag {} else { o = Owner::new(); }
+    o = Owner::new();
+}
+fn main() { change(true); }
+```
+
+The first example rebinds a temporary formal and restores the original
+value. It differs from replacing an owned field. The cause of the planning
+failure remains open. This revision leaves placement unchanged.
 
 ## OWN-015 — Conditional storage still executes complete ownership cases
 

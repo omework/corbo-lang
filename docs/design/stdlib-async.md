@@ -43,8 +43,9 @@ constructs a fresh guard for its caller. A local guard keeps that limit
 when moved into another holder. A helper cannot extend the limit by
 returning that local, even with its own `scope` result marker.
 
-The current async implementation fails when forwarding the guard. See
-[verification](../cycles/CONSOLIDATION.md) for reproduction steps.
+The async helper and `lock()` forward the result directly. The block
+receiving `mutex.lock().await` or `mutex.lock().join()` limits the guard.
+The mutex must outlive the guard. See [Stage 116](../stages/116-caller-scope.md).
 
 ## Historical scope-bound proposal
 

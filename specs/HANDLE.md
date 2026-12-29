@@ -173,10 +173,10 @@ The body must still establish the actual target and its restitution chain.
 
 ## Creation scope and scope limit
 
-The creation scope determines normal local destruction. The scope limit is
-the outermost active scope a value may reach. A directly `scope` instance
-gets its limit at its creation site. A move preserves that limit. A holder
-inherits the limits of the values it contains, transitively.
+The creation scope determines normal local destruction. The scope limit
+is the outermost active scope a value may reach. For a directly forwarded
+result, the destination is its creation scope. A move preserves an existing
+limit. A holder inherits its contents' limits transitively.
 
 ```text
 S0  file is available here before S1 starts
@@ -200,25 +200,39 @@ reachable branch.
 
 ### Returning a fresh holder
 
-A result marker gives a factory one explicit destination for creation.
+A type marked `scope` limits every instance. A result marked `scope T`
+limits this result even when T itself has no marker. Both functions and
+methods may declare it. The limit is the scope that first receives the
+value for use. Cleanup must finish by the end of that scope.
 
 ```corbo
 fn wrap(value: Data) scope Handle<Data>
     from value {
     return Handle::new(value);
 }
+
+fn forward(value: Data) scope Handle<Data>
+    from value {
+    return wrap(value);
+}
 ```
 
-Here the immediate caller's active scope limits the new handle. The annotation
-identifies the acquired input. Both checks apply. The factory cannot make a
-local target survive, promote a previously created holder, or pass on another
-call's limited result for an additional level. A holder stored in an outer
-object still limits that object.
+A direct return through an explicitly scoped factory forwards the same
+destination. This includes directly returning the result of `.await` or
+`.join()`. An unmarked return does not forward the destination. Binding
+the result to a local first fixes its limit there. Returning that local
+cannot extend the limit. Moving a holder, nesting it or suspending a
+future cannot extend a limit either.
+
+A scoped method result must also end before its receiver dies. This
+constraint alone grants no access to the receiver and does not mask it.
+Acquisition clauses such as `from value` apply independently. A factory
+cannot make a local target survive by returning its handle.
 
 The [nested construction amendment](../docs/design/caller-scoped-construction.md)
-is **approved, to be challenged**. It lets
-a fresh constructor passed directly to a retained parameter of the returned
-constructor share the caller's scope limit. Existing values keep their limits.
+is **approved, to be challenged**. A fresh result passed directly into
+a retained constructor input can share the destination of the returned
+holder. Existing values keep their limits.
 
 The standard pool follows the same contract with an indexed source. Ending
 its `A<T>` restores the selected item in place. The pool retains the initialized
@@ -233,7 +247,7 @@ in the current active scope or an enclosing one.
 
 - The acquisition masks the previous owner. While masked, it cannot
   destroy or replace the acquired value, even through an enclosing object.
-- The handle cannot survive its creation scope. Moving it into a holder
+- The handle cannot survive the scope that first receives it. Moving it into a holder
   carries the same limit, including through a retained argument or an
   explicit return. Ending the original handle label does not end the
   acquisition if the handle itself moved.
@@ -321,8 +335,9 @@ pub struct Handle: scope !send {
    unchecked code can initialize or inspect its address. Preserve its
    resolved origin across moves. The current C++ block-local constant
    pointer alone cannot enforce this across calls.
-3. Use the constructor call site's active scope as the limit of the new
-   instance. Validate the stored address against the actual argument's
+3. Use the receiving activation as the limit of a fresh instance.
+   Direct construction for a scoped return forwards that destination.
+   Validate the stored address against the actual argument's
    temporary acquisition and the declared `from value` relationship.
    On successful construction transfer that acquisition to the handle.
    This prevents premature restitution at constructor exit. On failure
@@ -350,7 +365,7 @@ limit by the actual activation in the appropriate body and invocation.
 
 ```text
 per value, under its existing guard
-    own limit          optional creation activation
+    own limit          optional first receiving activation
     effective limit    own limit combined with live component limits
 
 per handle identity
@@ -364,7 +379,7 @@ or traversing the target as an inline child.
 
 | Mutation | State change |
 | --- | --- |
-| Create handle | Acquire the source, push its new active owner and bind the fresh handle to that position and current activation in one transaction. |
+| Create handle | Acquire the source, push its new active owner and bind the fresh handle to that position. Establish the activation limit on receipt. |
 | Move or retain | Transfer the handle identity and preserve its limit and acquisition. |
 | Install or replace | Check the destination, update affected holders and preserve the original source guards. |
 | Return | Check the receiving activation against the effective limit and the live restitution origin before transferring the binding. |

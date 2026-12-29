@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+use std::sync::asyn::Mutex;
+use std::sync::MutexGuard;
+
+async fn escape() scope MutexGuard<i64> {
+    let mutex = Mutex<i64>::new(42);
+    return mutex.lock().await;
+}
+
+fn main() i64 {
+    let guard = escape().join();
+    return guard.get();
+}

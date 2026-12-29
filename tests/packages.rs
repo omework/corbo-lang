@@ -2091,7 +2091,7 @@ mod scoped_handles {
     }
 
     #[test]
-    fn caller_scope_reaches_only_fresh_retained_constructors() {
+    fn caller_scope_reaches_direct_retained_constructors_and_factories() {
         let source = include_str!("../docs/reproducers/std-string-split/factory.crb");
         execute(source, &[]);
 
@@ -2112,7 +2112,7 @@ mod scoped_handles {
         );
         let other = source.replace(direct, "return Parts::new(wrap(self.bytes));")
             + "fn wrap(v:read [u8]) scope Handle<[u8]> from v{return Handle<[u8]>::new(v);}";
-        reject(&other, "E0403");
+        execute(&other, &[]);
         reject(&source.replace(") scope Parts", ") Parts"), "E0403");
         reject(
             &source.replace("if first[0]", "first[0]=1; if first[0]"),
@@ -2152,12 +2152,95 @@ mod scoped_handles {
     }
 
     #[test]
+    fn direct_scoped_returns_use_the_first_receiving_scope() {
+        for marker in ["", ":scope"] {
+            let header = format!(
+                "struct Ticket{marker}{{n:i64;new(){{self.n=42;}}}}
+                 fn make()scope Ticket{{return Ticket::new();}}
+                 fn forward()scope Ticket{{return make();}}
+                 async fn fetch()scope Ticket{{yield;return forward();}}
+                 async fn relay()scope Ticket{{return fetch().await;}}
+                 fn take()scope Ticket{{return relay().join();}}"
+            );
+            execute(
+                &format!("{header}fn main()i64{{let t=take();let n=t.n;return n;}}"),
+                &[],
+            );
+            for body in [
+                "fn fail()scope Ticket{let t=forward();return t;}fn main(){let x=fail();}",
+                "async fn fail()scope Ticket{let t=fetch().await;return t;}fn main(){let x=fail().join();}",
+                "fn main(){let x=make();{x=forward();}}",
+            ] {
+                reject(&format!("{header}{body}"), "E0403");
+            }
+        }
+    }
+
+    #[test]
+    fn scoped_results_keep_receiver_limits_without_masking() {
+        let header = "
+            struct Ticket{new(){}}
+            struct Owner{
+                new(){}
+                fn ticket(self)scope Ticket{return Ticket::new();}
+                fn answer(self)i64{return 42;}
+            }
+            fn relay(o:Owner)scope Ticket{return o.ticket();}
+            fn pass(o:Owner)scope Ticket{return relay(o);}
+        ";
+        execute(
+            &format!("{header}fn main()i64{{let o=Owner::new();let t=pass(o);return o.answer();}}"),
+            &[],
+        );
+        for body in [
+            "fn fail()scope Ticket{let o=Owner::new();return o.ticket();}fn main(){let t=fail();}",
+            "fn fail()scope Ticket{let o=Owner::new();return pass(o);}fn main(){let t=fail();}",
+            "fn main(){let t=Owner::new().ticket();}",
+            "fn main(){let o=Owner::new();let t=o.ticket();o=Owner::new();}",
+            "fn main(){let o=Owner::new();let t=pass(o);o=Owner::new();}",
+        ] {
+            reject(&format!("{header}{body}"), "E0403");
+        }
+    }
+
+    #[test]
+    fn async_mutex_guard_can_be_received_but_cannot_outlive_a_local_mutex() {
+        execute(include_str!("../stdlib/tests/async_sync.crb"), &[]);
+        execute(
+            r#"
+            use std::sync::asyn::Mutex;
+            async fn locked() i64 {
+                let mutex = Mutex<i64>::new(41);
+                {
+                    let guard = mutex.lock().await;
+                    yield;
+                    guard.set(42);
+                }
+                let again = mutex.lock().await;
+                return again.get();
+            }
+
+            fn main() i64 { return locked().join(); }
+            "#,
+            &[],
+        );
+        reject(
+            include_str!("../stdlib/tests/negative/async_sync_guard_escape.crb"),
+            "E0403",
+        );
+        reject(
+            include_str!("../stdlib/tests/negative/async_sync_receiver_escape.crb"),
+            "E0403",
+        );
+    }
+
+    #[test]
     fn caller_scope_does_not_promote_existing_limits_or_local_targets() {
         let header = "struct X:scope{new(){}}fn make()scope X{return X::new();}";
         for body in [
             "fn fail()X{return make();}fn main(){let x=fail();}",
             "fn fail()scope X{let x=X::new();return x;}fn main(){let x=fail();}",
-            "fn fail()scope X{return make();}fn main(){let x=fail();}",
+            "fn fail()scope X{let x=make();return x;}fn main(){let x=fail();}",
             "fn main(){let x=X::new();{x=make();}}",
         ] {
             reject(&format!("{header}{body}"), "E0403");

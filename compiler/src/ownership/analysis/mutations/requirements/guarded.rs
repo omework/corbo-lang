@@ -2,6 +2,7 @@
 //! checked once. This solver substitutes Boolean entry facts at call edges;
 //! it never interprets an instruction, changes an owner stack, or forms worlds.
 use super::*;
+mod scoped;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn guard_error(error: GuardError) -> ValidationError {
@@ -167,6 +168,7 @@ impl Equations {
 }
 
 pub(super) fn close(
+    program: &Program,
     effects: &EffectTable,
     types: &crate::types::TypeTable,
     bodies: &HashMap<BodyKey, BodyOwnership>,
@@ -176,6 +178,7 @@ pub(super) fn close(
     let mut equations = Equations::default();
     let mut writes: HashMap<BodyKey, BTreeMap<InputRegion, GuardId>> = HashMap::new();
     let mut insertions = HashMap::new();
+    let mut scopes = scoped::Requirements::new(program, bodies);
     for (key, body) in bodies {
         let result = (|| -> Result<_, ValidationError> {
             let mut input_variables = BTreeSet::new();
@@ -191,6 +194,7 @@ pub(super) fn close(
                 input_variables.extend(equations.arena.support(guard).map_err(guard_error)?);
             }
             equations.inputs.insert(key.clone(), input_variables);
+            scopes.register(&mut equations, body, ids)?;
             let mut local = BTreeMap::new();
             for (input, write, guard) in
                 body.proof.input_access_requirements(ids, types, effects)?
@@ -260,7 +264,8 @@ pub(super) fn close(
                         .map(|(input, guard)| (input.clone(), *guard, true)),
                 )
                 .collect::<Vec<_>>();
-            let mut changed = false;
+            let mut changed = scopes.apply(&mut equations, binding, caller, callee, ids)
+                .map_err(fail)?;
             for (input, guard, growth) in requirements {
                 let guard = equations
                     .apply(binding, caller, callee, guard)
@@ -368,6 +373,7 @@ pub(super) fn close(
             }
         }
     }
+    scopes.verify(&mut equations)?;
     let guards = equations.arena.save_proof();
     Ok(writes
         .into_iter()

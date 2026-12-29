@@ -36,10 +36,9 @@ snapshot contract and share the same scanner.
 ## Compiler path
 
 1. Existing syntax and saved call resolution identify the returned constructor,
-   each argument's constructor declaration and the formal's `retain` flag.
-   Ownership lowering propagates the direct result context only down those
-   edges of a `scope` return. A named local, an ordinary helper call or a
-   non-retained argument keeps its normal creation limit.
+   its direct arguments and each formal's `retain` flag. A scoped factory
+   can forward a fresh result into that retained destination. A named
+   local or a non-retained argument keeps its existing limit.
 2. For a single declared source and one typed address, the saved call binding
    records the full path of inline struct fields from the result to the
    address. Applying the contract installs the acquisition in that field.
@@ -62,7 +61,7 @@ python3 stdlib/tests/run.py --compiler target/debug/corboc string_split split sp
 
 The [factory](../reproducers/std-string-split/factory.crb) isolates the rule
 from std text processing. Package tests exercise multiple retained layers,
-mutable targets, rejected local and forwarded handles, and rejected local
+mutable targets, accepted direct factory calls, rejected local handles and local
 targets. The [native client](../../stdlib/tests/string_split.crb) compares
 piece addresses and capacities, covers UTF-8, adjacent and trailing delimiters,
 and stops early on a named range. Negative clients check masked source use,

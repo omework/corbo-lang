@@ -339,6 +339,7 @@ impl OwnershipAnalyzer {
         // No scope state, argument or insertion is replayed here.
         loop {
             requirements::close(
+                program,
                 &mut prepared.effects,
                 &prepared.types,
                 &bodies,
@@ -893,6 +894,45 @@ mod tests {
             .unwrap();
         assert!(OwnershipAnalyzer::new().resolve(&mut program).is_err());
         assert!(program.ownership().is_none());
+    }
+
+    #[test]
+    fn scoped_receiver_endings_follow_helper_inputs_and_branch_guards() {
+        let header = "
+            struct Ticket { new(){} }
+            struct Owner {
+                n: i64;
+                new() { self.n = 0; }
+                fn ticket(self) scope Ticket { return Ticket::new(); }
+            }
+            struct Holder { owner:Owner; new(){self.owner = Owner::new();} }
+            fn issue(o:Holder) scope Ticket { return o.owner.ticket(); }
+            fn replace(o:Holder, flag:read bool) { if flag { o.owner = Owner::new(); } }
+            fn update(o:Holder, flag:read bool) { replace(o, flag); }
+        ";
+        for (body, valid) in [
+            ("let t = issue(o); o.owner.n = 1;", true),
+            ("let t = issue(o); let other = Holder::new(); update(other, true);", true),
+            ("{ let t = issue(o); } update(o, true);", true),
+            ("let t = issue(o); update(o, false);", true),
+            ("let t = issue(o); update(o, true);", false),
+            ("let t = issue(o); let moved = t; update(o, true);", false),
+            ("let t = issue(o); { let moved = t; } update(o, true);", true),
+        ] {
+            let source = format!("{header}fn main() {{ let o = Holder::new(); {body} }}");
+            let mut program = super::super::super::integration_tests::typed(&source);
+            let result = OwnershipAnalyzer::new().resolve(&mut program);
+            if valid {
+                assert!(result.is_ok(), "{body}: {result:?}");
+            } else {
+                let errors = result.expect_err(body);
+                assert!(
+                    errors.iter().any(|e| matches!(e.error, ValidationError::ScopedEscape)),
+                    "{body}: {errors:?}"
+                );
+            }
+            assert_eq!(program.ownership().is_some(), valid);
+        }
     }
 
     #[test]

@@ -153,6 +153,9 @@ pub struct GuardedBodyProof {
     pub storage: GuardedStorage,
     pub key: crate::body_typer::BodyKey,
     pub root_returns: Vec<usize>,
+    /// Indices into the existing event list. Use the original destruction
+    /// point and guard without replaying the other actions of this body.
+    pub(crate) destructions: std::sync::Arc<[usize]>,
     pub entry: EntryResources,
     pub predicates: Vec<ValuePredicateOrigin>,
     pub continuing: GuardId,
@@ -177,6 +180,7 @@ pub struct GuardedProofRecorder {
     calls: Vec<GuardedCallResource>,
     pending_calls: Vec<usize>,
     root_returns: Vec<usize>,
+    destructions: Vec<usize>,
     cleanups: Vec<GuardedCleanupResource>,
     pending_cleanups: Vec<usize>,
     suspensions: Vec<GuardedSuspension>,
@@ -242,6 +246,9 @@ impl GuardedProofRecorder {
             other => GuardedWitness::Flow(other),
         };
         if let GuardedWitness::Action(action) = &witness {
+            if action.kind == ActionKind::Destroy {
+                self.destructions.push(self.events.len());
+            }
             if action.kind == ActionKind::SaveSelection
                 && let Some(&call) = self.pending_calls.last()
             {
@@ -528,6 +535,7 @@ impl GuardedProofRecorder {
             storage,
             key: execution.key,
             root_returns: self.root_returns,
+            destructions: self.destructions.into(),
             entry,
             predicates: execution.predicates,
             continuing: execution.continuing,

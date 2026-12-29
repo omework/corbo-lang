@@ -141,7 +141,7 @@ pub struct OutputProjectionBinding {
     pub path: Vec<Component>,
 }
 
-fn regions(
+pub(in crate::ownership) fn regions(
     proof: &GuardedBodyProof,
     event: &ProofEventRef,
 ) -> Result<

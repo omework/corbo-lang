@@ -9,6 +9,7 @@ pub use inputs::{BoundValue, InputRegionBinding};
 mod predicates;
 pub use predicates::{ActualInputPredicate, InputPredicateBinding, InputPredicateKind};
 mod outputs;
+pub(super) use outputs::regions as result_regions;
 mod requirements;
 pub use outputs::{OutputOrigin, OutputProjectionBinding, OutputRegionBinding};
 
