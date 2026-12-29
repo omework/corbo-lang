@@ -55,7 +55,8 @@ pub use assignment::{AssignmentEvent, EvolvingAssignment};
 pub use callable::{EvolvingBodyEntry, EvolvingCallEntry, EvolvingCallReturn};
 pub use cancellation::{CancellationEvent, EvolvingCancellation};
 pub use creation::{EvolvingAction, EvolvingTransition};
-pub use declared_returns::{DeclaredReturnChoice, DeclaredReturnChoices};
+#[cfg(test)]
+use declared_returns::DeclaredReturnChoices;
 pub use ending_instruction::{EndingInstructionEvent, EvolvingEndingInstruction};
 pub use evaluated::EvaluatedReceiver;
 pub use finalization::{EvolvingFinalization, FinalizationEvent};

@@ -404,7 +404,7 @@ impl LocalQuery<'_, '_> {
         Ok(member)
     }
 }
-position_queries!(LocalQuery<'_, '_>);
+position_queries!(LocalQuery<'_, '_>, IdentityLookup, HashSet<TypeId>);
 
 /// Context changes split cached query intervals without copying any state.
 pub(super) struct Changes {

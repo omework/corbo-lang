@@ -23,7 +23,7 @@ impl OwnershipAnalyzer {
         let report = |declaration, node, error| ownership_error(program, declaration, node, error);
         let mut prepared = prepare(program, &report)?;
         prepared.effects.generate_finalizers(&prepared.shapes);
-        let roots = super::super::levels::LevelDraft::roots(program, &prepared.keys);
+        let roots = super::super::levels::CallableLevels::roots(program, &prepared.keys);
         let mut levels = CallableLevels::new(prepared.keys.iter().cloned(), roots)
             .map_err(|error| vec![report(None, None, CallableLevels::error(error))])?;
         let mut result = StateOwnershipValidation::default();

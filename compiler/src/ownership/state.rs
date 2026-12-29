@@ -113,6 +113,7 @@ impl OwnerStack {
         Some(self.entries.remove(index))
     }
 
+    #[cfg(test)]
     pub(super) fn prepend(&mut self, owner: Owner) -> Result<(), StateError> {
         self.push(owner)?;
         self.entries.rotate_right(1);
@@ -122,6 +123,7 @@ impl OwnerStack {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScopeOwnership {
+    #[cfg(test)]
     pub(super) journal: super::transactions::JournalLink,
     pub(super) labels: super::Shared<HashMap<LabelId, AddressId>>,
     pub(super) owners: super::Shared<HashMap<AddressId, OwnerStack>>,
@@ -140,6 +142,7 @@ impl ScopeOwnership {
         &self.owners
     }
     pub fn stack_mut(&mut self, address: AddressId) -> Option<&mut OwnerStack> {
+        #[cfg(test)]
         self.record_stack(address);
         self.owners.get_mut(&address)
     }
@@ -149,6 +152,7 @@ impl ScopeOwnership {
         if self.labels.contains_key(&label) {
             return Err(StateError::LabelAlreadyBound(label));
         }
+        #[cfg(test)]
         self.record_label(label);
         self.labels.insert(label, address);
         Ok(())
@@ -160,6 +164,7 @@ impl ScopeOwnership {
                 actual: stack.address(),
             });
         }
+        #[cfg(test)]
         self.record_stack(address);
         self.owners.insert(address, stack);
         Ok(())
@@ -219,6 +224,7 @@ pub struct LabelView<'a> {
 /// stored in these facts; lexical scope metadata is not copied.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PathState {
+    #[cfg(test)]
     pub(super) journal: super::transactions::JournalHandle,
     pub(super) scopes: super::Shared<Vec<ScopeFrame>>,
     pub(super) next_activation: usize,
@@ -228,6 +234,7 @@ impl PathState {
     /// `symbols` can be Program::symbols(); no parser/resolver invocation occurs.
     pub fn new(symbols: &SymbolTable) -> Self {
         Self {
+            #[cfg(test)]
             journal: Default::default(),
             scopes: vec![ScopeFrame::new(symbols.root_scope(), ActivationId(0))].into(),
             next_activation: 1,
@@ -250,9 +257,13 @@ impl PathState {
         &self.scopes.last().unwrap().ownership
     }
     pub fn current_mut(&mut self) -> &mut ScopeOwnership {
+        #[cfg(test)]
         let journal = self.journal_link(self.current_activation());
         let frame = self.scopes.last_mut().unwrap();
-        frame.ownership.journal = journal;
+        #[cfg(test)]
+        {
+            frame.ownership.journal = journal;
+        }
         &mut frame.ownership
     }
 
@@ -272,11 +283,14 @@ impl PathState {
     fn push_scope(&mut self, scope: ScopeId) {
         let activation = ActivationId(self.next_activation);
         self.next_activation += 1;
+        #[cfg(test)]
         self.record_push(activation);
         self.scopes.push(ScopeFrame::new(scope, activation));
+        #[cfg(test)]
         self.attach_new_frame();
     }
 
+    #[cfg(test)]
     pub(super) fn enter_effect_scope(
         &mut self,
         symbols: &SymbolTable,

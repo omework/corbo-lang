@@ -569,6 +569,7 @@ impl GuardedBodyProof {
     ) -> Result<Self, FlowError> {
         Self::run_with_models(engine, effects, code, entry, None, false, None, None)
     }
+    #[cfg(test)]
     pub(super) fn run_equation(
         engine: &mut Engine<'_>,
         effects: &EffectTable,
@@ -578,6 +579,7 @@ impl GuardedBodyProof {
     ) -> Result<Self, FlowError> {
         Self::run_with_models(engine, effects, code, entry, Some(models), false, None, None)
     }
+    #[cfg(test)]
     pub(super) fn run_contract_frontier(
         engine: &mut Engine<'_>,
         effects: &EffectTable,

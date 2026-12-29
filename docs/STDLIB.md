@@ -1538,16 +1538,16 @@ Independent process-wide samples of Corbo-managed byte counts.
 
 ### [mutex.crb](../stdlib/src/sync/mutex.crb)
 
-Clones synchronize access to an integer. A guard can be finalized on any worker and holds the resource alive until it releases the gate.
+The state masks the caller's value and owns one inline lock. Descriptors inherit its acquisition. Only a live guard exposes T.
 
-- [`pub struct Mutex`](../stdlib/src/sync/mutex.crb#L5)
-- [`pub new(initial: read T)`](../stdlib/src/sync/mutex.crb#L8)
-- [`pub fn create(initial: read T) Mutex<T>`](../stdlib/src/sync/mutex.crb#L18)
-- [`pub fn clone(self: read) Mutex<T>`](../stdlib/src/sync/mutex.crb#L33) — The clone keeps the same lock and protected value alive.
-- [`pub fn lock(self) scope MutexGuard<T>`](../stdlib/src/sync/mutex.crb#L37)
-- [`pub struct MutexGuard: scope`](../stdlib/src/sync/mutex.crb#L58)
-- [`pub fn get(self:read) T`](../stdlib/src/sync/mutex.crb#L62)
-- [`pub fn set(self, value:read T)`](../stdlib/src/sync/mutex.crb#L74)
+- [`pub struct MutexState: scope`](../stdlib/src/sync/mutex.crb#L5)
+- [`pub new(value: send T) from value`](../stdlib/src/sync/mutex.crb#L9)
+- [`pub fn mutex(self) scope Mutex<T> from self`](../stdlib/src/sync/mutex.crb#L20)
+- [`pub struct Mutex: scope`](../stdlib/src/sync/mutex.crb#L35)
+- [`pub fn clone(self: read) scope Mutex<T> inherits self`](../stdlib/src/sync/mutex.crb#L54)
+- [`pub fn lock(self) scope MutexGuard<T> inherits self`](../stdlib/src/sync/mutex.crb#L58)
+- [`pub struct MutexGuard: scope !send`](../stdlib/src/sync/mutex.crb#L70)
+- [`pub fn deref(self) T from self`](../stdlib/src/sync/mutex.crb#L82)
 
 <a id="module-std-sync-asyn"></a>
 
@@ -1555,13 +1555,16 @@ Clones synchronize access to an integer. A guard can be finalized on any worker 
 
 ### [mutex.crb](../stdlib/src/sync/asyn/mutex.crb)
 
-An async mutex shares the gate and guard protocol with sync::Mutex.
+The state masks the caller's value and owns one inline lock. Descriptors inherit its acquisition. Only a live guard exposes T.
 
-- [`pub struct Mutex`](../stdlib/src/sync/asyn/mutex.crb#L7)
-- [`pub new(initial: read T)`](../stdlib/src/sync/asyn/mutex.crb#L10)
-- [`pub fn create(initial: read T) Mutex<T>`](../stdlib/src/sync/asyn/mutex.crb#L17)
-- [`pub fn clone(self: read) Mutex<T>`](../stdlib/src/sync/asyn/mutex.crb#L22) — The clone keeps the same lock and protected value alive.
-- [`pub async fn lock(self) scope MutexGuard<T>`](../stdlib/src/sync/asyn/mutex.crb#L26)
+- [`pub struct MutexState: scope`](../stdlib/src/sync/asyn/mutex.crb#L5)
+- [`pub new(value: send T) from value`](../stdlib/src/sync/asyn/mutex.crb#L9)
+- [`pub fn mutex(self) scope Mutex<T> from self`](../stdlib/src/sync/asyn/mutex.crb#L20)
+- [`pub struct Mutex: scope`](../stdlib/src/sync/asyn/mutex.crb#L35)
+- [`pub fn clone(self: read) scope Mutex<T> inherits self`](../stdlib/src/sync/asyn/mutex.crb#L54)
+- [`pub async fn lock(self) scope MutexGuard<T> inherits self`](../stdlib/src/sync/asyn/mutex.crb#L58)
+- [`pub struct MutexGuard: scope`](../stdlib/src/sync/asyn/mutex.crb#L80)
+- [`pub fn deref(self) T from self`](../stdlib/src/sync/asyn/mutex.crb#L92)
 
 <a id="module-std-sync-asyn-channel"></a>
 

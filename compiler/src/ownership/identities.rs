@@ -180,6 +180,7 @@ pub(super) struct IdentityCheckpoint {
 impl OwnershipIdentities {
     /// Attach an existing value identity to another structural position. This
     /// changes containment only; no new payload identity or storage is created.
+    #[cfg(test)]
     pub(super) fn attach_component(
         &mut self,
         parent: AddressId,
@@ -298,6 +299,7 @@ impl OwnershipIdentities {
         self.namespace
     }
 
+    #[cfg(test)]
     pub(super) fn freeze_lookup(&self) -> Arc<IdentityLookup> {
         assert!(self.transactions.is_empty());
         assert!(
@@ -323,12 +325,14 @@ impl OwnershipIdentities {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn read_dependencies(&mut self, lookup: Arc<IdentityLookup>) {
         assert!(self.transactions.is_empty());
         assert_ne!(self.namespace, lookup.namespace);
         self.lookup = Some(lookup);
     }
 
+    #[cfg(test)]
     pub(super) fn finish_body(mut self) -> Self {
         assert!(self.transactions.is_empty());
         self.lookup = None;
@@ -894,21 +898,14 @@ mod dependency_lookup_tests {
 
 /// Read-only identity metadata, shared by live state and sealed resource queries.
 pub(crate) trait PositionIdentities {
-    fn address(&self, id: AddressId) -> Option<&Address>;
     fn selection_region(&self, id: SelectionId) -> Option<SelectionRegion>;
 }
 impl PositionIdentities for OwnershipIdentities {
-    fn address(&self, id: AddressId) -> Option<&Address> {
-        self.address(id)
-    }
     fn selection_region(&self, id: SelectionId) -> Option<SelectionRegion> {
         self.selection_region(id)
     }
 }
 impl PositionIdentities for IdentityLookup {
-    fn address(&self, id: AddressId) -> Option<&Address> {
-        self.address(id)
-    }
     fn selection_region(&self, id: SelectionId) -> Option<SelectionRegion> {
         self.selection_region(id)
     }

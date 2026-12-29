@@ -916,6 +916,14 @@ impl RecordedResourcePublisher {
             + self.booleans.change_count()
             + self.tags.change_count()
     }
+    pub fn verify_births(&self, local: &EvolvingResourceView<'_>) {
+        for (address, birth) in &self.births {
+            let (origin, path) = local.birth_coordinate(*address).unwrap();
+            assert_eq!(origin, &self.points[birth.point.ordinal()].source);
+            assert_eq!(path, birth.site.path.as_slice());
+        }
+    }
+
     pub fn finish(self, guards: GuardProof) -> RecordedResourceProof {
         RecordedResourceProof {
             guards,

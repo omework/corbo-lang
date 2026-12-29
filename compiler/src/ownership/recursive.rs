@@ -2,6 +2,7 @@
 //! semantic outcomes, not an expansion-depth proof. Recursive calls use the
 //! currently known contracts; newly discovered outcomes feed their dependants.
 use super::*;
+#[cfg(test)]
 use crate::ast::NodeId;
 #[cfg(test)]
 use std::collections::BTreeMap;

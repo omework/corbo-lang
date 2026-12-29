@@ -77,7 +77,7 @@ fn restitution_cancels_the_debt_but_not_write_effects_or_required_operations() {
             },
         }],
     };
-    let proof = FlowRunner::new(Engine::new(&mut h.ids, &h.symbols, &h.types))
+    let mut proof = FlowRunner::new(Engine::new(&mut h.ids, &h.symbols, &h.types))
         .run(&graph, state)
         .unwrap();
     let exit = &proof.exits[0];
@@ -115,6 +115,53 @@ fn restitution_cancels_the_debt_but_not_write_effects_or_required_operations() {
         .unwrap();
     assert_eq!(owner.label(), a);
     assert_eq!(owner.tree().availability(), Availability::Available);
+
+    // Check the legacy finite oracle against the same transfer. Restoring
+    // the input removes its debt but must preserve the write requirement.
+    let code = CallableEffects {
+        key: crate::body_typer::BodyKey {
+            declaration: NodeId::new(0),
+            arguments: vec![],
+        },
+        parameter_scope: h.symbols.root_scope(),
+        parameters: vec![EffectParameter {
+            slot: SlotId(0),
+            origin: LabelOrigin::Temporary(NodeId::new(0)),
+            ty: h.scalar,
+            contract: TEMP,
+            descriptor: false,
+        }],
+        return_type: h.types.intern(Type::Unit).unwrap(),
+        graph,
+        origins: Default::default(),
+        captures: vec![],
+        is_async: false,
+        return_contract: None,
+    };
+    let effects = EffectTable::default();
+    proof.resolve_storage(&h.ids, &h.types);
+    proof.resolve_metadata(&code, &h.ids, &effects);
+    proof.resolve_callbacks(&code, &h.ids, &effects, &h.types);
+    assert_eq!(proof.storage.steps.len(), proof.steps.len());
+    assert!(
+        proof
+            .callbacks
+            .values()
+            .all(|plan| plan.as_ref().unwrap().is_empty())
+    );
+    let mut contract = EffectContract::default();
+    assert!(
+        contract
+            .absorb_legacy(&proof, &h.ids, &code, &h.types)
+            .unwrap()
+    );
+    assert_eq!(contract.writes.len(), 1);
+    assert_eq!(contract.returning_outcomes().len(), 1);
+    assert!(
+        !contract
+            .absorb_legacy(&proof, &h.ids, &code, &h.types)
+            .unwrap()
+    );
 }
 
 #[test]

@@ -128,7 +128,7 @@ pub(super) fn check(
             },
         );
     }
-    let roots = super::super::levels::LevelDraft::roots(program, &prepared.keys);
+    let roots = super::super::levels::CallableLevels::roots(program, &prepared.keys);
     let mut levels = CallableLevels::new(prepared.keys.iter().cloned(), roots)
         .map_err(|error| vec![report(None, None, CallableLevels::error(error))])?;
     let mut identities = OwnershipIdentities::new();

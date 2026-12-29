@@ -921,6 +921,7 @@ fn dependent(types: &TypeTable, t: crate::types::TypeId) -> bool {
     }
 }
 
+#[cfg(test)]
 pub(super) fn evaluate_equation(
     program: &Program,
     types: &mut TypeTable,
@@ -938,6 +939,7 @@ pub(super) fn evaluate_equation(
         .map_err(|error| error.error)
 }
 
+#[cfg(test)]
 pub(super) fn evaluate_frontier(
     program: &Program,
     types: &mut TypeTable,
@@ -968,6 +970,7 @@ pub(super) fn prepare_body_schemas(
     schemas.map(|_| ())
 }
 
+#[cfg(test)]
 fn prepare_body_entry<'a>(
     program: &'a Program,
     types: &'a mut TypeTable,
@@ -986,6 +989,7 @@ fn prepare_body_entry<'a>(
     Ok((engine, entry))
 }
 
+#[cfg(test)]
 fn verify_finalizer_evolving(
     program: &Program,
     types: &mut TypeTable,

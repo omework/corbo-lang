@@ -810,8 +810,24 @@ fn local_fields_match_the_finite_oracle_across_correlated_loans_and_scope_exits(
         SettlementEvent::Done { .. }
     ));
     points.push(save(&mut f, &mut local, &mut oracle));
-    let old = oracle.finish(f.state.guards.save_proof());
+    assert_eq!(oracle.last_point(), points.last().map(|pair| pair.0));
+    assert!(oracle.change_count() > 0);
     let new = local.finish(f.state.guards.save_proof(), &mut f.state, &f.ids, &f.types);
+    oracle.verify_births(&new);
+    let old = oracle.finish(f.state.guards.save_proof());
+    // StoragePointId domains differ between publications. Compare their
+    // coordinates and the derived indexes instead of equating raw IDs.
+    assert_eq!(old.points.len(), new.points.len());
+    for (before, after) in old.points.iter().zip(&new.points) {
+        assert_eq!(before.source, after.source);
+    }
+    assert_eq!(old.storage_positions, new.storage_positions);
+    assert_eq!(old.sources, new.sources);
+    assert_eq!(old.named_positions, new.named_positions);
+    assert_eq!(old.descendants, new.descendants);
+    assert_eq!(old.constant_values, new.constant_values);
+    assert_eq!(old.owner_origins, new.owner_origins);
+    assert_eq!(old.types, new.types);
     macro_rules! compare {($($field:ident),* $(,)?)=>{$(
         for &(before,after) in &points {
             let keys=old.$field.keys().chain(new.$field.keys()).collect::<std::collections::BTreeSet<_>>();
@@ -846,6 +862,7 @@ fn local_fields_match_the_finite_oracle_across_correlated_loans_and_scope_exits(
         read,
         predecessor,
         children,
+        memberships,
         alternatives,
         constants,
         lengths,

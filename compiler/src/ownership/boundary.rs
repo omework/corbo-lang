@@ -1,6 +1,7 @@
 //! One transactional boundary resolver for every control-flow exit kind.
 use super::*;
 use crate::ast::ScopeId;
+#[cfg(test)]
 use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -404,6 +405,7 @@ impl Engine<'_> {
     }
 }
 
+#[cfg(test)]
 pub(super) fn effective_owners(state: &PathState) -> Vec<Owner> {
     let mut addresses = HashSet::new();
     let mut result = vec![];
@@ -417,6 +419,7 @@ pub(super) fn effective_owners(state: &PathState) -> Vec<Owner> {
     result
 }
 
+#[cfg(test)]
 fn collect_relations(
     tree: &OwnershipTree,
     path: &mut Vec<Component>,

@@ -8,18 +8,20 @@ permissions:
 jobs:
   compiler:
     runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: "-Dwarnings"
     steps:
       - uses: actions/checkout@v4
-      - run: cargo build --release --locked
-      - run: cargo test --release --locked
       - run: python3 scripts/stdlib_docs.py --check
-      - name: Standard library smoke tests
-        run: python3 stdlib/tests/run.py --compiler target/release/corboc vector partial string_range babi sync
       - name: Native runtime and C ABI
         run: |
           cmake -S stdlib/native/runtime -B build/runtime -DCMAKE_BUILD_TYPE=Release
           cmake --build build/runtime
           ctest --test-dir build/runtime --output-on-failure
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
+      - name: Standard library smoke tests
+        run: python3 stdlib/tests/run.py --compiler target/release/corboc vector partial string_range babi sync
   vscode:
     runs-on: ubuntu-latest
     defaults:

@@ -233,6 +233,7 @@ impl StorageEvidence {
             .get(&(scope, activation))
             .is_some_and(|p| p.contains(point))
     }
+    #[cfg(test)]
     pub(super) fn assert_point(&self, point: StoragePointId) {
         self.index(point);
     }
@@ -329,6 +330,7 @@ impl StorageEvidence {
     }
     /// Responsible-stage publication builds read-only query indexes once. A
     /// later consumer/getter never initializes or refreshes these resources.
+    #[cfg(test)]
     fn seal(&mut self) {
         use super::membership_index::MembershipIndex;
         let collect = |select: fn(&StorageLifetime) -> &PointMembership| {

@@ -64,6 +64,7 @@ pub(super) struct Lowerer<'a> {
     constant_slots: HashSet<SlotId>,
 }
 impl<'a> Lowerer<'a> {
+    #[cfg(test)]
     pub fn compile(
         program: &'a Program,
         types: &'a mut TypeTable,

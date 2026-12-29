@@ -1,6 +1,6 @@
 //! Structural current facts are independent fields of a typed position, not a
 //! conditional OwnershipTree or conditional map of complete object contents.
-use super::position_queries::{IntrinsicRead, position_queries};
+use super::position_queries::position_queries;
 use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -175,7 +175,23 @@ impl EvolvingScopeState {
     }
 }
 
-position_queries!(EvolvingScopeState);
+position_queries!(
+    EvolvingScopeState,
+    OwnershipIdentities,
+    crate::types::TypeTable
+);
+
+impl EvolvingScopeState {
+    /// Masking follows selected tops/children independently of initialization.
+    /// Uninitialized storage is not a second active owner or a masked region.
+    pub fn position_unmasked_when(
+        &mut self,
+        position: &OwnershipPosition,
+        ids: &OwnershipIdentities,
+    ) -> Result<GuardId, EvolvingError> {
+        self.position_condition_when(position, ids, false)
+    }
+}
 
 #[cfg(test)]
 mod tests {

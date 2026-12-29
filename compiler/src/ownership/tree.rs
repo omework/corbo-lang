@@ -229,6 +229,7 @@ impl OwnershipTree {
     pub fn bounds(&self) -> super::PositionBounds {
         self.bounds
     }
+    #[cfg(test)]
     pub(super) fn set_bounds(
         &mut self,
         path: &[Component],
@@ -252,6 +253,7 @@ impl OwnershipTree {
     pub fn is_initializing(&self) -> bool {
         self.initializing
     }
+    #[cfg(test)]
     pub(super) fn set_initializing(
         &mut self,
         path: &[Component],
@@ -267,6 +269,7 @@ impl OwnershipTree {
         self.sequence_contents.as_ref()
     }
 
+    #[cfg(test)]
     pub(super) fn record_insertion(
         &mut self,
         path: &[Component],
@@ -292,6 +295,7 @@ impl OwnershipTree {
             node.bounds.bounds.end = None;
         })
     }
+    #[cfg(test)]
     pub(super) fn set_initialized_elements(
         &mut self,
         path: &[Component],
@@ -321,6 +325,7 @@ impl OwnershipTree {
             Initialization::Initialized => PositionState::Initialized,
         }
     }
+    #[cfg(test)]
     pub(super) fn set_initialization(
         &mut self,
         path: &[Component],
@@ -455,6 +460,7 @@ impl OwnershipTree {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn replace(
         &mut self,
         path: &[Component],
@@ -463,6 +469,7 @@ impl OwnershipTree {
         self.edit(path, |node| *node = replacement)
     }
 
+    #[cfg(test)]
     pub(super) fn insert(
         &mut self,
         path: &[Component],
@@ -474,6 +481,7 @@ impl OwnershipTree {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn remove_component(
         &mut self,
         path: &[Component],
@@ -524,6 +532,7 @@ impl OwnershipTree {
 
     /// Metadata can disappear only when it contains no live acquisition or pin,
     /// including an empty descendant that masks no bytes.
+    #[cfg(test)]
     pub(super) fn is_free_view(&self) -> bool {
         self.nodes().all(|node| {
             node.availability() == Availability::Available

@@ -2,8 +2,11 @@
 //! a body, executes a primitive, or stores an ownership environment. A drained
 //! worklist is not a discharged contract/finalizer proof.
 use super::*;
-use crate::{Program, ast::NodeId, body_typer::BodyKey, types::TypeTable};
+#[cfg(test)]
+use crate::types::TypeTable;
+use crate::{Program, ast::NodeId, body_typer::BodyKey};
 use std::collections::{HashMap, HashSet};
+#[cfg(test)]
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +54,26 @@ fn sort(keys: &mut [BodyKey]) {
 }
 
 impl CallableLevels {
+    pub(super) fn roots(program: &Program, keys: &[BodyKey]) -> Vec<BodyKey> {
+        if let Some(symbol) = program
+            .symbols()
+            .lookup(
+                program.entry_scope().unwrap_or(program.root_scope()),
+                "main",
+            )
+            .and_then(|id| program.symbols().symbol(id))
+        {
+            if let Some(key) = keys
+                .iter()
+                .find(|key| key.declaration == symbol.declaration && key.arguments.is_empty())
+            {
+                return vec![key.clone()];
+            }
+        }
+        // A library/check-only source still checks all its concrete declarations.
+        keys.to_vec()
+    }
+
     pub fn new(
         known: impl IntoIterator<Item = BodyKey>,
         roots: impl IntoIterator<Item = BodyKey>,
@@ -200,6 +223,7 @@ impl CallableLevels {
     }
 }
 
+#[cfg(test)]
 /// A draft cannot stand in for OwnershipInfo. All called assumptions, recursive
 /// equations and finalizers still have to discharge before public publication.
 #[derive(Debug)]
@@ -208,32 +232,15 @@ pub(super) struct LevelDraft {
     pub bodies: HashMap<BodyKey, BodyOwnership>,
     pub call_bindings: Vec<CallProofBinding>,
 }
+#[cfg(test)]
 #[derive(Debug)]
 pub(super) struct LevelFailure {
     pub level: usize,
     pub body: BodyKey,
     pub error: ValidationError,
 }
+#[cfg(test)]
 impl LevelDraft {
-    pub fn roots(program: &Program, keys: &[BodyKey]) -> Vec<BodyKey> {
-        if let Some(symbol) = program
-            .symbols()
-            .lookup(
-                program.entry_scope().unwrap_or(program.root_scope()),
-                "main",
-            )
-            .and_then(|id| program.symbols().symbol(id))
-        {
-            if let Some(key) = keys
-                .iter()
-                .find(|key| key.declaration == symbol.declaration && key.arguments.is_empty())
-            {
-                return vec![key.clone()];
-            }
-        }
-        // A library/check-only source still checks all its concrete declarations.
-        keys.to_vec()
-    }
     pub fn check(
         program: &Program,
         types: &mut TypeTable,
@@ -262,7 +269,7 @@ impl LevelDraft {
         keys: &[BodyKey],
         workers: usize,
     ) -> Result<Self, LevelFailure> {
-        let roots = Self::roots(program, keys);
+        let roots = CallableLevels::roots(program, keys);
         let mut schedule = CallableLevels::new(keys.iter().cloned(), roots)
             .expect("roots selected from known saved callable identities");
         let mut bodies = HashMap::new();

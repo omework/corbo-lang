@@ -48,6 +48,7 @@ impl<T> ProofLog<T> {
     }
     /// Existing immutable prefixes in chronological order. No event is cloned
     /// or re-executed; contract application can retain the original witness.
+    #[cfg(test)]
     pub(super) fn prefixes(&self) -> Vec<Self> {
         let mut entries = Vec::with_capacity(self.len);
         let mut entry = self.tail.as_ref();

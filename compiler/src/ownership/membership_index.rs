@@ -19,6 +19,7 @@ pub(crate) struct MembershipIndex<V> {
     root: Option<Box<Node<V>>>,
 }
 impl<V: Copy + Ord> MembershipIndex<V> {
+    #[cfg(test)]
     pub fn new(entries: impl IntoIterator<Item = (std::ops::Range<usize>, V)>) -> Self {
         let mut entries: Vec<_> = entries
             .into_iter()

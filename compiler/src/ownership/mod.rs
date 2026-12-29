@@ -114,7 +114,9 @@ pub use bounds::{AddressExtent, BoundsError, ByteRange, PositionBounds};
 
 mod analysis;
 mod call_proof_binding;
+#[cfg(test)]
 mod contract_schedule;
+#[cfg(test)]
 mod level_workers;
 mod levels;
 pub use call_proof_binding::{
@@ -187,6 +189,7 @@ mod engine;
 pub use boundary::{BoundaryEffect, Survivor};
 mod identities;
 mod state;
+#[cfg(test)]
 mod transactions;
 mod tree;
 pub use engine::{Action, ActionKind, Engine, Operation, Region, Transition, ValidationError};

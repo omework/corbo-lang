@@ -14,7 +14,7 @@ impl IntrinsicRead for HashSet<TypeId> {
     }
 }
 macro_rules! position_queries {
-    ($state:ty) => {
+    ($state:ty, $ids:ty, $types:ty) => {
         impl $state {
             pub fn structural_flag(
                 &mut self,
@@ -114,30 +114,21 @@ macro_rules! position_queries {
             pub fn position_available_when(
                 &mut self,
                 position: &OwnershipPosition,
-                ids: &impl crate::ownership::identities::PositionIdentities,
+                ids: &$ids,
             ) -> Result<GuardId, EvolvingError> {
                 self.position_condition_when(position, ids, true)
-            }
-            /// Masking follows selected tops/children independently of initialization.
-            /// Uninitialized storage is not a second active owner or a masked region.
-            pub fn position_unmasked_when(
-                &mut self,
-                position: &OwnershipPosition,
-                ids: &impl crate::ownership::identities::PositionIdentities,
-            ) -> Result<GuardId, EvolvingError> {
-                self.position_condition_when(position, ids, false)
             }
             fn position_condition_when(
                 &mut self,
                 position: &OwnershipPosition,
-                ids: &impl crate::ownership::identities::PositionIdentities,
+                ids: &$ids,
                 require_initialized: bool,
             ) -> Result<GuardId, EvolvingError> {
                 fn visit(
                     state: &mut $state,
                     p: &OwnershipPosition,
                     memo: &mut HashMap<OwnershipPosition, GuardId>,
-                    ids: &impl crate::ownership::identities::PositionIdentities,
+                    ids: &$ids,
                     require_initialized: bool,
                 ) -> Result<GuardId, EvolvingError> {
                     if let Some(&known) = memo.get(p) {
@@ -202,8 +193,8 @@ macro_rules! position_queries {
             pub fn position_read_when(
                 &mut self,
                 position: &OwnershipPosition,
-                ids: &impl crate::ownership::identities::PositionIdentities,
-                types: &impl IntrinsicRead,
+                ids: &$ids,
+                types: &$types,
             ) -> Result<GuardId, EvolvingError> {
                 let mut read = self.guards.falsehood();
                 for depth in 0..=position.path.len() {

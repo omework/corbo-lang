@@ -1,4 +1,6 @@
 #include "internal.hpp"
+#include <system_error>
+
 namespace {
 enum class Mode { Created, Worker, Blocking, Local, Child, Custom, Thread };
 static_assert(sizeof(CorboFutureDescriptor) == sizeof(void *));

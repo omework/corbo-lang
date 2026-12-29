@@ -25,6 +25,7 @@ pub struct GuardedResourceColumns<K: Ord, V: Eq> {
     domain: Option<usize>,
     guard_domain: Option<GuardId>,
     columns: BTreeMap<K, Vec<Change<V>>>,
+    #[cfg(test)]
     /// Resource-key index only; contains neither field values nor map roots.
     changed: BTreeMap<usize, Vec<K>>,
 }
@@ -34,6 +35,7 @@ impl<K: Ord, V: Eq> Default for GuardedResourceColumns<K, V> {
             domain: None,
             guard_domain: None,
             columns: BTreeMap::new(),
+            #[cfg(test)]
             changed: BTreeMap::new(),
         }
     }
@@ -100,6 +102,7 @@ impl<K: Ord, V: Eq> GuardedResourceColumns<K, V> {
         }
         self.domain = Some(point.domain());
         self.guard_domain = Some(guards.truth());
+        #[cfg(test)]
         self.changed
             .entry(point.ordinal())
             .or_default()
@@ -144,6 +147,7 @@ impl<K: Ord, V: Eq> GuardedResourceColumns<K, V> {
     pub fn change_count(&self) -> usize {
         self.columns.values().map(Vec::len).sum()
     }
+    #[cfg(test)]
     pub(crate) fn any_value(&self, predicate: impl Fn(&V) -> bool) -> bool {
         self.columns
             .values()
@@ -154,6 +158,7 @@ impl<K: Ord, V: Eq> GuardedResourceColumns<K, V> {
     pub(crate) fn keys(&self) -> impl Iterator<Item = &K> {
         self.columns.keys()
     }
+    #[cfg(test)]
     pub(crate) fn changed_keys_between(
         &self,
         left: StoragePointId,
@@ -209,6 +214,20 @@ mod tests {
             .unwrap();
         let proof = guards.save_proof();
         assert_eq!(columns.change_count(), 3);
+        assert!(columns.any_value(|value| *value == 11));
+        assert!(!columns.any_value(|value| *value == 12));
+        assert!(
+            columns
+                .changed_keys_between(points[0], points[49])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            columns
+                .changed_keys_between(points[49], points[75])
+                .unwrap(),
+            std::collections::BTreeSet::from([&0])
+        );
         assert_eq!(
             columns.at(&proof, &0, points[49], all).unwrap(),
             vec![(all, &11)]

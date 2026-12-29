@@ -1,11 +1,10 @@
 //! Resolved finalization boundaries. Callback sources, modes, guards and order
 //! are saved by ownership; executable lowering only adapts the checked ABI.
 use super::*;
-use crate::{
-    body_typer::BodyKey,
-    symbol::SymbolId,
-    types::{Type, TypeTable},
-};
+#[cfg(test)]
+use crate::types::{Type, TypeTable};
+use crate::{body_typer::BodyKey, symbol::SymbolId};
+#[cfg(test)]
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,6 +1,7 @@
 //! Resolved native ownership-metadata effects. Consumers transport these saved
 //! recipes; they do not inspect ownership trees or reconstruct earlier states.
 use super::*;
+#[cfg(test)]
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

@@ -10,8 +10,9 @@ mod predicates;
 pub use predicates::{ActualInputPredicate, InputPredicateBinding, InputPredicateKind};
 mod outputs;
 pub(super) use outputs::regions as result_regions;
+#[cfg(test)]
 mod requirements;
-pub use outputs::{OutputOrigin, OutputProjectionBinding, OutputRegionBinding};
+pub use outputs::{OutputOrigin, OutputRegionBinding};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProofEventRef {
@@ -173,6 +174,7 @@ impl CallProofBinding {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn resolve(
         &self,
         caller: &GuardedBodyProof,
