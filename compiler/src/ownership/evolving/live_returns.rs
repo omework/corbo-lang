@@ -257,7 +257,17 @@ impl Engine<'_> {
                     // container and its other fields have been restituted.
                     // Recursively demanding the complete subtree here would
                     // reject the very carried descendant exempted below.
-                    let ready = state.position_active_when(&position).map_err(invalid)?;
+                    let mut ready = state.position_active_when(&position).map_err(invalid)?;
+                    if !state.guards.implies(due, ready).map_err(guard_error)?
+                        && position != *shadow
+                    {
+                        // Returning the carrier and its exact predecessor together
+                        // preserves the input's internal acquisition.
+                        let held = state
+                            .held_inside_when(shadow, &position, due)
+                            .map_err(invalid)?;
+                        ready = state.guards.or(ready, held).map_err(guard_error)?;
+                    }
                     if !state.guards.implies(due, ready).map_err(guard_error)? {
                         return Err(ValidationError::ImplementationGap(format!(
                             "signature-only exit leaves input {source:?} masked outside its returned sources"

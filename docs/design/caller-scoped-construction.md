@@ -40,6 +40,15 @@ evaluation order, storage placement and the lifetime of the bytes unchanged.
 Ending the iterator in S1 releases the handle and restores access to the
 original bytes, including when iteration stops early.
 
+## Direct field destination
+
+The receiving object also supplies the destination for a fresh call
+assigned directly to `self.field` in its constructor. This extends the
+same rule through nested constructors. A sibling target must already
+exist and travel with its descriptor. An external target remains bound
+to its own owner through the declared source. See
+[the precise field rule](../../specs/HANDLE.md#direct-construction-into-a-field).
+
 ## Where propagation stops
 
 ```corbo

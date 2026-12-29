@@ -55,6 +55,7 @@ pub(super) struct Lowerer<'a> {
     /// Expression whose result goes directly to the receiving scope. This
     /// never changes limits already installed on a value or its contents.
     direct_result: Option<NodeId>,
+    forwarded: HashSet<NodeId>,
     loops: Vec<LoopTarget>,
     rhs_mutations: BodyRhsMutations,
     places: effects::BodyPlaces,
@@ -84,6 +85,7 @@ impl<'a> Lowerer<'a> {
             CallableEffects,
             BodyRhsMutations,
             effects::BodyPlaces,
+            HashSet<NodeId>,
             usize,
         ),
         ValidationError,
@@ -118,6 +120,7 @@ impl<'a> Lowerer<'a> {
                 .signature_of(key.declaration)
                 .is_some_and(|s| s.return_contract.caller_scoped),
             direct_result: None,
+            forwarded: HashSet::new(),
             loops: vec![],
             rhs_mutations: BodyRhsMutations::new(),
             places: HashMap::new(),
@@ -320,6 +323,7 @@ impl<'a> Lowerer<'a> {
                 },
                 l.rhs_mutations,
                 l.places,
+                l.forwarded,
                 l.next_slot,
             ));
         } else {
@@ -355,6 +359,7 @@ impl<'a> Lowerer<'a> {
             },
             l.rhs_mutations,
             l.places,
+            l.forwarded,
             l.next_slot,
         ))
     }
@@ -750,8 +755,8 @@ impl<'a> Lowerer<'a> {
         Ok(())
     }
 
-    /// A direct return forwards the destination. All other uses, including
-    /// naming a temporary before returning it, fix the limit in this activation.
+    /// Forward only a direct result. Naming it first fixes the limit in this
+    /// activation, even if a later assignment targets the result object.
     fn limit_received_result(&mut self, node: NodeId, place: Place) {
         if self.direct_result != Some(node) {
             self.emit(node, FlowInstruction::Limit(place));
@@ -759,8 +764,17 @@ impl<'a> Lowerer<'a> {
     }
 
     fn result_expr(&mut self, expr: &ast::Expression) -> Result<Value, ValidationError> {
+        if self.caller_scoped {
+            self.direct_expr(expr)
+        } else {
+            self.expr(expr)
+        }
+    }
+
+    fn direct_expr(&mut self, expr: &ast::Expression) -> Result<Value, ValidationError> {
         let saved = self.direct_result;
-        self.direct_result = self.caller_scoped.then(|| id(expr));
+        self.forwarded.insert(id(expr));
+        self.direct_result = Some(id(expr));
         let result = self.expr(expr);
         self.direct_result = saved;
         result
@@ -1555,7 +1569,7 @@ impl<'a> Lowerer<'a> {
             // carries its own limit and cannot be promoted by this constructor.
             let direct_child = returned_constructor && contract.retain;
             let v = if direct_child {
-                self.result_expr(&arg.value)?
+                self.direct_expr(&arg.value)?
             } else {
                 self.expr(&arg.value)?
             };
@@ -1960,6 +1974,17 @@ impl<'a> Lowerer<'a> {
                     } else {
                         return Err(ValidationError::InvalidAddressOrigin);
                     }
+                } else if self
+                    .construction
+                    .as_ref()
+                    .is_some_and(|owner| owner.place.slot == target.slot)
+                    && matches!(
+                        target.path.as_slice(),
+                        [Projection::Static(Component::Field(_))]
+                    )
+                    && a.operator.kind == ast::AssignmentOperatorKind::Assign
+                {
+                    (self.direct_expr(&a.value)?, None)
                 } else {
                     (self.expr(&a.value)?, None)
                 };

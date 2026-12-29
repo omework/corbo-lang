@@ -345,6 +345,7 @@ scope, [API replacements](../stdlib/MIGRATION.md#public-api-replacements) and [v
 - [x] Support explicit last-item access and `drop_last()` on Vector, String operations and repeated insertion with separate nested reservations.
 - [x] Compile std-only [primitive extensions](../docs/stages/117-primitive-extensions.md) through native execution. HashMap accepts keys satisfying the existing `eq` and `hash` method requirements.
 - [x] Forward scoped results to the first receiving block and enforce receiver lifetime through wrappers, including [async mutex guards](../stdlib/tests/async_sync.crb).
+- [x] Construct scoped fields in the [receiving object](../docs/stages/116-caller-scope.md#direct-field-initialization). Verify internal masks, whole transfers, restitution and ordered cleanup with blocking and async native clients.
 - [x] Compile `scope` on types and results through native execution. [Pool.get(i)](../docs/stages/116-caller-scope.md) returns an exclusive `A<T>`. Ending it restores the same initialized item.
 - [x] Require `.await` on ordinary Futures and allow `.join()` on spawned handles, including through generic helpers.
 - [x] Await local Futures, schedule named and anonymous Futures with [Babi](../stdlib/README.md#babi) and independent providers, and run [OS threads](../docs/stages/121-async-execution.md) through std.

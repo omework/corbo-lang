@@ -586,6 +586,39 @@ where
                         }
                         Some(slot)
                     };
+                    if let Some(result) = output
+                        && (source.is_none() || bindings.is_some())
+                        && let Some(shapes) = self.state_shapes
+                    {
+                        for action in engine.attach_result_fields(
+                            state,
+                            result,
+                            &shape,
+                            shapes,
+                            LabelOrigin::Temporary(point.node),
+                        )? {
+                            self.emit(engine, state, &header, EvolvingFlowEvent::Action(action))?;
+                        }
+                    }
+                    if let Some(result) = output
+                        && let Some(limits) = self.effects.field_limits.get(key)
+                        && !self
+                            .effects
+                            .forwarded
+                            .get(&point.body)
+                            .is_some_and(|sites| sites.contains(&point.node))
+                    {
+                        for path in limits {
+                            let field = path
+                                .iter()
+                                .fold(Place::whole(result), |place, &field| place.component(field));
+                            engine.mark_binding(
+                                state,
+                                &field,
+                                StructuralField::ScopeLimit(point.activation),
+                            )?;
+                        }
+                    }
                     if let (Some(input), Some(result)) = (contract.inherits, output) {
                         engine.inherit_constraints(
                             state,

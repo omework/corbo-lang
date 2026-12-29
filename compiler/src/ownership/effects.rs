@@ -116,6 +116,10 @@ pub struct EffectTable {
     /// Dedicated source constructors promise a freshly initialized root.
     /// Contained input resources still keep their own existing obligations.
     pub(super) constructed_returns: std::collections::HashSet<BodyKey>,
+    /// Direct expression sites that use the enclosing result destination.
+    pub(super) forwarded: HashMap<BodyKey, std::collections::HashSet<NodeId>>,
+    /// Limits deferred by direct field initializers to the receiving activation.
+    pub(super) field_limits: HashMap<BodyKey, std::collections::BTreeSet<Vec<Component>>>,
     pub(super) cleanups: HashMap<TypeId, BodyKey>,
     /// Operations whose argument values must be supplied by a source call.
     pub(super) explicit_required: HashMap<TypeId, BodyKey>,
@@ -124,6 +128,8 @@ pub struct EffectTable {
     pub(crate) required_prefixes: HashMap<BodyKey, BodyKey>,
     pub(super) contracts: HashMap<BodyKey, EffectContract>,
     pub(super) finalizers: HashMap<TypeId, FinalizationContract>,
+    /// Stack order only for types whose field dependencies constrain cleanup.
+    pub(crate) field_order: HashMap<TypeId, Vec<Component>>,
     /// Complete RHS batches selected once from saved concrete typing, indexed
     /// by their actual instruction coordinate. Never inferred by the live state.
     pub(super) rhs_mutations: HashMap<BodyKey, BodyRhsMutations>,

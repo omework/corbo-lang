@@ -261,6 +261,7 @@ pub(super) fn verify_address_source(
     code: &CallableEffects,
     ids: &OwnershipIdentities,
     path: &[Component],
+    sibling: Option<&[Component]>,
 ) -> Result<(), ValidationError> {
     let resources = &proof.resources;
     let guards = &resources.guards;
@@ -308,7 +309,21 @@ pub(super) fn verify_address_source(
                         .at(guards, member, exit.point, *when)
                         .map_err(invalid)?
                     {
-                        if let Some(input) = proof.entry.input_origin(ids, address)
+                        if let Some(path) = sibling {
+                            // The descriptor must carry this very result's
+                            // sibling on every exit. Matching types is insufficient.
+                            let mut origin = root.clone();
+                            origin.path.extend_from_slice(path);
+                            for (live, &storage) in resources
+                                .storage
+                                .at(guards, &origin, exit.point, *when)
+                                .map_err(invalid)?
+                            {
+                                if storage == address {
+                                    covered.push(vec![active, at, live]);
+                                }
+                            }
+                        } else if let Some(input) = proof.entry.input_origin(ids, address)
                             && !code.parameters[input.parameter].contract.retain
                         {
                             covered.push(vec![active, at]);

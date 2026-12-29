@@ -914,6 +914,8 @@ fn main() i64 {
 }
 ```
 
+A struct can own both the protected value and its mutex state. See how [Table protects its dispatcher](specs/STORAGE.md#protecting-a-sibling-field) while keeping other fields accessible.
+
 ### Run a closure on a dedicated thread
 
 `thread::spawn` takes a synchronous closure. Its captured data must be transferable between threads. `join()` waits for the thread and returns **42**.

@@ -14,6 +14,8 @@ pub struct ShapeTable {
     pub(super) shapes: BTreeMap<TypeId, ValueShape>,
     pub(super) sequences: BTreeMap<TypeId, TypeId>,
     pub(super) arrays: BTreeMap<TypeId, ArrayShape>,
+    /// Address carrier -> acquired sibling, relative to a complete instance.
+    pub(super) internal_bindings: BTreeMap<TypeId, BTreeMap<Vec<Component>, Vec<Component>>>,
 }
 
 /// Summarize the element once, at the same finite recursion boundary as

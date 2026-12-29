@@ -259,6 +259,38 @@ datastack. Reject any path that could destroy, replace, move or directly
 access the masked state or value. A later acquisition after restitution
 uses the same initialized lock.
 
+### Protecting a sibling field
+
+```corbo
+use std::sync::MutexState;
+
+struct Table {
+    dispatcher: Dispatcher;
+    mutex_state: MutexState<Dispatcher>;
+
+    new() {
+        self.dispatcher = Dispatcher::new();
+        self.mutex_state = MutexState<Dispatcher>::new(self.dispatcher);
+    }
+
+    fn update(self) {
+        let mutex = self.mutex_state.mutex();
+        let guard = mutex.lock();
+        guard.bump();
+    }
+}
+```
+
+The [direct field rule](HANDLE.md#direct-construction-into-a-field)
+gives the fresh state the destination of the table. The dispatcher must
+already be initialized. The state acquires this particular table's
+dispatcher, so `self.dispatcher.bump()` fails even between lock calls.
+Ending a guard releases its lock. Ending the state returns the dispatcher
+to its own field for finalization. Unrelated fields stay accessible.
+A whole-table transfer preserves both identities and cannot cross the
+scope limit. The async variant uses the same relationship and
+`mutex.lock().await`.
+
 The state owns the lock and its address metadata. The protected `T` stays
 in its original storage, including for scalars. No inline field owes an
 external owner a value. [CORE-07](RULES_REVISION.md) still applies.

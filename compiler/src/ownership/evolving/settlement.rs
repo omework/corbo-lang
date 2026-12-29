@@ -136,7 +136,7 @@ impl EvolvingSettlement {
                     if state.guards.is_false(under).map_err(guard_error)? {
                         continue;
                     }
-                    let ready = engine.evolving_settlement_ready_when(state, position)?;
+                    let ready = engine.evolving_settlement_ready_when(state, position, position)?;
                     let ready = state.guards.and(under, ready).map_err(guard_error)?;
                     if !state.guards.is_false(ready).map_err(guard_error)? {
                         candidates.push((position.clone(), ready));
@@ -418,6 +418,7 @@ impl Engine<'_> {
         &self,
         state: &mut EvolvingScopeState,
         position: &OwnershipPosition,
+        container: &OwnershipPosition,
     ) -> Result<GuardId, ValidationError> {
         let active = state.position_active_when(position).map_err(invalid)?;
         let Some(facts) = state.position(position).cloned() else {
@@ -469,7 +470,21 @@ impl Engine<'_> {
             // cancellation requires only children whose initialization began.
             let required = state.guards.or(initialized, started).map_err(guard_error)?;
             let required = state.guards.and(relevant, required).map_err(guard_error)?;
-            let ready = self.evolving_settlement_ready_when(state, &child)?;
+            let mut ready = self.evolving_settlement_ready_when(state, &child, container)?;
+            if !state.guards.implies(required, ready).map_err(guard_error)? {
+                let held = state
+                    .held_inside_when(container, &child, required)
+                    .map_err(invalid)?;
+                let whole = if position == container {
+                    available
+                } else {
+                    state
+                        .position_available_when(container, self.ids)
+                        .map_err(invalid)?
+                };
+                let covered = state.guards.and(held, whole).map_err(guard_error)?;
+                ready = state.guards.or(ready, covered).map_err(guard_error)?;
+            }
             let absent = state.guards.not(required).map_err(guard_error)?;
             let permitted = state.guards.or(absent, ready).map_err(guard_error)?;
             children = state.guards.and(children, permitted).map_err(guard_error)?;

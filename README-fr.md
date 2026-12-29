@@ -918,6 +918,8 @@ fn main() i64 {
 }
 ```
 
+Une structure peut posséder la valeur protégée et l’état du mutex. Découvrez comment [Table protège son dispatcher](specs/STORAGE.md#protecting-a-sibling-field) tout en laissant ses autres champs accessibles.
+
 ### Exécuter une fermeture sur un thread dédié
 
 `thread::spawn` reçoit une fermeture synchrone. Les données capturées doivent pouvoir passer d’un thread à l’autre. `join()` attend la fin du thread et retourne **42**.

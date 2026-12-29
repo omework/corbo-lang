@@ -47,6 +47,43 @@ pub fn get(self, i: read usize) scope A<T>
    and scope cleanup. No runtime scope table, pool-specific opcode, slot
    registry or additional indirection is required.
 
+## Direct field initialization
+
+The constructor's `self` is the result being built. In
+`self.state = MutexState<Dispatcher>::new(self.dispatcher);` the new
+state receives the table's destination. A named intermediate keeps
+the constructor activation. Neither case extends the target's lifetime.
+
+1. Ownership lowering records the directly forwarded expression and its
+   resolved output slot. The [field interface](../../compiler/src/ownership/analysis/field_bindings.rs)
+   links that slot to a produced field assignment. It composes child paths
+   from the inside out. A real receiving call installs the saved scope limit.
+   Forwarding into another direct construction defers that limit again.
+2. A formal input stays on the constructor's declared source contract.
+   A sibling target is recorded as a pair of relative component paths
+   in the concrete shape. The same paths apply to fresh results and
+   formal receivers. Each instance uses its own positions. Body validation
+   checks the returned membership against the sibling's actual storage on
+   every reachable exit. Conflicting targets for one binding cannot establish
+   a single internal relationship and fail validation.
+3. The ordinary transfer and resource membership primitives acquire the
+   sibling. The field's definitive stack entry remains under the active
+   member. For a whole-object query the selected subtree must contain both
+   the member and its exact predecessor on the same guard. Selecting the
+   masked field alone still fails. An outstanding external acquisition
+   prevents movement of the aggregate. CORE-07 still checks each field.
+4. Logical movement relabels the predecessor and carries live descendants
+   through the active member once. Scope settlement and input restitution
+   use the same containment query. The saved field order releases the
+   descriptor before its target and otherwise follows reverse declaration
+   order. Executable finalization consumes this order directly. No runtime
+   owner table, extra address slot or mutex-specific lowering is involved.
+
+`cargo test --lib an_internal_receipt` checks the stack transition.
+`cargo test --test packages scoped_field` checks direct and named construction,
+external restitution, escape, native blocking and async access, whole moves,
+nested holders, reversed declarations and rejected direct access.
+
 ## Receiving a scoped result
 
 ```corbo

@@ -238,6 +238,52 @@ The standard pool follows the same contract with an indexed source. Ending
 its `A<T>` restores the selected item in place. The pool retains the initialized
 object and its state until clear or destruction. See [Stage 116](../docs/stages/116-caller-scope.md).
 
+## Direct construction into a field
+
+A constructor can give a fresh scoped value the destination of the
+object being initialized. This also applies when the outer type has no
+`scope` marker. The field carries the limit into the completed object.
+
+```corbo
+use std::Handle;
+
+struct Counter {
+    value: i64;
+    access: Handle<i64>;
+
+    new() {
+        self.value = 40;
+        self.access = Handle::new(self.value);
+    }
+}
+```
+
+The counter owns both fields definitively. Its handle temporarily acquires
+the initialized `value` in place. Direct reads, writes and replacement of
+`value` are unavailable for the whole acquisition. Access goes through
+`*counter.access`. The two fields may travel together as one object.
+Finalization releases the handle before destroying the original value,
+even if the fields were declared in the opposite order.
+
+For an external input, declare its relationship as usual.
+
+```corbo
+struct View {
+    access: Handle<i64>;
+
+    new(value: i64) from value {
+        self.access = Handle::new(value);
+    }
+}
+```
+
+Here the original owner stays outside the object. Ending the view
+restitutes the value to that owner. In either example, introducing
+`let h = Handle::new(...);` before `self.access = h;` fixes the limit in
+the constructor and prevents escape. A constructor-local target also
+cannot escape, even through direct construction. See the
+[ownership transitions](../docs/stages/116-caller-scope.md#direct-field-initialization).
+
 ## Why the target outlives the handle
 
 The lifetime guarantee follows from temporary acquisition and scope
@@ -272,8 +318,9 @@ lifetime analysis pass.
 ## Buffered reader example
 
 The reader accepts an already created handle with `retain`. The handle is
-created in the scope that needs the reader. A reader constructor that creates
-the handle inside its own body could not export that locally limited handle.
+created in the scope that needs the reader. A constructor may also create
+the handle directly in a destination field. Naming a constructor-local
+handle first prevents exporting it.
 
 ```corbo
 #(type:T)

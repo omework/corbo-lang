@@ -100,6 +100,7 @@ impl Engine<'_> {
                     },
                     &mut resources,
                     shapes,
+                    None,
                     parameter.origin,
                 )?;
                 // Crossing a retain-send boundary proves the entire capture
@@ -230,6 +231,7 @@ impl Engine<'_> {
         source: InputRegion,
         out: &mut EntryResources,
         shapes: &ShapeTable,
+        enclosing: Option<(crate::types::TypeId, usize)>,
         origin: LabelOrigin,
     ) -> Result<(), ValidationError> {
         let when = state.reachable();
@@ -246,11 +248,16 @@ impl Engine<'_> {
         let address = *address;
         out.origins.insert(address, source.clone());
         out.input_presence.insert(source.clone(), when);
+        let (root, start) = enclosing.unwrap_or((shape.ty, source.path.len()));
         // A typed address is a leaf of the inline layout. Its external
         // target is a separate input, with its own obligations and guards.
         // Register nested targets before attaching them to their carrier.
         if let Some(crate::types::Type::Address(target) | crate::types::Type::UnsafeAddress(target)) =
             self.types.get(shape.ty)
+            && !shapes
+                .internal_bindings
+                .get(&root)
+                .is_some_and(|fields| fields.contains_key(&source.path[start..]))
             && let Some(schema) = shapes.get(*target)
             && !state.guards.is_false(when).map_err(guard_error)?
         {
@@ -282,6 +289,7 @@ impl Engine<'_> {
                 input.clone(),
                 out,
                 shapes,
+                None,
                 origin,
             )?;
             let inherited = state.stacks.input(input);
@@ -340,12 +348,95 @@ impl Engine<'_> {
                 when
             };
             state.set_reachable(under).map_err(invalid)?;
+            let inline = matches!(component, Component::Field(_)).then_some((root, start));
             self.record_evolving_input_schema(
-                state, &position, child, source, out, shapes, origin,
+                state, &position, child, source, out, shapes, inline, origin,
             )?;
         }
         state.set_reachable(when).map_err(invalid)?;
+        // The enclosing inline schema installs nested pairs once, after
+        // every sibling has an identity. A payload or target is a new root.
+        if enclosing.is_none() {
+            self.attach_internal_fields(state, position, shape, shapes, origin, &mut vec![])?;
+        }
         Ok(())
+    }
+
+    /// The definitive field stays in its own slot. Only its descriptor
+    /// acquires a temporary position above it on the ordinary owner stack.
+    fn attach_internal_fields(
+        &mut self,
+        state: &mut EvolvingScopeState,
+        root: &OwnershipPosition,
+        shape: &ValueShape,
+        shapes: &ShapeTable,
+        origin: LabelOrigin,
+        actions: &mut Vec<EvolvingAction>,
+    ) -> Result<(), ValidationError> {
+        let Some(bindings) = shapes.internal_bindings.get(&shape.ty) else {
+            return Ok(());
+        };
+        let when = state.reachable();
+        if state.guards.is_false(when).map_err(guard_error)? {
+            return Ok(());
+        }
+        for (binding, target) in bindings {
+            let mut field = root.clone();
+            field.path.extend(binding);
+            let mut source = root.clone();
+            source.path.extend(target);
+            let label = self.ids.fresh_label(origin);
+            let receipt = self.transfer_position_evolving(
+                state,
+                &source,
+                label,
+                crate::types::ParameterContract {
+                    retain: false,
+                    read: false,
+                    send: false,
+                },
+            )?;
+            actions.extend(receipt.actions);
+            state
+                .update_structural(
+                    field.clone(),
+                    StructuralField::AddressBinding,
+                    ConditionalFact::known(StructuralValue::Flag(true)),
+                )
+                .map_err(invalid)?;
+            for (active, value) in receipt
+                .value
+                .guarded_values(&mut state.guards, when)
+                .map_err(guard_error)?
+            {
+                let position = value
+                    .as_ref()
+                    .ok_or(ValidationError::InvalidAddressOrigin)?;
+                self.hold_position_evolving(state, &field, position, active, actions)?;
+            }
+            state.set_reachable(when).map_err(invalid)?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::ownership) fn attach_result_fields(
+        &mut self,
+        state: &mut EvolvingScopeState,
+        slot: SlotId,
+        shape: &ValueShape,
+        shapes: &ShapeTable,
+        origin: LabelOrigin,
+    ) -> Result<Vec<EvolvingAction>, ValidationError> {
+        let mut actions = vec![];
+        if shapes.internal_bindings.contains_key(&shape.ty) {
+            let when = state.reachable();
+            for (under, root) in self.binding_positions(state, &Place::whole(slot))? {
+                state.set_reachable(under).map_err(invalid)?;
+                self.attach_internal_fields(state, &root, shape, shapes, origin, &mut actions)?;
+            }
+            state.set_reachable(when).map_err(invalid)?;
+        }
+        Ok(actions)
     }
 
     pub fn bind_call_output_evolving(

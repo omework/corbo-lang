@@ -1055,8 +1055,26 @@ restitutes it, the caller cannot use the original label. Returning the tuple
 preserves the original destination. Storing that tuple in a struct field
 while the obligation is outstanding violates CORE-07.
 
-An iterator implemented as a struct cannot use a temporarily acquired
-collection as a stored field. Its representation remains open.
+An iterator implemented as a struct can own a scoped descriptor that
+acquires a collection. The collection itself cannot be installed as a
+temporarily owned field.
+
+### 7.5 An acquisition within a single object
+
+Use the [direct construction rule](HANDLE.md#direct-construction-into-a-field)
+when the constructor initializes a field with a fresh scoped result.
+A previously named value retains its existing bound. Preserve external
+input obligations through the declared result sources.
+
+For a sibling acquisition, keep the definitive field below the descriptor's
+active position on the same guarded stack. A whole-object operation must
+include both positions under the same guard. Verify the exact predecessor
+and resource membership and check the active subtree. A separate holder
+or a missing sibling cannot supply this proof. A query selecting the
+masked field alone must fail. On a whole transfer, carry the active
+descendants once and preserve the original restitution position. At exit,
+resolve the holding field before the acquired one. The order also applies
+to a partially initialized object for the fields that were actually built.
 
 ## 8. Scope lifecycle and exit-state processing
 

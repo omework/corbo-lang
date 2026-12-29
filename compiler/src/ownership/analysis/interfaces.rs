@@ -24,13 +24,7 @@ pub(super) fn address_bindings(
             .iter()
             .position(|p| p.slot == receipt.slot && !p.contract.retain && receipt.path.is_empty())
             .ok_or_else(invalid)?;
-        let contract = code.return_contract.as_ref().ok_or_else(invalid)?;
-        if contract.alternatives.is_empty()
-            || !contract
-                .alternatives
-                .iter()
-                .all(|group| group.contains(&crate::types::ReturnSource::input(input)))
-        {
+        if !declares_input(code, input) {
             return Err(invalid());
         }
         if bindings.iter().any(|&(f, i)| f == *field && i != input) {
@@ -43,28 +37,46 @@ pub(super) fn address_bindings(
     Ok(bindings)
 }
 
-/// Follow only inline struct fields. A variant payload or an element of a
-/// sequence is conditional and cannot serve as an unconditional binding.
+pub(super) fn declares_input(code: &CallableEffects, input: usize) -> bool {
+    code.return_contract.as_ref().is_some_and(|c| {
+        !c.alternatives.is_empty()
+            && c.alternatives
+                .iter()
+                .all(|g| g.contains(&crate::types::ReturnSource::input(input)))
+    })
+}
+
+/// Only inline struct fields have unconditional paths. Variant payloads
+/// and sequence elements have separate presence guards.
+pub(super) fn inline_fields(
+    shape: &ValueShape,
+    types: &TypeTable,
+    mut visit: impl FnMut(&[Component], TypeId),
+) {
+    let mut pending = vec![(shape, Vec::new())];
+    while let Some((parent, path)) = pending.pop() {
+        for (&field, child) in &parent.children {
+            let Component::Field(_) = field else { continue };
+            let mut selected = path.clone();
+            selected.push(field);
+            visit(&selected, child.ty);
+            if matches!(types.get(child.ty), Some(Type::Struct { .. })) {
+                pending.push((child, selected));
+            }
+        }
+    }
+}
+
 pub(super) fn address_paths(
     shape: &ValueShape,
     types: &TypeTable,
 ) -> Vec<(Vec<Component>, TypeId)> {
     let mut addresses = vec![];
-    let mut pending = vec![(shape, Vec::new())];
-    while let Some((parent, path)) = pending.pop() {
-        for (&field, child) in &parent.children {
-            let Component::Field(_) = field else { continue };
-            let mut child_path = path.clone();
-            child_path.push(field);
-            match types.get(child.ty) {
-                Some(Type::Address(target) | Type::UnsafeAddress(target)) => {
-                    addresses.push((child_path, *target))
-                }
-                Some(Type::Struct { .. }) => pending.push((child, child_path)),
-                _ => {}
-            }
+    inline_fields(shape, types, |path, ty| {
+        if let Some(Type::Address(target) | Type::UnsafeAddress(target)) = types.get(ty) {
+            addresses.push((path.to_vec(), *target));
         }
-    }
+    });
     addresses
 }
 

@@ -4659,3 +4659,17 @@ The [async module convention](design/stdlib-async.md) supersedes examples
 that import a blocking endpoint and call free async adapter functions.
 `std::sync::asyn::Mutex` is now a valid public import. The private import
 diagnostic remains covered by an isolated package fixture.
+
+## Scoped constructor fields lost their destination and internal acquisition
+
+A table that initialized its mutex state directly from its dispatcher
+received E0403 at the constructor boundary. Suppressing that local limit
+alone left the caller without the dispatcher's acquisition, allowed
+direct access and failed at lock with E0411. Relabeling every descendant
+twice also left scope settlement waiting on its own masked field.
+
+[Stage 116](stages/116-caller-scope.md#direct-field-initialization) records
+the fix. The compiler forwards fresh field destinations, verifies the
+exact returned target, transports only the active descendants and settles
+the descriptor before its target. The `scoped_field` tests keep named
+temporaries and short-lived targets invalid and exercise both mutex APIs.

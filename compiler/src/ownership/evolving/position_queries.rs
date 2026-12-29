@@ -109,6 +109,65 @@ macro_rules! position_queries {
                 Ok(active)
             }
 
+            /// A shadow is covered only when this very aggregate also contains
+            /// the active acquisition above it. Selecting the shadow as the
+            /// operand itself must still fail. Membership and stack selection
+            /// must hold on the same path.
+            pub(super) fn held_inside_when(
+                &mut self,
+                container: &OwnershipPosition,
+                shadow: &OwnershipPosition,
+                when: GuardId,
+            ) -> Result<GuardId, EvolvingError> {
+                let mut covered = self.guards.falsehood();
+                let regions = self.structural(shadow, StructuralField::Region);
+                for (under, region) in regions.guarded_values(&mut self.guards, when)? {
+                    let StructuralValue::Region(Some(region)) = region else { continue };
+                    let Some(stack) = self.stack(region) else { continue };
+                    let tops = self.stacks.top(&mut self.guards, stack)?;
+                    for (live, top) in tops.guarded_values(&mut self.guards, under)? {
+                        let ConditionalTop::Owner(member) = top else { continue };
+                        if member == shadow
+                            || member.owner != container.owner
+                            || !member.path.is_empty()
+                        {
+                            continue;
+                        }
+                        let previous = self.stacks.predecessor(
+                            &mut self.guards, stack, member, live,
+                        )?;
+                        let owes = previous.predicate(&mut self.guards, |v| {
+                            matches!(v, ConditionalTop::Owner(p) if p == shadow)
+                        })?;
+                        let active = self.guards.and(live, owes)?;
+                        if self.guards.is_false(active)? { continue; }
+                        let mut pending = vec![(container.clone(), active)];
+                        while let Some((position, guard)) = pending.pop() {
+                            let held = self
+                                .structural(&position, StructuralField::Resource(region.clone()))
+                                .predicate(&mut self.guards, |v| {
+                                    matches!(v, StructuralValue::Resource(Some(p)) if p == member)
+                                })?;
+                            let hit = self.guards.and(guard, held)?;
+                            covered = self.guards.or(covered, hit)?;
+                            if self.guards.implies(active, covered)? {
+                                break;
+                            }
+                            for field in self.child_fields(&position) {
+                                let present = self.relevant_child_when(&position, field)?;
+                                let live = self.guards.and(guard, present)?;
+                                if !self.guards.is_false(live)? {
+                                    let mut child = position.clone();
+                                    child.path.push(field);
+                                    pending.push((child, live));
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(covered)
+            }
+
             /// Descendant ownership is checked per field. Independent G/H masks never
             /// create four complete object trees, even when both fields are queried.
             pub fn position_available_when(
@@ -127,6 +186,7 @@ macro_rules! position_queries {
                 fn visit(
                     state: &mut $state,
                     p: &OwnershipPosition,
+                    container: &OwnershipPosition,
                     memo: &mut HashMap<OwnershipPosition, GuardId>,
                     ids: &$ids,
                     require_initialized: bool,
@@ -160,7 +220,12 @@ macro_rules! position_queries {
                         }
                         let mut child = p.clone();
                         child.path.push(component);
-                        let child_available = visit(state, &child, memo, ids, require_initialized)?;
+                        let mut child_available =
+                            visit(state, &child, container, memo, ids, require_initialized)?;
+                        if !state.guards.implies(present, child_available)? {
+                            let internal = state.held_inside_when(container, &child, present)?;
+                            child_available = state.guards.or(child_available, internal)?;
+                        }
                         let absent = state.guards.not(present)?;
                         let permitted = state.guards.or(absent, child_available)?;
                         available = state.guards.and(available, permitted)?;
@@ -173,7 +238,8 @@ macro_rules! position_queries {
                         let all = state.guards.truth();
                         for (under, member) in membership.guarded_values(&mut state.guards, all)? {
                             let Some(member) = member else { continue; };
-                            let member_available = visit(state, member, memo, ids, require_initialized)?;
+                            let member_available =
+                                visit(state, member, member, memo, ids, require_initialized)?;
                             let absent = state.guards.not(under)?;
                             let permitted = state.guards.or(absent, member_available)?;
                             available = state.guards.and(available, permitted)?;
@@ -184,6 +250,7 @@ macro_rules! position_queries {
                 }
                 visit(
                     self,
+                    position,
                     position,
                     &mut HashMap::new(),
                     ids,

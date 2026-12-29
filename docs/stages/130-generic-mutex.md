@@ -21,6 +21,21 @@ async caller. Only locking can create a guard publicly. For a scalar,
 write `let number := guard.deref();` and mutate `number`.
 The original integer-only constructor and `get` / `set` interface are retired.
 
+## State beside the protected value
+
+The [Table example](../../specs/STORAGE.md#protecting-a-sibling-field)
+uses the same mutex API when the dispatcher and state are fields of one
+object. A table method and its caller both see the dispatcher as masked.
+The guard operates on the original dispatcher. Ending the guard permits
+the next lock while direct access remains blocked by the state.
+[Stage 116](116-caller-scope.md#direct-field-initialization) describes how
+the compiler checks the two field paths and orders cleanup.
+
+The native `scoped_field` fixtures in [packages.rs](../../tests/packages.rs)
+exercise a vector, a dispatcher containing a fixed array of slots, a whole
+table transfer, two lock operations and a finalizer observing the updates.
+An async client keeps the guard across a suspension in a nested holder.
+
 ## Compiler inputs and invariants
 
 1. `new(value: send T) from value` uses ordinary structural send checking.

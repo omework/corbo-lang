@@ -232,20 +232,30 @@ impl OwnershipAnalyzer {
                     vec![report(Some(key.declaration), Some(key.declaration), error)]
                 })?;
             }
-            if (prepared.effects.carried_targets.contains_key(key)
+            let internal = prepared
+                .shapes
+                .internal_bindings
+                .get(&body.effects.return_type);
+            let verify_external = prepared.effects.carried_targets.contains_key(key)
                 || body
                     .effects
                     .return_contract
                     .as_ref()
-                    .is_some_and(|c| c.caller_scoped || c.inherits.is_some()))
+                    .is_some_and(|c| c.caller_scoped || c.inherits.is_some());
+            if (verify_external || internal.is_some())
                 && let Some(shape) = prepared.shapes.get(body.effects.return_type)
             {
                 for (path, _) in interfaces::address_paths(shape, &prepared.types) {
+                    let sibling = internal.and_then(|m| m.get(&path));
+                    if !verify_external && sibling.is_none() {
+                        continue;
+                    }
                     result_requirements::verify_address_source(
                         &body.proof,
                         &body.effects,
                         &identities,
                         &path,
+                        sibling.map(Vec::as_slice),
                     )
                     .map_err(|error| {
                         vec![report(Some(key.declaration), Some(key.declaration), error)]

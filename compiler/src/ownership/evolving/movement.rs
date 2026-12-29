@@ -517,11 +517,20 @@ impl Engine<'_> {
             Descendants::All => Descendants::All,
             Descendants::Active | Descendants::SelectedParent => Descendants::Active,
         };
-        let descendants = if !matches!(traversal, Descendants::Active) {
-            when
-        } else {
+        let children = state.child_fields(from);
+        // An internal acquisition transports its live subtree through the
+        // carrier. Rename the masked predecessor, but not its stale children.
+        let descendants = if matches!(traversal, Descendants::Active) {
             let active = state.position_active_when(from).map_err(invalid)?;
             state.guards.and(when, active).map_err(guard_error)?
+        } else if rename_root
+            && !from.path.is_empty()
+            && (!children.is_empty() || !state.resource_memberships(from).is_empty())
+        {
+            let top = state.position_top_when(from).map_err(invalid)?;
+            state.guards.and(when, top).map_err(guard_error)?
+        } else {
+            when
         };
         let facts = state
             .position(from)
@@ -532,7 +541,6 @@ impl Engine<'_> {
             .into_iter()
             .chain(state.structural_fields(to))
             .collect();
-        let children = state.child_fields(from);
         if rename_root {
             let live = facts
                 .initialization
@@ -578,7 +586,20 @@ impl Engine<'_> {
                     .map_err(invalid)?;
                 continue;
             }
-            let value = state.structural(from, field.clone());
+            let mut value = state.structural(from, field.clone());
+            if matches!(field, StructuralField::Child(_))
+                && descendants != when
+                && matches!(traversal, Descendants::All)
+            {
+                // A shadow has no live children until the carrier restores it.
+                value = ConditionalFact::select(
+                    &state.guards,
+                    descendants,
+                    &value,
+                    &ConditionalFact::known(StructuralValue::Flag(false)),
+                )
+                .map_err(guard_error)?;
+            }
             state
                 .update_structural(to.clone(), field, value)
                 .map_err(invalid)?;

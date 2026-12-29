@@ -1904,6 +1904,237 @@ mod scoped_handles {
         assert_eq!(output.stdout, trace);
     }
 
+    // Same construction and storage relationships as subdb's dispatcher.crb.
+    const DISPATCHER_TABLE: &str = r#"
+        #(datastack:region_size=4K)
+        use std::Vector;
+        use std::sync::MutexState;
+
+        enum SlotState { Unallocated, Busy }
+        struct Slot {
+            position: usize;
+            state: SlotState;
+            new() { self.position = 0; self.state = SlotState::Unallocated; }
+        }
+        struct GroupMetadata { cursor: usize; }
+        struct Dispatcher {
+            offset: usize;
+            cursor: usize;
+            buffer: [Slot; 16];
+            new() {
+                self.offset = 40;
+                self.cursor = 0;
+                self.buffer = [Slot::new(); 16];
+            }
+            fn bump(self) { self.offset += 1; }
+            fn clean(self) { guarantee(self.offset == 42); }
+        }
+        struct Table {
+            groups: Vector<GroupMetadata>;
+            dispatcher: Dispatcher;
+            mutex_state: MutexState<Dispatcher>;
+            new() {
+                self.groups = Vector<GroupMetadata>::new();
+                self.dispatcher = Dispatcher::new();
+                self.mutex_state = MutexState<Dispatcher>::new(self.dispatcher);
+            }
+            fn update(self) {
+                let mutex = self.mutex_state.mutex();
+                let guard = mutex.lock();
+                guard.bump();
+            }
+        }
+        fn main() i64 {
+            let source = Table::new();
+            let table = source;
+            guarantee(table.groups.len() == 0);
+            table.update();
+            let mutex = table.mutex_state.mutex();
+            let guard = mutex.lock();
+            guard.bump();
+            guarantee((*guard).offset == 42);
+            return 42;
+        }
+    "#;
+
+    #[test]
+    fn scoped_field_table_keeps_one_dispatcher_through_move_lock_and_cleanup() {
+        execute(DISPATCHER_TABLE, &[]);
+    }
+
+    #[test]
+    fn scoped_field_nested_table_survives_async_lock_and_suspension() {
+        execute(
+            r#"
+            use std::babi;
+            use std::sync::asyn::MutexState;
+
+            struct Dispatcher {
+                count: i64;
+                new() { self.count = 40; }
+                fn bump(self) { self.count += 2; }
+            }
+            struct Table {
+                dispatcher: Dispatcher;
+                mutex_state: MutexState<Dispatcher>;
+                new() {
+                    self.dispatcher = Dispatcher::new();
+                    self.mutex_state = MutexState<Dispatcher>::new(self.dispatcher);
+                }
+            }
+            struct Wrapper {
+                table: Table;
+                new() { self.table = Table::new(); }
+            }
+            async fn update() i64 {
+                let w = Wrapper::new();
+                let mutex = w.table.mutex_state.mutex();
+                let guard = mutex.lock().await;
+                yield;
+                guard.bump();
+                return (*guard).count + 0;
+            }
+            fn main() i64 {
+                let task = babi::spawn(update());
+                return task.join();
+            }
+        "#,
+            &[],
+        );
+    }
+
+    #[test]
+    fn scoped_field_masks_direct_access_in_callers_and_methods() {
+        for source in [
+            DISPATCHER_TABLE.replace("table.update();", "table.dispatcher.bump();"),
+            DISPATCHER_TABLE.replace(
+                "let mutex = self.",
+                "self.dispatcher.bump(); let mutex = self.",
+            ),
+            DISPATCHER_TABLE.replace(
+                "table.update();",
+                "table.update(); table.dispatcher = Dispatcher::new();",
+            ),
+        ] {
+            reject(&source, "E0402");
+        }
+    }
+
+    #[test]
+    fn scoped_field_uses_the_destination_but_never_extends_a_local() {
+        let header = r#"
+            use std::Handle;
+            struct Holder {
+                handle: Handle<i64>;
+                new(n: i64) from n { self.handle = Handle::new(n); }
+            }
+        "#;
+        let main = r#"
+            fn main() i64 {
+                let n = 40;
+                {
+                    let h = Holder::new(n);
+                    let value := *h.handle;
+                    value += 2;
+                }
+                return n;
+            }
+        "#;
+        execute(&format!("{header}{main}"), &[]);
+        reject(
+            &format!("{header}{}", main.replace("value += 2;", "n += 2;")),
+            "E0402",
+        );
+        let named = header.replace(
+            "self.handle = Handle::new(n);",
+            "let h = Handle::new(n); self.handle = h;",
+        );
+        // Isolate the invalid installation. No later dereference should be
+        // needed to detect that the named local would escape.
+        reject(
+            &format!("{named} fn main() {{ let n = 40; let h = Holder::new(n); }}"),
+            "E0403",
+        );
+        let local = header.replace("n: i64) from n {", ") { let n = 40;");
+        reject(
+            &format!("{local} fn main() {{ let h = Holder::new(); }}"),
+            "E0408",
+        );
+    }
+
+    #[test]
+    fn scoped_field_requires_initialization_and_keeps_external_masks_separate() {
+        let header = r#"
+            use std::Handle;
+            struct Pair {
+                original: i64;
+                held: Handle<i64>;
+                new() {
+                    self.original = 40;
+                    self.held = Handle::new(self.original);
+                }
+            }
+        "#;
+        let main = "fn main() { let pair = Pair::new(); }";
+        reject(
+            &format!("{}{main}", header.replace("self.original = 40;", "")),
+            "E0415",
+        );
+        reject(
+            &format!(
+                "{header} fn main() {{ let pair = Pair::new();
+            let loan := *pair.held; let moved = pair; loan += 2; }}"
+            ),
+            "E0402",
+        );
+    }
+
+    #[test]
+    fn scoped_field_limits_follow_direct_nested_construction() {
+        let source = r#"
+            struct Ticket: scope { new() {} }
+            struct Inner { item: Ticket; new() { self.item = Ticket::new(); } }
+            struct Outer { inner: Inner; new() { self.inner = Inner::new(); } }
+            fn make() scope Outer { return Outer::new(); }
+            fn main() i64 { let value = make(); return 42; }
+        "#;
+        execute(source, &[]);
+        reject(
+            &source.replace(
+                "return Outer::new();",
+                "let value = Outer::new(); return value;",
+            ),
+            "E0403",
+        );
+    }
+
+    #[test]
+    fn scoped_field_settles_before_its_target_even_in_reverse_declaration_order() {
+        let source = r#"
+            use std::Handle;
+            struct Pair {
+                held: Handle<i64>;
+                original: i64;
+                new() {
+                    self.original = 40;
+                    self.held = Handle::new(self.original);
+                }
+            }
+            fn make() scope Pair { return Pair::new(); }
+            fn main() i64 {
+                let pair = make();
+                let n := *pair.held;
+                n += 2;
+                return n + 0;
+            }
+        "#;
+        execute(source, &[]);
+        reject(
+            &source.replace("return n + 0;", "return pair.original + 0;"),
+            "E0402",
+        );
+    }
+
     #[test]
     fn fixed_array_of_handles_keeps_external_masks_until_cleanup() {
         let source = r#"

@@ -11,6 +11,7 @@ use std::{
     fmt,
     sync::Arc,
 };
+mod field_bindings;
 mod interfaces;
 mod lifecycle;
 mod mutations;
@@ -668,7 +669,10 @@ pub(super) fn prepare(
             &mut shapes,
             key.clone(),
         ) {
-            Ok((mut code, mutations, places, slots)) => {
+            Ok((mut code, mutations, places, forwarded, slots)) => {
+                if !forwarded.is_empty() {
+                    effects.forwarded.insert(key.clone(), forwarded);
+                }
                 if !program.signatures().required.is_empty() {
                     slot_counts.insert(key.clone(), slots);
                 }
@@ -783,6 +787,8 @@ pub(super) fn prepare(
     if !errors.is_empty() {
         return Err(errors);
     }
+    field_bindings::prepare(&mut effects, &mut shapes, &types)
+        .map_err(|(node, error)| vec![report(Some(node), Some(node), error)])?;
     for (key, code) in &effects.entries {
         if let Some(signature) = program.signature_of(key.declaration) {
             if signature.receiver.is_some()

@@ -38,6 +38,56 @@ fn membership_moves_with_its_binding_and_restitutes_the_original_resource() {
 }
 
 #[test]
+fn an_internal_receipt_covers_only_the_complete_aggregate() {
+    let mut f = Fixture::new();
+    let [root, receipt, moved] = [f.label(0), f.label(1), f.label(2)];
+    let original = Component::Index(0);
+    let carrier = Component::Index(1);
+    let shape = ValueShape {
+        ty: f.tuple,
+        children: BTreeMap::from([
+            (original, ValueShape::leaf(f.scalar)),
+            (carrier, ValueShape::leaf(f.scalar)),
+        ]),
+        opaque: false,
+    };
+    let aggregate = f.birth(root, &shape);
+    let mut masked = aggregate.clone();
+    masked.path.push(original);
+    f.acquire(Region::whole(root).component(original), receipt, ACQUIRE);
+    assert_eq!(f.available(&aggregate), f.state.guards.falsehood());
+    f.state.bind_slot(SlotId(0), Some(root)).unwrap();
+    f.state.bind_slot(SlotId(1), Some(receipt)).unwrap();
+    Engine::new(&mut f.ids, &f.symbols, &f.types)
+        .hold_resource_evolving(
+            &mut f.state,
+            &Place::whole(SlotId(0)).component(carrier),
+            &Place::whole(SlotId(1)),
+        )
+        .unwrap();
+    assert_eq!(f.available(&aggregate), f.state.guards.truth());
+    assert_eq!(f.available(&masked), f.state.guards.falsehood());
+    let next = position(&f.operation(&Operation::Move {
+        source: Region::whole(root),
+        destination: moved,
+    }));
+    let mut shadow = next.clone();
+    shadow.path.push(original);
+    assert_eq!(f.available(&next), f.state.guards.truth());
+    assert_eq!(f.available(&shadow), f.state.guards.falsehood());
+    let end = f.operation(&Operation::Finalize {
+        source: Region::whole(moved),
+    });
+    assert_eq!(
+        end.actions
+            .iter()
+            .filter(|a| a.kind == ActionKind::Restore)
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn conditional_memberships_share_the_exact_source_decision_without_worlds() {
     let mut f = Fixture::new();
     let [a, b, x, y, root] = [f.label(0), f.label(1), f.label(2), f.label(3), f.label(4)];

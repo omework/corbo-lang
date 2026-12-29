@@ -80,7 +80,14 @@ pub(super) fn build(
                 fields.push((cell(field)?, None));
             }
         }
-        for component in contract.children.keys().rev() {
+        let declared;
+        let order = if let Some(order) = effects.field_order.get(&ty) {
+            order
+        } else {
+            declared = contract.children.keys().copied().collect::<Vec<_>>();
+            &declared
+        };
+        for component in order.iter().rev() {
             let field = cell(
                 layout
                     .fields

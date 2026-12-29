@@ -476,6 +476,13 @@ The same reasoning applies across suspension.
 [Fresh nested construction](../docs/design/caller-scoped-construction.md)
 is an approved rule still under review.
 
+A constructor may initialize a [fresh scoped field](HANDLE.md#direct-construction-into-a-field)
+directly in the receiving object's scope. When a field acquires an
+initialized sibling, the enclosing object owns both. Access to the
+acquired field must go through its holder until restitution. Moving the
+complete object preserves the mask. For example, a table can protect its
+[dispatcher with a mutex state](STORAGE.md#protecting-a-sibling-field).
+
 ### Markers on declarations
 
 | Declaration | Effect |

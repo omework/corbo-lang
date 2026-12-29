@@ -290,7 +290,7 @@ impl EvolvingFinalization {
                     // Child discovery is implemented below in the shared
                     // continuation, after the callback's effects are installed.
                     if let Some(event) =
-                        engine.schedule_evolving_children(self, state, position, when)?
+                        engine.schedule_evolving_children(self, state, position, when, effects)?
                     {
                         return Ok(event);
                     }
@@ -504,6 +504,7 @@ impl Engine<'_> {
         state: &mut EvolvingScopeState,
         position: OwnershipPosition,
         when: GuardId,
+        effects: &EffectTable,
     ) -> Result<Option<FinalizationEvent>, ValidationError> {
         let storage =
             self.evolving_storage(state, &ConditionalFact::known(Some(position.clone())), when)?;
@@ -589,6 +590,9 @@ impl Engine<'_> {
                 under = state.guards.and(under, not_inserted).map_err(guard_error)?;
             }
             ordered.push((component, under));
+        }
+        if let Some(order) = effects.field_order.get(&ty) {
+            ordered.sort_by_key(|(c, _)| order.iter().position(|k| k == c));
         }
         cursor.tasks.push(Task {
             position: position.clone(),
@@ -780,6 +784,8 @@ impl Engine<'_> {
 impl EvolvingScopeState {
     /// Presence of an outstanding predecessor, shared by settlement and
     /// parametric call equations. The stack is the sole source of this fact.
+    /// Inspect the debt of this stack layer, even when a sibling holds
+    /// the layer above it. Access and restoration still require the top.
     pub(super) fn temporary_when(
         &mut self,
         position: &OwnershipPosition,
@@ -799,7 +805,7 @@ impl EvolvingScopeState {
                 .ok_or_else(|| ValidationError::DanglingTarget(position.clone()))?;
             let predecessor = self
                 .stacks
-                .predecessor(&mut self.guards, root, position, under)
+                .member_predecessor(&mut self.guards, root, position, under)
                 .map_err(|e| invalid(e.into()))?;
             let has_predecessor = predecessor
                 .predicate(&mut self.guards, |p| *p != ConditionalTop::Empty)
