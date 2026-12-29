@@ -492,6 +492,8 @@ pub enum Terminator {
     /// A constant scalar operand materializes in the caller's reserved output.
     /// Ordinary owned/acquired operands keep their existing storage binding.
     ReturnScalar { value: SlotId, kind: ValueKind, layout: Layout },
+    /// Fatal failure of a source guarantee. No runtime proof state is needed.
+    GuaranteeFailed(crate::ast::Span),
     Unreachable,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]

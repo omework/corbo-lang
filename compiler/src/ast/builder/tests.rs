@@ -2304,3 +2304,13 @@ fn inherits_suffix_preserves_the_receiver_and_source_location() {
     assert_eq!(clause.sources[0].path.segments[0].text, "self");
     assert_eq!(clause.sources[0].span.line, 2);
 }
+
+#[test]
+fn guarantee_preserves_the_condition_and_statement_span() {
+    let source = cst("instruction", "guarantee(i != j);");
+    let Statement::Guarantee(g) = Builder::new().statement(&source).unwrap() else {
+        panic!("expected a guarantee instruction");
+    };
+    assert_eq!(g.span, source.span());
+    assert!(matches!(g.condition, Expression::Binary(_)));
+}

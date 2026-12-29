@@ -37,6 +37,9 @@ pub struct FlowAgenda {
     lengths: Vec<usize>,
     components: Vec<Option<usize>>,
     cyclic: BTreeSet<usize>,
+    loop_headers: BTreeSet<BlockId>,
+    guarantees: Vec<(BlockId, BlockId, crate::ast::NodeId)>,
+    entered: Vec<bool>,
 }
 fn gap(message: &str) -> ValidationError {
     ValidationError::ImplementationGap(message.into())
@@ -59,7 +62,7 @@ pub(crate) fn successors(terminator: &Terminator) -> Vec<BlockId> {
         | Terminator::TestBoolean { yes, no, .. }
         | Terminator::TestEqual { yes, no, .. } => vec![yes.target, no.target],
         Terminator::Choice(edges) => edges.iter().map(|edge| edge.target).collect(),
-        Terminator::Exit { .. } | Terminator::Halt => vec![],
+        Terminator::Exit { .. } | Terminator::GuaranteeFailed { .. } | Terminator::Halt => vec![],
     }
 }
 impl FlowAgenda {
@@ -74,12 +77,24 @@ impl FlowAgenda {
         let mut edges = vec![vec![]; count];
         let mut incoming = vec![vec![]; count];
         let mut reached = vec![false; count];
+        let mut guarantees = Vec::new();
         let mut pending = vec![graph.entry.0];
         while let Some(block) = pending.pop() {
             if reached[block] {
                 continue;
             }
             reached[block] = true;
+            if let Terminator::GuaranteeFailed {
+                condition,
+                continuation,
+                ..
+            } = graph.blocks[block].terminator
+            {
+                if continuation.0 >= count {
+                    return Err(gap("invalid guarantee continuation"));
+                }
+                guarantees.push((BlockId(block), continuation, condition));
+            }
             for next in successors(&graph.blocks[block].terminator) {
                 if next.0 >= count {
                     return Err(gap("invalid ownership graph successor"));
@@ -175,7 +190,28 @@ impl FlowAgenda {
                 }
             }
         }
+        let loop_headers = incoming
+            .iter()
+            .enumerate()
+            .filter(|(target, sources)| {
+                sources
+                    .iter()
+                    .any(|&source| order[source] >= order[*target])
+            })
+            .map(|(target, _)| BlockId(target))
+            .collect();
+        // Reuse the graph walk's scratch space for actual reachable blocks.
+        // Ordinary bodies need no extra reachability history.
+        let entered = if guarantees.is_empty() {
+            Vec::new()
+        } else {
+            reached.fill(false);
+            reached
+        };
         Ok(Self {
+            guarantees,
+            entered,
+            loop_headers,
             components: component,
             cyclic,
             pending: BTreeMap::new(),
@@ -186,6 +222,9 @@ impl FlowAgenda {
                 .map(|block| block.instructions.len())
                 .collect(),
         })
+    }
+    pub fn loop_header(&self, block: BlockId) -> bool {
+        self.loop_headers.contains(&block)
     }
     pub fn cyclic_block(&self, block: BlockId) -> bool {
         self.components
@@ -294,8 +333,27 @@ impl FlowAgenda {
             })
             .cloned()?;
         let guard = self.pending.remove(&key).unwrap();
+        if !self.entered.is_empty()
+            && let FlowLocation::Instruction {
+                block,
+                instruction: 0,
+            } = key.location
+        {
+            self.entered[block.0] = true;
+        }
         Some((key.location, guard))
     }
+    /// Only a reachable failure with *no* reachable success proves false.
+    /// Inspect after all alternative paths have reached the frontier.
+    pub(super) fn false_guarantee(&self) -> Option<(BlockId, crate::ast::NodeId)> {
+        self.guarantees
+            .iter()
+            .find_map(|&(failure, success, condition)| {
+                (self.entered[failure.0] && !self.entered[success.0])
+                    .then_some((failure, condition))
+            })
+    }
+
     pub fn is_empty(&self) -> bool {
         self.pending.is_empty()
     }

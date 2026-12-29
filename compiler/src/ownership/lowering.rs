@@ -1007,6 +1007,37 @@ impl<'a> Lowerer<'a> {
             }
             ast::Expression::Binary(b) => {
                 let left = self.expr(&b.left)?;
+                // Only plain places can be loaded together without changing
+                // evaluation order. Compute carries both reads to the consumer.
+                fn direct(e: &ast::Expression) -> bool {
+                    match e {
+                        ast::Expression::Name(_) | ast::Expression::SelfValue(_) => true,
+                        ast::Expression::FieldAccess(f) => direct(&f.receiver),
+                        _ => false,
+                    }
+                }
+                if ScalarComputation::integer_comparison(b.operator.kind).is_some()
+                    && matches!(self.types.get(left.ty), Some(Type::Builtin(k)) if types::operations::integer(*k))
+                    && direct(&b.left)
+                    && direct(&b.right)
+                    && !left.owned
+                {
+                    let right = self.expr(&b.right)?;
+                    let value = self.compute(
+                        n,
+                        b.operator.kind,
+                        [
+                            ScalarOperand::Place(left.place),
+                            ScalarOperand::Place(right.place.clone()),
+                        ],
+                        left.ty,
+                        ty,
+                    )?;
+                    if right.owned {
+                        self.emit(n, FlowInstruction::Finalize(right.place));
+                    }
+                    return Ok(value);
+                }
                 self.read(n, &left);
                 if matches!(
                     b.operator.kind,
@@ -1821,6 +1852,18 @@ impl<'a> Lowerer<'a> {
                 let value = r.value.as_ref().map(|e| self.result_expr(e)).transpose()?;
                 self.return_value(n, value)?;
             }
+            ast::Statement::Guarantee(g) => {
+                let failure = self.block(n);
+                let continuation = self.block(n);
+                self.branch_expression(&g.condition, continuation, failure)?;
+                self.current = Some(failure);
+                self.end(Terminator::GuaranteeFailed {
+                    condition: id(&g.condition),
+                    span: g.span,
+                    continuation,
+                });
+                self.current = Some(continuation);
+            }
             ast::Statement::If(i) => self.if_instruction(i)?,
             ast::Statement::Match(m) => self.match_instruction(m)?,
             ast::Statement::With(w) => self.with_instruction(w)?,
@@ -2013,7 +2056,45 @@ impl<'a> Lowerer<'a> {
         let ast::Condition::Expression(e) = c else {
             return Err(gap("let condition requires alternative payload projection"));
         };
+        self.branch_expression(e, yes, no)
+    }
+
+    /// Keep each test on its actual short-circuit path. A guarantee has
+    /// one success continuation, even when several leaves can reach it.
+    fn branch_expression(
+        &mut self,
+        e: &ast::Expression,
+        yes: BlockId,
+        no: BlockId,
+    ) -> Result<(), ValidationError> {
+        use ast::BinaryOperatorKind::{LogicalAnd, LogicalOr};
+        match e {
+            ast::Expression::Unary(u) if u.operator.kind == ast::UnaryOperatorKind::LogicalNot => {
+                self.branch_expression(&u.operand, no, yes)
+            }
+            ast::Expression::Binary(b) if matches!(b.operator.kind, LogicalAnd | LogicalOr) => {
+                let rhs = self.block(id(&*b.right));
+                if b.operator.kind == LogicalAnd {
+                    self.branch_expression(&b.left, rhs, no)?;
+                } else {
+                    self.branch_expression(&b.left, yes, rhs)?;
+                }
+                self.current = Some(rhs);
+                self.branch_expression(&b.right, yes, no)
+            }
+            _ => self.branch_test(e, yes, no),
+        }
+    }
+
+    fn branch_test(
+        &mut self,
+        e: &ast::Expression,
+        yes: BlockId,
+        no: BlockId,
+    ) -> Result<(), ValidationError> {
         let n = id(e);
+        // Finalize the Boolean test on both edges without consuming a
+        // variable that supplied it.
         let v = self.expr(e)?;
         self.read(n, &v);
         let v = if v.owned { v } else { self.initialized(n, v) };

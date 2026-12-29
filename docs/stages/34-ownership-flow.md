@@ -36,6 +36,91 @@ with the shared finalizer; it is not a normal scope exit.
 owner stacks used for finalization. A temporary whole-struct argument can have
 a predecessor while each of its fields remains definitively owned.
 
+## Comparison facts
+
+[The fact collection](../../compiler/src/ownership/evolving/facts.rs)
+maps each fact to the guard under which it is true. A single unconditional
+set would lose the distinction between the two successors of a branch.
+
+1. For direct integer names and field paths, `Compute` preserves the two
+   evaluated operands and the Boolean result. The true edge of `!=`, `<`
+   or `>` establishes distinctness. The false edge of `==`, `<=` or `>=`
+   does the same. The Boolean guard can survive a copy or an early return.
+2. `Evaluated(selection, address)` records that the saved subscript still
+   equals the current integer in that storage. `Distinct(a, b)` uses a
+   canonical pair of current values or frozen selections. Selection can
+   precede comparison or follow it. Both operations update current facts
+   immediately without traversing previous instructions.
+3. The sibling check first intersects reachability, presence and masking.
+   For two saved element projections it looks up the pair and checks that
+   the conflicting paths imply the distinctness guard. Failure leaves the
+   existing region comparison and diagnostics in force. A fresh selection
+   ID establishes no inequality by itself.
+4. Writes, including writes through a temporary owner, remove affected
+   evidence only on the writing paths. Opaque effects forget current
+   relationships. Frozen comparisons survive until the affected projections
+   are released. Primitive rollback restores fact edits with the existing
+   transaction journal.
+5. The scheduler marks loop headers using its existing graph order. An
+   incoming relationship on mutable storage is conservatively forgotten
+   at the header. Each traversal can establish it again in the condition
+   or body. The compiler does not assume a comparison made before a loop
+   is a loop invariant.
+
+The collection records direct comparisons. There is no general solver
+for arithmetic expressions, transitive inequalities or arbitrary Boolean
+formulas. For example, `i != j` cannot prove `i % 2 != j % 2`. These facts
+are internal to ownership validation. Native code evaluates the ordinary
+source comparison and checks bounds. It maintains no table of live indices.
+
+## Guarantee
+
+The reserved word `guarantee` starts a statement. Its CST production is
+
+```ebnf
+guarantee_instruction
+    = GUARANTEE, LEFT_PARENT, boolean_operation, RIGHT_PARENT, SEMICOLON;
+```
+
+`GuaranteeInstruction` keeps the expression identity and the statement span.
+Typing requires a Boolean in each concrete body. The statement creates no
+binding of its own. Its expression contributes ordinary reads, writes,
+calls and temporary lifetimes.
+
+The flow builder lowers each evaluated operand through the same
+`TestBoolean` and temporary finalization as an ordinary conditional. For
+`!` it swaps targets. For `&&` and `||` the right operand is reached only
+when needed. Every successful path leads to one continuation. Failure ends
+at `GuaranteeFailed`. The latter records the matching continuation for
+analysis only and has no executable successor.
+
+For two integer places, the possible orders are less, equal and greater.
+The state stores guarded exclusions as `NotLess(a,b)`, `Distinct(a,b)` and
+`NotLess(b,a)` respectively. A new comparison can exclude an order or force
+the only one left. The usual write invalidation applies. On the success
+edge of `guarantee(i != j);`, the existing projection check can therefore
+use distinctness immediately, without a runtime alias check.
+
+The flow agenda reuses its graph traversal bitmap in bodies containing
+guarantees. Only blocks entered under a nonempty guard count. At convergence,
+a reachable failure with no reachable success produces E0418 at the condition.
+Checking each operand separately would incorrectly reject `a || false`.
+An unreachable statement alone supplies no evidence of a contradiction.
+
+After planning, constant evaluation checks the typed expression with the
+existing constant dependencies, arithmetic and target layout values. A
+constant false result produces E0705. A nonconstant operand leaves the
+runtime test in place. There is no evaluation of user calls at compile time.
+The compiler does not attempt general theorem proving or constant propagation
+through arbitrary mutable locals.
+
+Planning uses the same flow and temporary bindings. Backend IR carries the
+failure span to the ordinary fatal runtime operation. The native diagnostic
+reports the statement line and column. Release builds preserve effects and
+failure semantics. No runtime ownership facts are emitted.
+
+See the [verification record](../cycles/GUARANTEE.md).
+
 ## Scheduling and calls
 
 `FlowAgenda` contains only activation, cursor/continuation and GuardId. SCC/RPO

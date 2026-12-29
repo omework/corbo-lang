@@ -260,6 +260,7 @@ impl BooleanLiteral {
 // Branch routing and unchecked syntax confer no additional ownership privilege.
 // The flow layer selects/schedules conditions, bindings, blocks and exit checks.
 no_scope_mutation!(
+    GuaranteeInstruction,
     IfInstruction,
     WhileInstruction,
     LoopInstruction,

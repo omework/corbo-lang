@@ -328,6 +328,45 @@ nothing. A contract selecting `[i % 2]` must account for the fact that
 eventually restore that position. Use a collection operation such as
 `drop_last()` to destroy an element in place.
 
+### Establishing a fact with `guarantee`
+
+Use `guarantee(condition);` when continuing would be a programming error
+if the condition were false. The condition must have type `bool`. Corbo
+evaluates it once each time execution reaches the instruction, with the
+usual left-to-right short circuit for `&&` and `||`.
+
+<!-- corbo guarantee exit=42 -->
+```rust
+fn update(buffer: [i64; 2], i: usize, j: usize) {
+    guarantee(i != j);
+
+    let a := buffer[i];
+    let b := buffer[j];
+    a = 40;
+    b = 2;
+}
+
+fn main() i64 {
+    let v = [0, 0];
+    update(v, 0, 1);
+    return v[0] + v[1];
+}
+```
+
+Only the true path continues, so the two acquisitions can coexist. Calling
+`update(v, 1, 1)` stops the program at the guarantee before either access.
+Both indices still have to be in bounds. A later write to `i` or `j`
+invalidates the comparison for the changed value.
+
+- If the compiler proves the condition false, compilation fails. Examples
+  include `guarantee(2 + 2 == 5);` and `guarantee(i != i);` for an integer `i`.
+- Otherwise, a false result at runtime is fatal, including in release builds.
+  Use an ordinary `if` when the caller can recover from invalid input.
+
+The compiler uses the [facts it can establish](../docs/stages/34-ownership-flow.md#guarantee).
+An expression like `flag || i != j` can succeed with equal indices, so
+it cannot justify both acquisitions.
+
 ### Bounds belong to the acquisition
 
 For a user type, `data[x..y]` calls `data.range(x, y)`. The method

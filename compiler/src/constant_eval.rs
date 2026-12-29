@@ -52,6 +52,7 @@ pub enum ConstantErrorKind {
     MemoryRequired,
     MissingSaved(&'static str),
     NonConstant,
+    FalseGuarantee,
     Overflow(TypeId),
     DivisionByZero,
     InvalidShift,
@@ -410,6 +411,17 @@ impl Pass<'_> {
             return Err(self.error(node, context, ConstantErrorKind::EvaluationLimit));
         }
         self.depth += 1;
+        let result = self.evaluate_expression(expression, context, node);
+        self.depth -= 1;
+        result
+    }
+
+    fn evaluate_expression(
+        &mut self,
+        expression: &ast::Expression,
+        context: Option<&BodyKey>,
+        node: NodeId,
+    ) -> Result<ConstantValue, ConstantError> {
         let ty = self.ty(node, context)?;
         let layout = context
             .and_then(|c| self.info.memory.constants.in_body(c, node))
@@ -491,7 +503,6 @@ impl Pass<'_> {
                 self.info.global.insert(node, value.clone());
             }
         }
-        self.depth -= 1;
         Ok(value)
     }
     fn numeric(
@@ -618,13 +629,31 @@ impl Pass<'_> {
                 if context.is_none() && crate::type_analysis::template(self.program, node) {
                     continue;
                 }
-                let Some(name) = self
-                    .program
-                    .node(node)
-                    .unwrap()
-                    .as_any()
-                    .downcast_ref::<ast::NameExpression>()
-                else {
+                let component = self.program.node(node).unwrap().as_any();
+                if let Some(g) = component.downcast_ref::<ast::GuaranteeInstruction>() {
+                    // A nonconstant operand leaves the ordinary runtime branch
+                    // in place. Never execute a call while proving a condition.
+                    match self.expression(&g.condition, context.as_ref()) {
+                        Ok(ConstantValue {
+                            data: ConstantData::Boolean(false),
+                            ..
+                        }) => {
+                            return Err(self.error(
+                                id(&g.condition),
+                                context.as_ref(),
+                                ConstantErrorKind::FalseGuarantee,
+                            ));
+                        }
+                        Ok(_)
+                        | Err(ConstantError {
+                            kind: ConstantErrorKind::NonConstant,
+                            ..
+                        }) => {}
+                        Err(e) => return Err(e),
+                    }
+                    continue;
+                }
+                let Some(name) = component.downcast_ref::<ast::NameExpression>() else {
                     continue;
                 };
                 let symbol = self

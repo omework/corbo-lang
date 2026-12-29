@@ -153,6 +153,7 @@ inert!(
 // Selectors and routing syntax do not enter every possible branch. A use of
 // self already has a receiver. A call argument's storage comes from its value.
 inert!(
+    GuaranteeInstruction,
     IfInstruction,
     WhileInstruction,
     LoopInstruction,

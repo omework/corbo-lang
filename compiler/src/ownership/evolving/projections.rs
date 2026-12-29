@@ -299,6 +299,11 @@ impl Engine<'_> {
             .update_position(position.clone(), facts)
             .map_err(invalid)?;
         if let Some((&component, parent_path)) = position.path.split_last() {
+            if let Component::Selected(id) = component {
+                state
+                    .forget_facts(Some(FactValue::Frozen(id)))
+                    .map_err(guard_error)?;
+            }
             let mut parent = position.clone();
             parent.path = parent_path.to_vec();
             state

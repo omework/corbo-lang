@@ -377,17 +377,26 @@ impl Engine<'_> {
                     shape,
                 } => {
                     let receiver = engine.take_receiver_evolving(state, source, *selection)?;
-                    result.actions.extend(
-                        engine
-                            .operand_operations_evolving(state, index, |_, source| {
-                                Ok(Operation::AccessOperand {
-                                    source: source.clone(),
-                                    write: false,
-                                })
-                            })?
-                            .actions,
-                    );
+                    let read = engine.operand_operations_evolving(state, index, |_, source| {
+                        Ok(Operation::AccessOperand {
+                            source: source.clone(),
+                            write: false,
+                        })
+                    })?;
                     let token = engine.ids.fresh_selection(*selection);
+                    if known_index.is_none() {
+                        for action in &read.actions {
+                            for (under, value) in action.region
+                                .guarded_values(&mut state.guards, action.when)
+                                .map_err(guard_error)?
+                            {
+                                if let Some(address) = value {
+                                    state.freeze_index(*address, token, under).map_err(guard_error)?;
+                                }
+                            }
+                        }
+                    }
+                    result.actions.extend(read.actions);
                     for (under, region) in receiver
                         .regions
                         .guarded_values(&mut state.guards, when)
@@ -604,6 +613,7 @@ impl Engine<'_> {
                     if !engine.is_scalar(computation.shape.ty) {
                         return Err(ValidationError::NotScalar(computation.shape.ty));
                     }
+                    let mut right_start = 0;
                     for (operand, &expected) in
                         computation.operands.iter().zip(&computation.operand_types)
                     {
@@ -638,6 +648,7 @@ impl Engine<'_> {
                                     });
                                 }
                             }
+                            right_start = result.actions.len();
                             result.actions.extend(read.actions);
                         }
                     }
@@ -647,6 +658,21 @@ impl Engine<'_> {
                         *origin,
                         &ValueInit::Fresh(computation.shape.clone()),
                     )?;
+                    if right_start != 0
+                        && let Some(comparison) = ScalarComputation::integer_comparison(computation.operator)
+                        && matches!(engine.types.get(computation.operand_types[0]),
+                            Some(crate::types::Type::Builtin(k)) if crate::types::operations::integer(*k))
+                    {
+                        let storage = engine.evolving_storage(state, &made.value, when)?;
+                        let mut predicate = engine.evolving_boolean_contents(state, &storage)?;
+                        let (left, right) = result.actions.split_at(right_start);
+                        for a in left {
+                            for b in right {
+                                state.comparison_facts(a, b, &mut predicate, comparison)?;
+                            }
+                        }
+                        engine.install_evolving_boolean_contents(state, &storage, &predicate)?;
+                    }
                     result.value = made.value;
                     result.actions.extend(made.actions);
                 }

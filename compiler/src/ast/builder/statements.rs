@@ -256,6 +256,21 @@ impl Builder {
                     span: node.span(),
                 })
             }
+            "guarantee_instruction" => {
+                cursor.expect("GUARANTEE")?;
+                cursor.expect("LEFT_PARENT")?;
+                let condition = self.expression(cursor.expect("boolean_operation")?)?;
+                cursor.expect("RIGHT_PARENT")?;
+                cursor.expect("SEMICOLON")?;
+                cursor.finish()?;
+                Statement::Guarantee(Box::new(GuaranteeInstruction {
+                    condition,
+                    syntax: node.clone(),
+                    node_id: None,
+                    scope_id: None,
+                    span: node.span(),
+                }))
+            }
             "if_instruction" => {
                 cursor.expect("IF")?;
                 let condition = self.condition(cursor.expect("control_condition")?)?;

@@ -14,6 +14,8 @@ mod ending_instruction;
 mod evaluated;
 mod exit_index;
 use exit_index::{FrameIndex, LinkIndex, LinkRole};
+mod facts;
+use facts::{Fact, FactValue};
 mod field_ownership;
 mod finalization;
 mod inheritance;
@@ -166,6 +168,7 @@ struct ScopeLedger {
 /// temporary rollback data; they are discarded at commit, never proof snapshots.
 #[derive(Debug)]
 enum Edit {
+    Fact(Fact, Option<GuardId>),
     BooleanValue(AddressId, Option<ConditionalFact<Option<GuardId>>>),
     ConstantBoolean(ConstantValue, Option<GuardId>),
     EnumCovered(AddressId, Option<GuardId>),
@@ -254,6 +257,7 @@ pub struct EvolvingScopeState {
     owner_origins: HashMap<OwnerId, ActivationId>,
     by_activation: HashMap<ActivationId, HashSet<OwnerId>>,
     links: LinkIndex,
+    facts: HashMap<Fact, GuardId>,
     boolean_values: HashMap<AddressId, ConditionalFact<Option<GuardId>>>,
     constant_booleans: HashMap<ConstantValue, GuardId>,
     value_predicates: Vec<ValuePredicateOrigin>,
@@ -316,6 +320,7 @@ impl EvolvingScopeState {
             owner_origins: HashMap::new(),
             by_activation: HashMap::new(),
             links: LinkIndex::default(),
+            facts: HashMap::new(),
             boolean_values: HashMap::new(),
             constant_booleans: HashMap::new(),
             value_predicates: vec![],
@@ -509,6 +514,7 @@ impl EvolvingScopeState {
         if result.is_err() {
             while self.edits.len() > start {
                 match self.edits.pop().unwrap() {
+                    Edit::Fact(key, old) => replace_entry(&mut self.facts, key, old),
                     Edit::BooleanValue(address, old) => {
                         replace_entry(&mut self.boolean_values, address, old);
                     }
@@ -642,7 +648,7 @@ impl EvolvingScopeState {
             Edit::ValuePredicateBirth(index) => {
                 ResourceChange::ValuePredicate(self.value_predicates[*index].condition)
             }
-            Edit::Reachable(_) | Edit::Cursor(_) => return,
+            Edit::Fact(..) | Edit::Reachable(_) | Edit::Cursor(_) => return,
         };
         self.changed.insert(key);
     }

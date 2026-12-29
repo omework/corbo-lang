@@ -313,6 +313,12 @@ impl Engine<'_> {
             if state.guards.is_false(blocked).map_err(guard_error)? {
                 continue;
             }
+            if state
+                .distinct_on(requested, component, blocked)
+                .map_err(guard_error)?
+            {
+                continue;
+            }
             let storage = state.structural(parent, StructuralField::Storage);
             for (_, storage) in storage
                 .guarded_values(&mut state.guards, blocked)

@@ -50,6 +50,8 @@ pub enum Statement {
     Expression(ExpressionStatement),
     /// Nested lexical scope whose live values must settle at every reachable exit.
     Block(Block),
+    /// Only the true continuation reaches the following instruction.
+    Guarantee(Box<GuaranteeInstruction>),
     /// Runtime condition and selected branch blocks; not an expression-valued if.
     If(Box<IfInstruction>),
     /// Repeated condition and body with explicit back-edge/exit behavior.
@@ -393,6 +395,19 @@ pub struct IfInstruction {
     pub scope_id: Option<ScopeId>,
     /// Precise source range for this component, including line/column. A folded component may cover
     /// less than its retained CST production.
+    pub span: Span,
+}
+
+/// A checked assertion in the current lexical scope. Evaluate the condition
+/// once and carry its proof forward only along the successful continuation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuaranteeInstruction {
+    /// An ordinary bool expression, including its access and call effects.
+    pub condition: Expression,
+    /// Preserve the statement and condition separately for diagnostics.
+    pub syntax: crate::cst::Node,
+    pub node_id: Option<NodeId>,
+    pub scope_id: Option<ScopeId>,
     pub span: Span,
 }
 
@@ -829,6 +844,7 @@ component_spans!(
     IndexProjection,
     ExpressionStatement,
     LetCondition,
+    GuaranteeInstruction,
     IfInstruction,
     WhileInstruction,
     LoopInstruction,
@@ -853,6 +869,7 @@ variant_spans!(Statement {
     Assignment,
     Expression,
     Block,
+    Guarantee,
     If,
     While,
     Loop,

@@ -96,7 +96,9 @@ During the inner scope two acquisitions mask two positions. A conflicting
 use of the whole array fails. An unknown subscript must be disjoint from
 each live acquisition on the same path. A fresh selection identity alone
 proves nothing about disjointness. The two restitutions expose the original
-array again. Free projections can be pruned. The saved proof keeps each
+array again. [Dynamic index facts](74-array-partial-availability.md#dynamic-index-facts)
+allow simultaneous acquisitions under a proven inequality such as `i != j`.
+Free projections can be pruned. The saved proof keeps each
 evaluation and the guard under which it ran.
 
 An item can itself hold an acquisition. For example, an array containing

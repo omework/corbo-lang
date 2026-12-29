@@ -285,6 +285,7 @@ impl Engine<'_> {
     ) -> Result<(), ValidationError> {
         state.transaction(|state| {
             let when = state.reachable();
+            state.forget_facts(None).map_err(guard_error)?;
             let addresses: Vec<_> = state.boolean_values.keys().copied().collect();
             for address in addresses {
                 let present = state
@@ -423,6 +424,9 @@ impl Engine<'_> {
             .map_err(guard_error)?
         {
             state.set_reachable(under).map_err(invalid)?;
+            state
+                .forget_facts(Some(FactValue::Current(address.unwrap())))
+                .map_err(guard_error)?;
             self.birth_evolving_boolean(state, address.unwrap())?;
         }
         for component in state.child_fields(position) {
@@ -445,6 +449,9 @@ impl Engine<'_> {
         state: &mut EvolvingScopeState,
         address: AddressId,
     ) -> Result<(), ValidationError> {
+        state
+            .forget_facts(Some(FactValue::Current(address)))
+            .map_err(guard_error)?;
         state
             .set_boolean_value(address, ConditionalFact::known(None))
             .map_err(invalid)?;

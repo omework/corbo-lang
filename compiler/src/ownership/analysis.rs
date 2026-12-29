@@ -92,6 +92,10 @@ fn ownership_error(
     node: Option<NodeId>,
     error: ValidationError,
 ) -> OwnershipError {
+    let node = match &error {
+        ValidationError::FalseGuarantee(condition) => Some(*condition),
+        _ => node,
+    };
     let detail = if let ValidationError::ReturnRelationship {
         declaration,
         expected,

@@ -1417,6 +1417,11 @@ where
             let step = (|| -> Result<(), ValidationError> {
                 match location {
                     FlowLocation::Instruction { instruction, .. } => {
+                        // An incoming comparison is not a loop invariant. Re-establish
+                        // it from the condition evaluated on each iteration.
+                        if instruction == 0 && agenda.loop_header(block) {
+                            state.enter_loop_facts().map_err(guard_error)?;
+                        }
                         result.visited += 1;
                         if result.visited > self.max_states {
                             return Err(gap(
@@ -1790,6 +1795,13 @@ where
             })();
             step.map_err(fail)?;
         }
+        if let Some((block, condition)) = agenda.false_guarantee() {
+            return Err(FlowError {
+                block,
+                node: Some(condition),
+                error: ValidationError::FalseGuarantee(condition),
+            });
+        }
         if state.suspended_parents() + 1 != base {
             return Err(FlowError {
                 block: code.graph.entry,
@@ -1928,7 +1940,7 @@ where
                     entry,
                 )?;
             }
-            Terminator::Halt => {
+            Terminator::GuaranteeFailed { .. } | Terminator::Halt => {
                 let remaining = state.suspended_parents() + 1 - base;
                 agenda.enqueue(
                     &mut state.guards,

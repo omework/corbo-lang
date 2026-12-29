@@ -461,6 +461,7 @@ component_children!(LetCondition {
     operator,
     call
 });
+component_children!(GuaranteeInstruction { condition });
 component_children!(IfInstruction {
     condition,
     body,

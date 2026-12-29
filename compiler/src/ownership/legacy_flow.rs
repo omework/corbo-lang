@@ -265,7 +265,9 @@ fn cyclic_block(graph: &FlowGraph, target: BlockId) -> bool {
             | Terminator::TestBoolean { yes, no, .. }
             | Terminator::TestEqual { yes, no, .. } => vec![yes.target, no.target],
             Terminator::Choice(edges) => edges.iter().map(|e| e.target).collect(),
-            Terminator::Exit { .. } | Terminator::Halt => vec![],
+            Terminator::Exit { .. } | Terminator::GuaranteeFailed { .. } | Terminator::Halt => {
+                vec![]
+            }
         }
     }
     let mut pending = next(&graph.blocks[target.0].terminator);
@@ -631,7 +633,7 @@ impl<'a> FlowRunner<'a> {
                     }
                     continue;
                 }
-                Terminator::Halt => {
+                Terminator::GuaranteeFailed { .. } | Terminator::Halt => {
                     result.prefixes.push(state.prefix());
                     self.publish_cleanup(&mut result);
                     result.steps.push(

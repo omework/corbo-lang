@@ -43,6 +43,15 @@ impl Diagnostic {
         for n in ancestors(p, e.node_id) {
             let Some(node) = p.node(n) else { continue };
             let any = node.as_any();
+            if matches!(code, E0301 | E0305)
+                && let Some(g) = any.downcast_ref::<ast::GuaranteeInstruction>()
+                && g.condition.node_id() == Some(e.node_id)
+            {
+                d.help(
+                    "Use a bool condition inside guarantee(...), for example guarantee(i != j).",
+                );
+                break;
+            }
             if code == E0303
                 && let Some(field) = any.downcast_ref::<ast::FieldAccessExpression>()
             {
@@ -138,6 +147,7 @@ impl Diagnostic {
                 E0401,
                 "this value is no longer available to its original owner",
             ),
+            FalseGuarantee(_) => (E0418, "guarantee is always false on this path"),
             MissingRequired(_) => (
                 E0416,
                 "required method has not been called before destruction",
@@ -618,6 +628,7 @@ impl Diagnostic {
                 E0702,
                 format!("constant overflow for {}", typing::type_name(p, *t)),
             ),
+            FalseGuarantee => (E0705, "guarantee is always false".into()),
             NonFinite(t) => (
                 E0702,
                 format!("non-finite constant for {}", typing::type_name(p, *t)),

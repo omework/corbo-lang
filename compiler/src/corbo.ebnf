@@ -216,6 +216,9 @@ AWAIT
 YIELD
     = "yield";
 
+GUARANTEE
+    = "guarantee";
+
 READ
     = "read";
 
@@ -399,7 +402,7 @@ PARTIAL_TYPE
 (* NAME is the lexical spelling. Every identifier position excludes these
    reserved words; the included NAME node and its source locations are preserved. *)
 RESERVED_NAME
-    = NEW | TRUE | FALSE | ADDROF | UNSAFE_ADDROF | VALUEOF | NARROW | RETURN | BREAK | CONTINUE;
+    = NEW | TRUE | FALSE | ADDROF | UNSAFE_ADDROF | VALUEOF | NARROW | RETURN | BREAK | CONTINUE | GUARANTEE;
 
 NAME
     = LOWERCASE_LETTER, [ { LOWERCASE_LETTER
@@ -1082,6 +1085,9 @@ control_condition
     = boolean_operation
     | let_condition;
 
+guarantee_instruction
+    = GUARANTEE, LEFT_PARENT, boolean_operation, RIGHT_PARENT, SEMICOLON;
+
 if_instruction
     = IF, control_condition, bloc,
       [ ELSE, ( if_instruction | bloc ) ];
@@ -1145,6 +1151,7 @@ instruction
     | bloc
     | assignment
     | conditional_section
+    | guarantee_instruction
     | if_instruction
     | while_instruction
     | loop_instruction

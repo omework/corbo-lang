@@ -186,3 +186,107 @@ fn fixed_array_of_aggregates_survives_return_and_nested_restitution() {
         42,
     );
 }
+
+#[test]
+fn dynamic_indices_keep_the_comparison_and_independent_cells_at_runtime() {
+    returns(
+        r#"
+        struct Item {
+            value: i64;
+            new() { self.value = 0; }
+        }
+
+        fn update(buffer: [Item; 2], i: usize, j: usize) {
+            if i != j {
+                let left := buffer[i];
+                let right := buffer[j];
+                left.value = 4;
+                right.value = 2;
+            }
+        }
+
+        fn main() i64 {
+            let buffer = [Item::new(); 2];
+            update(buffer, 1, 0);
+            update(buffer, 1, 1);
+            return buffer[1].value * 10 + buffer[0].value;
+        }
+        "#,
+        42,
+    );
+}
+
+#[test]
+fn dynamic_indices_recheck_each_iteration_and_still_enforce_bounds() {
+    let source = r#"
+        fn accumulate(buffer: [u8; 4], j: usize) {
+            for i in 0..buffer.len() {
+                if i != j {
+                    let a := buffer[i];
+                    let b := buffer[j];
+                    a += 1;
+                    b += 2;
+                }
+            }
+        }
+
+        fn main() i64 {
+            let buffer: [u8; 4] = [0; 4];
+            accumulate(buffer, 2);
+            if buffer[0] == 1 && buffer[2] == 6 { return 42; }
+            return 0;
+        }
+    "#;
+    returns(source, 42);
+
+    let invalid = source.replace("accumulate(buffer, 2)", "accumulate(buffer, 4)");
+    let output = run(&invalid);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("array index out of bounds"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn guarantee_proves_disjoint_slots_or_stops_before_access() {
+    let source = r#"fn update(buffer:[i64;2], i:usize, j:usize) {
+    guarantee(i != j);
+    let a := buffer[i];
+    let b := buffer[j];
+    a = 40;
+    b = 2;
+}
+fn main() i64 {
+    let v = [0, 0];
+    update(v, 0, 1);
+    return v[0] + v[1];
+}"#;
+    returns(source, 42);
+    let output = run(&source.replace("update(v, 0, 1)", "update(v, 1, 1)"));
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("guarantee failed at 2:5"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn guarantee_evaluates_a_side_effect_once() {
+    returns(
+        r#"
+        fn condition(i:i64) bool {
+            i += 1;
+            return i == 1;
+        }
+        fn main() i64 {
+            let i = 0;
+            guarantee(!(i != i) && condition(i));
+            guarantee(i == 1 || condition(i));
+            guarantee(2 + 2 == 4);
+            return i + 41;
+        }
+    "#,
+        42,
+    );
+}

@@ -117,6 +117,7 @@ impl Builder {
             | "bloc"
             | "assignment"
             | "var_declaration"
+            | "guarantee_instruction"
             | "if_instruction"
             | "while_instruction"
             | "loop_instruction"

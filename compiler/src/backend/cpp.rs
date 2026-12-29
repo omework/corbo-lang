@@ -333,6 +333,14 @@ pub(super) fn emit(info: &BackendInfo) -> String {
                     }
                     writeln!(out, "  goto b{};", targets[0].0).unwrap();
                 }
+                Terminator::GuaranteeFailed(span) => {
+                    writeln!(
+                        out,
+                        "  fail(\"guarantee failed at {}:{}\");",
+                        span.line, span.column
+                    )
+                    .unwrap();
+                }
                 Terminator::Unreachable => out.push_str("  fail(\"unreachable control flow\");\n"),
             }
         }

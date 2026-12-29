@@ -83,6 +83,7 @@ test('literals, ranges, annotations and native boundaries', () => {
     const has = scan(String.raw`#(datastack:region_size=64K)
         #(if:target.os == "linux")
         enum Result { Ok(T), #(?) Err(E) }
+        guarantee(i != j);
         let piece = narrow(text, text.bytes[1..3]);
         let n = 2.5;
         let c = '\n';
@@ -91,6 +92,7 @@ test('literals, ranges, annotations and native boundaries', () => {
         unchecked { const p = addrof(n); let x = valueof<f64>(p); }
         #(endif)
         match r { Result::Ok(v) => { return v; }, _ => {} }`);
+    has('guarantee', 'keyword.control.corbo');
     has('64K', 'constant.numeric.size.corbo');
     has('os', 'variable.other.property.corbo');
     has('Err', 'constant.other.enum.corbo');

@@ -218,7 +218,7 @@ impl Lowerer<'_> {
         Ok(result)
     }
 
-    fn compute(
+    pub(super) fn compute(
         &mut self,
         node: NodeId,
         operator: ast::BinaryOperatorKind,

@@ -543,3 +543,26 @@ fn synchronous_wait_explains_how_to_propagate_async() {
     assert!(message.contains("async body"), "{diagnostic}");
     assert_wait_help(&diagnostic);
 }
+
+#[test]
+fn guarantee_reports_non_boolean_and_proven_false_conditions() {
+    report("check", "fn main(){guarantee(1);}", "E0305");
+    report("check", "fn test(a:bool){guarantee(a||false);}", "");
+    report(
+        "check",
+        "fn test(a:bool,b:bool){guarantee(!a);a=b;guarantee(a);}",
+        "",
+    );
+    for source in [
+        "fn main(){guarantee(false);}",
+        "fn test(flag:bool){if flag {}else{guarantee(flag);}}",
+        "fn test(i:usize){guarantee(i!=i);}",
+        "fn test(f:bool){guarantee(!f);guarantee(f);}",
+        "fn test(a:bool,b:bool){guarantee(!a);guarantee(!b);guarantee(a||b);}",
+        "fn test(i:usize,j:usize){guarantee(i==j);guarantee(i!=j);}",
+        "fn test(i:usize,j:usize){guarantee(i<j);guarantee(j<=i);}",
+    ] {
+        report("check", source, "E0418");
+    }
+    report("check", "const N:i64=3;fn main(){guarantee(N<2);}", "E0705");
+}

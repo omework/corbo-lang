@@ -76,6 +76,47 @@ bounds. A projection does not become an independently constructed array item:
 available definitive metadata views are removed before original sequence
 finalization, avoiding duplicate item destruction.
 
+## Dynamic index facts
+
+```corbo
+struct Item {
+    value: i64;
+}
+
+fn update(buffer: [Item; 2], i: usize, j: usize) {
+    if i != j {
+        let left := buffer[i];
+        let right := buffer[j];
+
+        left.value = 4;
+        right.value = 2;
+    }
+}
+```
+
+The true branch proves two different coordinates. The compiler checks
+each selection against the outstanding acquisitions on that array. At
+the closing brace, each acquisition restores its own slot. Equal indices
+skip the branch. Both accesses still require runtime bounds checks.
+
+Consider a write between selections, inside that same branch.
+
+```corbo
+let left := buffer[i];
+j = i;
+let right := buffer[j]; // Rejected. The original comparison no longer applies to j.
+```
+
+Writing `i = j` instead leaves the second selection legal. The first
+selection already captured the old value of `i`. The current value of
+`j` is still different from that saved index. A check can also follow
+the first selection if its index still has the same value at the test.
+
+The [ownership state](34-ownership-flow.md#comparison-facts) uses the same
+machinery for fixed arrays and supported growing-sequence projections.
+A comparison alone cannot authorize an unknown stored resource attachment,
+a partial permanent move or access to the whole masked array.
+
 ## Memory resources
 
 Element projections use existing StorageBase::Projection recipes. They reserve no
@@ -85,9 +126,8 @@ Restitution restores the exact preceding bindings. No complement is built.
 
 ## Explicit unsupported cases
 
-- Competing runtime selections whose disjointness is unproved reject with a
-  runtime-region-check diagnostic. Different IDs are never assumed disjoint.
-  No executable runtime disjointness check is claimed.
+- Competing selections with no proof of disjointness fail during ownership
+  validation with `E0406`. No runtime ownership test is inserted.
 - A dynamic composite index cannot select an exact stored identity, including
   from an unrepresented incoming prefix, until
   conditional item identity is saved. The operation rejects rather than create a

@@ -2402,3 +2402,119 @@ fn fixed_array_initializer_operands_end_without_leaving_cell_owners() {
             .all(|position| position.path.is_empty())
     );
 }
+
+#[test]
+fn dynamic_indices_use_only_inequalities_on_the_reachable_path() {
+    fn check(body: &str) -> Result<(), ValidationError> {
+        let mut p = typed_array(&format!(
+            "struct Item {{ value:i64; }}
+             fn change(n:usize) {{ n=0; }}
+             fn process(buffer:[Item;4096],i:usize,j:usize,flag:bool) {{ {body} }}"
+        ));
+        OwnershipAnalyzer::new()
+            .resolve(&mut p)
+            .map(|_| ())
+            .map_err(|errors| errors[0].error.clone())
+    }
+    for body in [
+        "if i!=j { let a:=buffer[i]; let b:=buffer[j]; }",
+        "if i!=j { let a:=buffer[j]; let b:=buffer[i]; }",
+        "let a:=buffer[i]; if i!=j { let b:=buffer[j]; }",
+        "if i<j { let a:=buffer[i]; let b:=buffer[j]; }",
+        "if flag && !(i==j) { let a:=buffer[i]; let b:=buffer[j]; }",
+        "if i<=j { return; } let a:=buffer[i]; let b:=buffer[j];",
+        "if i==j { return; } let a:=buffer[i]; let b:=buffer[j];",
+        "if i!=j { let a:=buffer[i]; i=j; let b:=buffer[j]; }",
+        "if i!=j { if flag { j=i; } else { let a:=buffer[i]; let b:=buffer[j]; } }",
+        "while i!=j { let a:=buffer[i]; let b:=buffer[j]; i+=1; }",
+        "let distinct=i!=j; if distinct { let a:=buffer[i]; let b:=buffer[j]; }",
+        "if i!=j { let a:=buffer[i]; let b:=buffer[j]; } let c:=buffer[i];",
+    ] {
+        check(body).unwrap_or_else(|e| panic!("{body}: {e:?}"));
+    }
+
+    for body in [
+        "let a:=buffer[i]; let b:=buffer[j];",
+        "if i==j { let a:=buffer[i]; let b:=buffer[j]; }",
+        "if i!=j {} let a:=buffer[i]; let b:=buffer[j];",
+        "if i!=j { let a:=buffer[i]; let b:=buffer[i]; }",
+        "if i!=j { j=i; let a:=buffer[i]; let b:=buffer[j]; }",
+        "if i!=j { let a:=buffer[i]; j=i; let b:=buffer[j]; }",
+        "let a:=buffer[i]; i+=1; if i!=j { let b:=buffer[j]; }",
+        "if i<=j { let a:=buffer[i]; let b:=buffer[j]; }",
+        "if i!=j { { let loan:=j; loan=i; } let a:=buffer[i]; let b:=buffer[j]; }",
+        "if i!=j { if flag { j=i; } let a:=buffer[i]; let b:=buffer[j]; }",
+        "if i!=j { let a:=buffer[i]; change(j); let b:=buffer[j]; }",
+        "if i!=j { let a:=buffer[i]; let b:=buffer[j%2]; }",
+        "let distinct=i!=j; j=i; if distinct { let a:=buffer[i]; let b:=buffer[j]; }",
+        "if i!=j { while flag { let a:=buffer[i]; let b:=buffer[j]; j=i; } }",
+    ] {
+        assert!(
+            matches!(
+                check(body),
+                Err(ValidationError::UnprovenDisjointness | ValidationError::OverlappingRegions)
+            ),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn dynamic_indices_compare_the_actual_field_values() {
+    for (mutation, valid) in [("", true), ("pair.j=pair.i;", false)] {
+        let mut p = typed_array(&format!(
+            "struct Pair{{i:usize;j:usize;}}
+             fn use_pair(buffer:[u8;2],pair:Pair){{
+                 if pair.i!=pair.j {{
+                     let a:=buffer[pair.i];
+                     {mutation}
+                     let b:=buffer[pair.j];
+                 }}
+             }}"
+        ));
+        let result = OwnershipAnalyzer::new().resolve(&mut p);
+        if valid {
+            result.unwrap();
+        } else {
+            assert!(
+                result
+                    .unwrap_err()
+                    .iter()
+                    .any(|e| matches!(e.error, ValidationError::UnprovenDisjointness))
+            );
+        }
+    }
+}
+
+#[test]
+fn guarantee_refines_only_the_success_path_until_an_operand_changes() {
+    for (prefix, valid) in [
+        ("guarantee(i!=j);", true),
+        ("guarantee(j>i);", true),
+        ("guarantee(flag && i!=j);", true),
+        ("guarantee(!(i==j));", true),
+        ("guarantee(flag || i!=j);", false),
+        ("if flag { guarantee(i!=j); }", false),
+        ("guarantee(i!=j); j=i;", false),
+    ] {
+        let mut p = typed_array(&format!(
+            "fn update(buffer:[u8;2],i:usize,j:usize,flag:bool){{
+                {prefix}
+                let a:=buffer[i];
+                let b:=buffer[j];
+            }}"
+        ));
+        let result = OwnershipAnalyzer::new().resolve(&mut p);
+        if valid {
+            result.unwrap();
+        } else {
+            assert!(
+                result
+                    .unwrap_err()
+                    .iter()
+                    .any(|e| matches!(e.error, ValidationError::UnprovenDisjointness)),
+                "{prefix}"
+            );
+        }
+    }
+}

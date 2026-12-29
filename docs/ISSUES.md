@@ -4,6 +4,30 @@ Statuses distinguish verified fixes, open implementation gaps and deliberately
 deferred design. A passing frontend check is not a native execution claim. Each
 entry records the affected shared stage; no feature-specific compiler path is a fix.
 
+## Contradictory guarantees could reach native execution
+
+Resolved in [Stage 34](stages/34-ownership-flow.md#guarantee). A fresh
+comparison result originally ignored previous exclusions, so `i == j`
+followed by `i != j` could pass both static checks. Integer comparisons now
+refine the result from current guarded facts. Short-circuit paths also used
+to lose operand predicates at the join. The compiler now checks whether
+any path reaches the whole condition’s success block. Tests include a
+contradictory disjunction and a successful one with an effectful right side.
+
+## Dynamic index comparison was lost before the second acquisition
+
+Resolved in [Stage 34](stages/34-ownership-flow.md#comparison-facts).
+Previously a comparison produced a fresh Boolean with no connection to its
+integer operands. `if i != j` still failed with `E0406` at `buffer[j]`.
+The evolving state now carries path-guarded distinctness through the
+evaluated subscript identities. Writes invalidate affected facts.
+
+The native regression also exposed an operand-width error. The backend
+was capturing the computed Boolean as another integer input and loading
+eight bytes from a one-byte result. Lowering now accounts for the two
+operands already supplied by `Compute`. The test updates distinct cells,
+then calls the same function with equal indices and verifies both values.
+
 ## Fixed arrays multiplied ownership work inside generic payloads
 
 Resolved in [Stage 125](stages/125-fixed-arrays.md#one-array-resource).

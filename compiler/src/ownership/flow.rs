@@ -74,6 +74,26 @@ pub struct ScalarComputation {
     pub shape: ValueShape,
 }
 
+impl ScalarComputation {
+    /// Normalize an integer comparison to one order and the Boolean result
+    /// that selects it. For example, a false >= selects Less.
+    pub(super) fn integer_comparison(
+        op: crate::ast::BinaryOperatorKind,
+    ) -> Option<(std::cmp::Ordering, bool)> {
+        use crate::ast::BinaryOperatorKind::*;
+        use std::cmp::Ordering;
+        Some(match op {
+            Equal => (Ordering::Equal, true),
+            NotEqual => (Ordering::Equal, false),
+            LessThan => (Ordering::Less, true),
+            GreaterOrEqual => (Ordering::Less, false),
+            GreaterThan => (Ordering::Greater, true),
+            LessOrEqual => (Ordering::Greater, false),
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NarrowDescriptor {
     pub path: Vec<Component>,
@@ -320,6 +340,13 @@ pub enum Terminator {
     Exit {
         unwind: usize,
         value: Option<SlotId>,
+    },
+    /// Fatal edge, with no ordinary return or unwinding continuation.
+    GuaranteeFailed {
+        /// Success target for checking reachability, never a successor of failure.
+        continuation: BlockId,
+        condition: NodeId,
+        span: crate::ast::Span,
     },
     Halt,
 }

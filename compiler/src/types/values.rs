@@ -832,6 +832,9 @@ fn control(
             for arm in &m.arms {
                 pattern(s, output, &arm.pattern, ty)?;
             }
+        } else if let Some(g) = any.downcast_ref::<ast::GuaranteeInstruction>() {
+            let boolean = s.builtin(ast::BuiltinTypeKind::Bool);
+            expect(s, id(&g.condition), boolean);
         } else if let Some(c) = any.downcast_ref::<ast::IfInstruction>() {
             if let ast::Condition::Expression(expr) = &c.condition {
                 let bool = s.builtin(ast::BuiltinTypeKind::Bool);

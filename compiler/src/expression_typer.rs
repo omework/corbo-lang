@@ -243,6 +243,8 @@ impl<'a> Session<'a> {
                 }
             } else if let Some(assignment) = any.downcast_ref::<ast::Assignment>() {
                 self.expression(&assignment.value);
+            } else if let Some(g) = any.downcast_ref::<ast::GuaranteeInstruction>() {
+                self.expression(&g.condition);
             } else if let Some(condition) = any.downcast_ref::<ast::IfInstruction>() {
                 if let ast::Condition::Expression(value) = &condition.condition {
                     self.expression(value);

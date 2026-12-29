@@ -424,11 +424,20 @@ The saved selection, not the current value of an index variable, is the restitut
 target. The compiler must not substitute a default-shaped item for a stored item
 carrying existing obligations.
 
-Where coordinates cannot be distinguished, reject a competing access rather than
-assume that different selection IDs mean different indices. Dynamic disjointness
-checks and conditional stored-item identities remain explicit implementation
-boundaries. This does not independently authorize transfers otherwise forbidden
-by the language. See [Stage 74](../docs/stages/74-array-partial-availability.md).
+A competing element acquisition requires proof that its evaluated index
+differs from every conflicting live index on every path where both are active.
+A comparison such as `if i != j` supplies this proof inside its true branch.
+A successful [`guarantee(i != j);`](RULES.md#establishing-a-fact-with-guarantee)
+provides the same evidence for the continuation. Its failure path terminates.
+Different variable names and different selection IDs alone prove nothing.
+
+The comparison applies to the values observed at the test. A write to an
+index invalidates evidence about its current value on the affected paths.
+An existing acquisition keeps the coordinate evaluated at its creation.
+If the compiler cannot establish disjointness, it rejects the acquisition.
+This rule leaves bounds checks, stored-item identity, restitution and the
+prohibition on permanent moves out of a cell intact.
+See [Stage 74](../docs/stages/74-array-partial-availability.md#dynamic-index-facts).
 
 While an obligation is outstanding, operations on the source must not
 invalidate the storage, bounds or restitution destination. This follows

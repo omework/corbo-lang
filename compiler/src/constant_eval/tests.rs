@@ -529,3 +529,10 @@ fn shift_count_type_is_independent_of_the_left_operand_width() {
         ConstantErrorKind::DivisionByZero
     );
 }
+
+#[test]
+fn guarantee_checks_typed_constants_and_leaves_dynamic_tests_to_the_program() {
+    evaluated(&["const N:usize=8; fn check(i:usize){guarantee(N==u64::SIZE);guarantee(i<N);}"]);
+    let (_, e) = error(&["const N:usize=8; fn main(){guarantee(N+1==u64::SIZE);}"]);
+    assert_eq!(e.kind, ConstantErrorKind::FalseGuarantee);
+}

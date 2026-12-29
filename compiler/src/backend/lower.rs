@@ -1500,6 +1500,10 @@ impl Lowerer<'_> {
                         computation,
                         ..
                     } => {
+                        // Compute carries both operands directly. A following
+                        // access at this node reads the result, whose width
+                        // can differ from either operand (e.g. usize != usize).
+                        snapshots.insert(n, computation.operands.len());
                         let mut inputs = vec![];
                         for operand in &computation.operands {
                             inputs.push(match operand {
@@ -1746,6 +1750,9 @@ impl Lowerer<'_> {
                     }
                 }
                 crate::ownership::Terminator::Exit { value, .. } => Terminator::Return(*value),
+                crate::ownership::Terminator::GuaranteeFailed { span, .. } => {
+                    Terminator::GuaranteeFailed(*span)
+                }
                 crate::ownership::Terminator::Halt => Terminator::Unreachable,
                 _ => return Err(self.unsupported(n, "non-scalar branch selection")),
             };

@@ -701,7 +701,9 @@ impl Planner<'_> {
                     }
                     *fallback = blocks.edge(*fallback, &state);
                 }
-                Terminator::Resume(_) | Terminator::Unreachable => {}
+                Terminator::Resume(_)
+                | Terminator::GuaranteeFailed(_)
+                | Terminator::Unreachable => {}
             }
             result.blocks.push(Block {
                 instructions,
