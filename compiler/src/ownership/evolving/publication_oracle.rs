@@ -602,6 +602,8 @@ impl RecordedResourcePublisher {
                     | StructuralField::AddressBinding
                     | StructuralField::MaskMember(_)
                     | StructuralField::InheritedMask(_, _)
+                    | StructuralField::AccessMask(..)
+                    | StructuralField::Location
                     | StructuralField::InheritedInput(_) => {}
                     StructuralField::Child(component) => self
                         .children

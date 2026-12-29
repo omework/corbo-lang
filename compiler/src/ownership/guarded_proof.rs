@@ -176,7 +176,9 @@ pub struct GuardedBodyProof {
 pub struct GuardedProofRecorder {
     events: Vec<GuardedProofEvent>,
     steps: Vec<GuardedProofStep>,
-    current: std::collections::HashMap<StepKey, usize>,
+    // A cancellation has no normal instruction-end event. Repeated polls
+    // of a loop must never append actions to the previous suspended state.
+    current: std::collections::HashMap<(StepKey, Option<usize>), usize>,
     calls: Vec<GuardedCallResource>,
     pending_calls: Vec<usize>,
     root_returns: Vec<usize>,
@@ -408,7 +410,10 @@ impl GuardedProofRecorder {
                 }
             }
         }
-        let key = StepKey::from(source);
+        let key = (
+            StepKey::from(source),
+            self.pending_suspensions.last().copied(),
+        );
         let begins = matches!(witness, GuardedWitness::Flow(EvolvingFlowEvent::Before));
         let step = if begins || !self.current.contains_key(&key) {
             let index = self.steps.len();
@@ -642,7 +647,10 @@ impl GuardedBodyProof {
                     };
                 recorder.observe(engine, state, point, saved_point, event, instruction)?;
                 if let Some(operation) = terminal {
-                    let index = recorder.current[&StepKey::from(point)];
+                    let index = recorder.current[&(
+                        StepKey::from(point),
+                        recorder.pending_suspensions.last().copied(),
+                    )];
                     recorder.steps[index].operation = Some(operation);
                 }
                 Ok(())
@@ -840,6 +848,7 @@ impl GuardedBodyProof {
                             Some(
                                 crate::types::Type::Builtin(_)
                                     | crate::types::Type::Address(_)
+                                    | crate::types::Type::UnsafeAddress(_)
                                     | crate::types::Type::Unit
                             )
                         ) =>

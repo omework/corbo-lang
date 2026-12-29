@@ -357,7 +357,7 @@ impl Lowerer<'_> {
     fn value_kind(&self, ty: TypeId) -> Result<ValueKind, Error> {
         Ok(match self.program.types().get(ty) {
             Some(Type::Unit) => ValueKind::Unit,
-            Some(Type::Address(_)) => ValueKind::NativeAddress,
+            Some(Type::Address(_) | Type::UnsafeAddress(_)) => ValueKind::NativeAddress,
             Some(Type::Builtin(b)) => match b {
                 B::U8 => ValueKind::Integer {
                     signed: false,
@@ -1125,8 +1125,24 @@ impl Lowerer<'_> {
                             .ok_or_else(|| self.gap("missing addressed layout"))?
                             .layout,
                     }),
-                    F::AddressOf { source, output, .. } => push(Instruction::AddressOf {
-                        source: self.place(source, &types)?,
+                    F::AddressOf {
+                        source,
+                        output,
+                        shape,
+                        ..
+                    } => push(Instruction::AddressOf {
+                        source: if matches!(
+                            self.program.types().get(shape.ty),
+                            Some(Type::UnsafeAddress(_))
+                        ) && self.place_type(source, &types)? == shape.ty
+                        {
+                            self.place(
+                                &source.component(crate::ownership::Component::Target),
+                                &types,
+                            )?
+                        } else {
+                            self.place(source, &types)?
+                        },
                         target: *output,
                         site: required(AllocationKind::Create)?,
                     }),

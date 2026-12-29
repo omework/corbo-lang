@@ -39,6 +39,7 @@ pub enum ResolutionErrorKind {
     ExtensionOutsideStd,
     InvalidPrimitiveMethod { name: String },
     NativeOutsideUnchecked,
+    UnsafeAddressOutsideStd,
     InvalidReturnSource { name: String },
     ReservedTypeProperty { name: String },
     NotType { name: String },
@@ -81,6 +82,9 @@ impl fmt::Display for ResolutionError {
             }
             ResolutionErrorKind::InvalidPrimitiveMethod { name } => {
                 write!(out, "invalid primitive method {name:?}")
+            }
+            ResolutionErrorKind::UnsafeAddressOutsideStd => {
+                write!(out, "`unsafe_addrof` is reserved for the standard library")
             }
             ResolutionErrorKind::NativeOutsideUnchecked => write!(
                 out,
@@ -415,7 +419,19 @@ impl Pass {
             || value.is::<ast::AddressOfExpression>()
             || value.is::<ast::ValueOfExpression>()
         {
-            if self.unchecked_depth == 0 {
+            if value
+                .downcast_ref::<ast::AddressOfExpression>()
+                .is_some_and(|a| a.location_only)
+                && !self
+                    .std_package
+                    .is_some_and(|std| self.module_packages.get(&self.current_module) == Some(&std))
+            {
+                self.errors.push(ResolutionError {
+                    node_id: id(node),
+                    span: node.span(),
+                    kind: ResolutionErrorKind::UnsafeAddressOutsideStd,
+                });
+            } else if self.unchecked_depth == 0 {
                 self.errors.push(ResolutionError {
                     node_id: id(node),
                     span: node.span(),

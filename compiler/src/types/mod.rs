@@ -94,6 +94,9 @@ pub enum Type {
     Unit,
     /// Scoped, immutable binding to the given target type. Only unchecked code may form or inspect one.
     Address(TypeId),
+    /// Std-internal bounded location. A duplicate inherits the carrier's
+    /// constraints but never acquires the payload a second time.
+    UnsafeAddress(TypeId),
     Builtin(BuiltinTypeKind),
     Struct {
         symbol: SymbolId,
@@ -226,7 +229,10 @@ impl TypeTable {
         }
     }
     pub fn is_scoped(&self, ty: TypeId) -> bool {
-        matches!(self.get(ty), Some(Type::Address(_))) || self.scoped_origin(ty).is_some()
+        matches!(
+            self.get(ty),
+            Some(Type::Address(_) | Type::UnsafeAddress(_))
+        ) || self.scoped_origin(ty).is_some()
     }
 
     pub fn new() -> Self {
@@ -298,9 +304,10 @@ impl TypeTable {
             | Type::Enum { arguments, .. }
             | Type::Parameter { arguments, .. } => arguments.as_slice(),
             Type::Tuple(elements) => elements.as_slice(),
-            Type::Address(element) | Type::Sequence(element) | Type::Array(element, _) => {
-                std::slice::from_ref(element)
-            }
+            Type::Address(element)
+            | Type::UnsafeAddress(element)
+            | Type::Sequence(element)
+            | Type::Array(element, _) => std::slice::from_ref(element),
             Type::Partial { base, .. } => std::slice::from_ref(base),
             Type::Unit | Type::Builtin(_) | Type::Callable(_) | Type::Future(_) => &[],
         };

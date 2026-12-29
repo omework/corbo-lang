@@ -856,24 +856,26 @@ fn main() i64 {
 
 ### Release a lock at the end of a block
 
-`lock().await` yields a guard. Leaving the block releases the lock, so the second acquisition can read **42**. The blocking API lives in `std::sync` and the async API in `std::sync::asyn`.
+`MutexState` protects an existing `send` value, including a struct without a `clone` method. `counter.clone()` shares its lock. Leaving the guard’s block releases the lock, so the second acquisition reads **42**. Use `std::sync` for blocking access and `std::sync::asyn` for asynchronous access.
 
 <!-- corbo mutex exit=42 -->
 ```rust
-use std::sync::asyn::Mutex;
+use std::sync::asyn::MutexState;
 use std::babi;
 
 async fn update() i64 {
-    let counter = Mutex<i64>::new(40);
+    let value = 40;
+    let state = MutexState<i64>::new(value);
+    let counter = state.mutex();
 
     {
         let guard = counter.lock().await;
-        let next = guard.get() + 2;
-        guard.set(next);
+        let number := guard.deref();
+        number += 2;
     }
 
     let guard = counter.lock().await;
-    return guard.get();
+    return guard.deref() + 0;
 }
 
 fn main() i64 {

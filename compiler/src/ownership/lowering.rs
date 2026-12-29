@@ -840,6 +840,9 @@ impl<'a> Lowerer<'a> {
         }
         match e {
             ast::Expression::AddressOf(address) => {
+                if address.location_only {
+                    return Err(ValidationError::InvalidAddressOrigin);
+                }
                 let source = self.expr(&address.source)?;
                 let receipt = self.acquire(n, source, TEMP);
                 let binding = self.form_address(n, ty, receipt.place.clone())?;
@@ -1415,7 +1418,9 @@ impl<'a> Lowerer<'a> {
                 .get(ty)
                 .ok_or_else(|| gap("missing constructor shape"))?;
             for (&field, child) in &shape.children {
-                if let Some(Type::Address(target)) = self.types.get(child.ty) {
+                if let Some(Type::Address(target) | Type::UnsafeAddress(target)) =
+                    self.types.get(child.ty)
+                {
                     address_fields.push((field, *target));
                 }
             }
@@ -1795,22 +1800,31 @@ impl<'a> Lowerer<'a> {
                 // A direct field initializer installs the constructor's
                 // existing parameter receipt in the caller-created result.
                 // A local address has its own, shorter activation instead.
-                let (value, receipt) = if matches!(self.types.get(ty), Some(Type::Address(_))) {
+                let (value, receipt) = if matches!(
+                    self.types.get(ty),
+                    Some(Type::Address(_) | Type::UnsafeAddress(_))
+                ) {
                     let Some(owner) = &self.construction else {
                         return Err(ValidationError::ImmutableAddress);
                     };
                     if target.slot != owner.place.slot || target.path.len() != 1 {
                         return Err(ValidationError::InvalidAddressOrigin);
                     }
-                    let ast::Expression::AddressOf(address) = &a.value else {
-                        return Err(ValidationError::InvalidAddressOrigin);
-                    };
                     let expr = id(&a.value);
                     let ty = self.ty(expr)?;
-                    let source = self.expr(&address.source)?;
-                    let value = self.form_address(expr, ty, source.place.clone())?;
-                    self.record_place(expr, &value.place);
-                    (value, Some(source.place))
+                    if let ast::Expression::AddressOf(address) = &a.value {
+                        let source = self.expr(&address.source)?;
+                        let value = self.form_address(expr, ty, source.place.clone())?;
+                        self.record_place(expr, &value.place);
+                        (value, Some(source.place))
+                    } else if matches!(self.types.get(ty), Some(Type::UnsafeAddress(_))) {
+                        // A location duplicate has no receipt. The constructor's
+                        // inherits clause keeps the original mask alive.
+                        let source = self.expr(&a.value)?;
+                        (self.form_address(expr, ty, source.place)?, None)
+                    } else {
+                        return Err(ValidationError::InvalidAddressOrigin);
+                    }
                 } else {
                     (self.expr(&a.value)?, None)
                 };

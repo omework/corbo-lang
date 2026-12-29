@@ -207,6 +207,13 @@ even when the intermediate descriptor ends first.
   successful path. Merely declaring the clause on a helper or copying
   an unchecked address cannot establish the proof.
 
+A same-type peer returned through `inherits self` can outlive the
+descriptor used to create it only when each exit proves the identical
+external target through the same field of the read receiver. The
+original state and any stricter scope limits still apply. A guard has a
+different type and keeps its receiver limit. A temporary projection
+through its duplicated location masks the guard until restitution.
+
 ### One masking set per acquisition
 
 The compiler resolves `inherits` to one input position, including the

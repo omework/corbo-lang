@@ -796,6 +796,7 @@ where
                             &actual,
                             result,
                             self.state_entry.as_ref().map(|(_, entry)| entry),
+                            true,
                         )?;
                     }
                     if let Some(scope) = &scope {

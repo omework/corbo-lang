@@ -192,6 +192,7 @@ impl Engine<'_> {
                                     if let Some(field) = self.containing_field(target) {
                                         state.check_field_restitution(field, holder, target_when)?;
                                     }
+                                    state.release_access(holder, target)?;
                                     self.copy_evolving_structure(state, holder, target, false)?;
                                     let mut restored = state.position(target).unwrap().clone();
                                     restored.read = old.read;

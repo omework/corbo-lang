@@ -412,7 +412,15 @@ impl<'a> Pass<'a> {
                 return None;
             };
             let target = self.lower(target.as_component())?;
-            self.intern(node, Type::Address(target))
+            if value.downcast_ref::<ast::NamedType>()?.path.segments[0]
+                .name
+                .text
+                == "UnsafeAddress"
+            {
+                self.intern(node, Type::UnsafeAddress(target))
+            } else {
+                self.intern(node, Type::Address(target))
+            }
         } else {
             let Some(symbol) = self.program.symbol_of(id(node)) else {
                 self.error(node, TypeResolutionErrorKind::MissingNameBinding);
@@ -755,7 +763,7 @@ impl<'a> Pass<'a> {
                     return false;
                 }
                 let field_type = self.symbols.get(field).and_then(|ty| self.types.get(*ty));
-                matches!(field_type, Some(Type::Address(target)) if Some(*target) == signature.return_type)
+                matches!(field_type, Some(Type::Address(target) | Type::UnsafeAddress(target)) if Some(*target) == signature.return_type)
             });
             if let Some(&field) = candidates.next().filter(|_| candidates.next().is_none()) {
                 targets.insert(signature.declaration, field);

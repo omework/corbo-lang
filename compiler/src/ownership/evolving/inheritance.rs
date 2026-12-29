@@ -78,6 +78,36 @@ impl EvolvingScopeState {
         self.set_reachable(when).map_err(invalid)
     }
 
+    pub(super) fn release_access(
+        &mut self,
+        holder: &OwnershipPosition,
+        restored: &OwnershipPosition,
+    ) -> Result<(), ValidationError> {
+        if !self.has_inheritance {
+            return Ok(());
+        }
+        let when = self.reachable();
+        for field in self.structural_fields(holder) {
+            let StructuralField::AccessMask(ref descriptor, ref target, id) = field else {
+                continue;
+            };
+            if **target != *restored {
+                continue;
+            }
+            let held = self
+                .structural_flag(holder, field.clone())
+                .map_err(invalid)?;
+            let active = self.guards.and(when, held).map_err(guard_error)?;
+            if self.guards.is_false(active).map_err(guard_error)? {
+                continue;
+            }
+            self.set_reachable(active).map_err(invalid)?;
+            self.set_constraint(descriptor, StructuralField::MaskMember(id), false)?;
+            self.set_constraint(holder, field, false)?;
+        }
+        self.set_reachable(when).map_err(invalid)
+    }
+
     fn predecessors_of(
         &mut self,
         position: &OwnershipPosition,
@@ -121,6 +151,7 @@ impl Engine<'_> {
         input: &ConditionalFact<Option<Operand>>,
         output: &Place,
         entry: Option<&EntryResources>,
+        verify: bool,
     ) -> Result<(), ValidationError> {
         state.has_inheritance = true;
         state.transaction(|state| {
@@ -168,6 +199,7 @@ impl Engine<'_> {
                                     .update_position(result.clone(), facts)
                                     .map_err(invalid)?;
                             }
+                            self.inherit_locations(state, source, &result, at, verify)?;
                             self.inherit_contents(state, source, &original, &result, entry, at)?;
                         }
                     }
@@ -225,5 +257,91 @@ impl Engine<'_> {
             state.enqueue_contents(&p, under, &mut pending)?;
         }
         state.set_reachable(when).map_err(invalid)
+    }
+}
+
+impl Engine<'_> {
+    /// The argument receipt is relabelled on call entry and disappears on
+    /// return. Save the actual descriptor below it while the receipt is live.
+    pub(in crate::ownership) fn projection_descriptors(
+        &self,
+        state: &mut EvolvingScopeState,
+        input: &Place,
+        field: Component,
+    ) -> Result<Vec<(GuardId, OwnershipPosition)>, ValidationError> {
+        let mut descriptors = vec![];
+        for (at, receiver) in self.binding_positions(state, input)? {
+            let mut binding = receiver.clone();
+            binding.path.push(field);
+            let location = state
+                .structural(&binding, StructuralField::Location)
+                .predicate(&mut state.guards, |v| {
+                    matches!(v, StructuralValue::Storage(Some(_)))
+                })
+                .map_err(guard_error)?;
+            let active = state.guards.and(at, location).map_err(guard_error)?;
+            if state.guards.is_false(active).map_err(guard_error)? {
+                continue;
+            }
+            let mut covered = state.guards.falsehood();
+            for (g, p) in state.predecessors_of(&receiver, active)? {
+                covered = state.guards.or(covered, g).map_err(guard_error)?;
+                descriptors.push((g, p));
+            }
+            if !state.guards.implies(active, covered).map_err(guard_error)? {
+                return Err(ValidationError::InvalidAddressOrigin);
+            }
+        }
+        Ok(descriptors)
+    }
+
+    /// The descriptor must remain unavailable until the projection is
+    /// restituted, including across nested calls on the projected value.
+    pub(in crate::ownership) fn protect_projected_result(
+        &self,
+        state: &mut EvolvingScopeState,
+        descriptors: &[(GuardId, OwnershipPosition)],
+        positions: &ConditionalFact<Option<OwnershipPosition>>,
+        when: GuardId,
+    ) -> Result<(), ValidationError> {
+        let saved = state.reachable();
+        for (under, descriptor) in descriptors {
+            let active = state.guards.and(*under, when).map_err(guard_error)?;
+            if state.guards.is_false(active).map_err(guard_error)? {
+                continue;
+            }
+            state.has_inheritance = true;
+            for (live, holder) in positions
+                .guarded_values(&mut state.guards, active)
+                .map_err(guard_error)?
+            {
+                let p = holder
+                    .as_ref()
+                    .ok_or(ValidationError::InvalidAddressOrigin)?;
+                let mut covered = state.guards.falsehood();
+                for (g, target) in state.predecessors_of(p, live)? {
+                    state.set_reachable(g).map_err(invalid)?;
+                    state.set_constraint(
+                        descriptor,
+                        StructuralField::MaskMember(p.address),
+                        true,
+                    )?;
+                    state.set_constraint(
+                        p,
+                        StructuralField::AccessMask(
+                            Box::new(descriptor.clone()),
+                            Box::new(target),
+                            p.address,
+                        ),
+                        true,
+                    )?;
+                    covered = state.guards.or(covered, g).map_err(guard_error)?;
+                }
+                if !state.guards.implies(live, covered).map_err(guard_error)? {
+                    return Err(ValidationError::InvalidAddressOrigin);
+                }
+            }
+        }
+        state.set_reachable(saved).map_err(invalid)
     }
 }

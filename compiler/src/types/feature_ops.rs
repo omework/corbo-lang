@@ -52,6 +52,9 @@ impl Pass<'_> {
             inputs.insert((application.node_id, application.ty));
         }
         let source_types: HashSet<_> = inputs.iter().map(|&(_, ty)| ty).collect();
+        // One written application can also occur in every substituted
+        // receiver, constructor and result. Keep checking those obligations,
+        // but report a failed application at its actual source uses only.
         for specialization in self.program.generics().specializations() {
             let symbol = self.types.get(specialization.ty).unwrap().symbol().unwrap();
             let declaration = self.program.symbols().symbol(symbol).unwrap().declaration;
@@ -135,6 +138,16 @@ impl Pass<'_> {
                     Mode::Dependent,
                 );
                 let status = match decision {
+                    Decision::Excluded { .. } | Decision::No(_)
+                        if source_types.contains(&application)
+                            && self
+                                .program
+                                .generics()
+                                .application(node)
+                                .is_none_or(|a| a.ty != application) =>
+                    {
+                        continue;
+                    }
                     Decision::Yes(evidence) => FeatureStatus::Satisfied { evidence },
                     Decision::Pending(reasons) => FeatureStatus::Deferred { reasons },
                     Decision::Excluded {

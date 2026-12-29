@@ -906,7 +906,24 @@ pub(crate) fn analyze_context(
     }
     s.publish();
     for (&node, &ty) in &s.output.resolved {
-        if !matches!(s.types.get(ty), Some(Type::Address(_))) || !s.includes(node) {
+        if !s.includes(node) {
+            continue;
+        }
+        if let Some(value) = program
+            .node(node)
+            .and_then(|n| n.as_any().downcast_ref::<ast::ValueOfExpression>())
+            && let Some(&address) = s.output.resolved.get(&id(&*value.address))
+            && !matches!(s.types.get(address), Some(Type::Address(t) | Type::UnsafeAddress(t)) if *t == ty)
+        {
+            return Err(vec![error(
+                node,
+                CallErrorKind::Value("valueof requires a matching typed address".into()),
+            )]);
+        }
+        if !matches!(
+            s.types.get(ty),
+            Some(Type::Address(_) | Type::UnsafeAddress(_))
+        ) {
             continue;
         }
         let mut current = Some(node);

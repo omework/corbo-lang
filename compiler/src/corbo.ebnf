@@ -399,7 +399,7 @@ PARTIAL_TYPE
 (* NAME is the lexical spelling. Every identifier position excludes these
    reserved words; the included NAME node and its source locations are preserved. *)
 RESERVED_NAME
-    = NEW | TRUE | FALSE | ADDROF | VALUEOF | NARROW | RETURN | BREAK | CONTINUE;
+    = NEW | TRUE | FALSE | ADDROF | UNSAFE_ADDROF | VALUEOF | NARROW | RETURN | BREAK | CONTINUE;
 
 NAME
     = LOWERCASE_LETTER, [ { LOWERCASE_LETTER
@@ -1209,7 +1209,8 @@ native_instruction = "@", NATIVE_LANGUAGE, [ NATIVE_INCLUDES ], NATIVE_BODY;
 NARROW = "narrow";
 narrow_expression = NARROW, LEFT_PARENT, place_expression, COMMA, range_call, RIGHT_PARENT;
 ADDROF = "addrof";
+UNSAFE_ADDROF = "unsafe_addrof";
 VALUEOF = "valueof";
-addrof_expression = ADDROF, LEFT_PARENT, place_expression, RIGHT_PARENT;
+addrof_expression = (ADDROF | UNSAFE_ADDROF), LEFT_PARENT, place_expression, RIGHT_PARENT;
 valueof_expression = VALUEOF, LEFT_CHEVRON, TYPE, RIGHT_CHEVRON,
     LEFT_PARENT, expression, RIGHT_PARENT;

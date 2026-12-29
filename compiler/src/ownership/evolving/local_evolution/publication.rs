@@ -14,6 +14,7 @@ fn view<'a>(
     let mut alternatives_keys = vec![];
     let mut constant_keys = vec![];
     let mut insertion_keys = vec![];
+    let mut location_keys = vec![];
     let mut membership_keys = vec![];
     for (p, fields) in &raw.fields_by_position {
         for field in fields {
@@ -22,12 +23,14 @@ fn view<'a>(
                 StructuralField::Alternative(t) => alternatives_keys.push((p.clone(), *t)),
                 StructuralField::StoredConstant(c) => constant_keys.push((p.clone(), *c)),
                 StructuralField::Insertion(i) => insertion_keys.push((p.clone(), *i)),
+                StructuralField::Location => location_keys.push(p.clone()),
                 StructuralField::Resource(r) => membership_keys.push((p.clone(), r.clone())),
                 _ => {}
             }
         }
     }
     let bindings = Arc::new(publication::BindingState {
+        locations: LocalColumn::new(&ctx, location_keys, locations),
         memberships: LocalColumn::new(&ctx, membership_keys, memberships),
         guards: ctx.guards.clone(),
         points: publisher.points.clone(),
@@ -39,6 +42,7 @@ fn view<'a>(
         storage: LocalColumn::new(&ctx, positions.iter().cloned(), storage),
         bounds: LocalColumn::new(&ctx, positions.iter().cloned(), bounds),
         initialized: LocalColumn::new(&ctx, positions.iter().cloned(), initialized),
+        top: LocalColumn::new(&ctx, positions.iter().cloned(), top),
         active: LocalColumn::new(&ctx, positions.iter().cloned(), active),
         available: LocalColumn::new(&ctx, positions.iter().cloned(), available),
         predecessor: LocalColumn::new(&ctx, positions.iter().cloned(), predecessor),

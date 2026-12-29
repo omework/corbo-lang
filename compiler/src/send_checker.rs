@@ -436,6 +436,7 @@ impl Pass<'_> {
         let mut children = vec![];
         match self.types.get(ty).unwrap().clone() {
             Type::Unit | Type::Address(_) | Type::Builtin(_) => {}
+            Type::UnsafeAddress(target) => children.push(target),
             Type::Parameter { .. } => direct = SendStatus::Dependent,
             Type::Tuple(elements) => children = elements,
             Type::Sequence(element) | Type::Array(element, _) => children.push(element),
@@ -600,9 +601,10 @@ impl Pass<'_> {
                 }
             }
         }
-        self.collect_calls(None);
+        let mut applied = HashSet::new();
+        self.collect_calls(None, &mut applied);
         for context in self.program.body_types().contexts() {
-            self.collect_calls(Some(context));
+            self.collect_calls(Some(context), &mut applied);
         }
         // Closure parameter contracts and specialized callable interfaces reuse
         // the same already inferred canonical parameter types.
@@ -619,14 +621,20 @@ impl Pass<'_> {
             .collect();
         for callable in interfaces {
             for (&ty, contract) in callable.parameters.iter().zip(&callable.contracts) {
-                if contract.send {
+                // A failed specialization is actionable at each argument.
+                // Keep interface checks for callables without a matching use.
+                if contract.send && !applied.contains(&(callable.declaration, ty)) {
                     self.require(callable.declaration, None, ty);
                 }
             }
         }
     }
 
-    fn collect_calls(&mut self, context: Option<&BodyTyping>) {
+    fn collect_calls(
+        &mut self,
+        context: Option<&BodyTyping>,
+        applied: &mut HashSet<(NodeId, TypeId)>,
+    ) {
         let table = context
             .map(|c| &c.calls)
             .unwrap_or_else(|| self.program.call_types());
@@ -642,6 +650,7 @@ impl Pass<'_> {
             for (index, (&ty, contract)) in call.parameters.iter().zip(&call.contracts).enumerate()
             {
                 if contract.send {
+                    applied.insert((call.declaration, ty));
                     self.require(syntax.arguments[index].node_id().unwrap(), key.clone(), ty);
                 }
             }

@@ -189,46 +189,48 @@ impl Engine<'_> {
         let mut result = EvolvingTransition::default();
         for (under, binding) in self.binding_positions(state, binding)? {
             let mut covered = state.guards.falsehood();
+            let mut candidates = self.location_owners(state, &binding, under)?;
             for member in state.resource_memberships(&binding) {
                 for (active, member) in member
                     .guarded_values(&mut state.guards, under)
                     .map_err(guard_error)?
                 {
-                    let Some(member) = member else { continue };
-                    let overlap = state.guards.and(active, covered).map_err(guard_error)?;
-                    if !state.guards.is_false(overlap).map_err(guard_error)? {
-                        return Err(ValidationError::InvalidAddressOrigin);
+                    if let Some(member) = member {
+                        candidates.push((active, member.clone()));
                     }
-                    covered = state.guards.or(covered, active).map_err(guard_error)?;
-                    state.set_reachable(active).map_err(invalid)?;
-                    let storage = self.evolving_storage(
-                        state,
-                        &ConditionalFact::known(Some(member.clone())),
-                        active,
-                    )?;
-                    if self.evolving_storage_type(state, &storage, active)? != shape.ty {
-                        return Err(ValidationError::InvalidAddressOrigin);
-                    }
-                    let acquired = self.transfer_position_evolving(
-                        state,
-                        member,
-                        label,
-                        crate::types::ParameterContract {
-                            retain: false,
-                            read: false,
-                            send: false,
-                        },
-                    )?;
-                    state.bind_slot(output, Some(label)).map_err(invalid)?;
-                    result.value = ConditionalFact::select(
-                        &state.guards,
-                        active,
-                        &acquired.value,
-                        &result.value,
-                    )
-                    .map_err(guard_error)?;
-                    result.actions.extend(acquired.actions);
                 }
+            }
+            for (active, member) in &candidates {
+                let active = *active;
+                let overlap = state.guards.and(active, covered).map_err(guard_error)?;
+                if !state.guards.is_false(overlap).map_err(guard_error)? {
+                    return Err(ValidationError::InvalidAddressOrigin);
+                }
+                covered = state.guards.or(covered, active).map_err(guard_error)?;
+                state.set_reachable(active).map_err(invalid)?;
+                let storage = self.evolving_storage(
+                    state,
+                    &ConditionalFact::known(Some(member.clone())),
+                    active,
+                )?;
+                if self.evolving_storage_type(state, &storage, active)? != shape.ty {
+                    return Err(ValidationError::InvalidAddressOrigin);
+                }
+                let acquired = self.transfer_position_evolving(
+                    state,
+                    member,
+                    label,
+                    crate::types::ParameterContract {
+                        retain: false,
+                        read: false,
+                        send: false,
+                    },
+                )?;
+                state.bind_slot(output, Some(label)).map_err(invalid)?;
+                result.value =
+                    ConditionalFact::select(&state.guards, active, &acquired.value, &result.value)
+                        .map_err(guard_error)?;
+                result.actions.extend(acquired.actions);
             }
             if !state.guards.implies(under, covered).map_err(guard_error)? {
                 return Err(ValidationError::InvalidAddressOrigin);

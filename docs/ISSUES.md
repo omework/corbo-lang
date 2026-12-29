@@ -4,6 +4,21 @@ Statuses distinguish verified fixes, open implementation gaps and deliberately
 deferred design. A passing frontend check is not a native execution claim. Each
 entry records the affected shared stage; no feature-specific compiler path is a fix.
 
+## Mutex rejected send structs and repeated generic diagnostics
+
+The old mutex encoded an integer inside its native gate. A valid user struct
+failed E0302 and each substituted signature could report the same error.
+Both module families now acquire an existing `send` target. The constraint
+pass reports a failed application once per written use. Send checking
+reports an invalid argument at its call, without repeating that failure at
+the specialized interface.
+
+Projecting through a guard now masks it until the exact target is restored.
+This rejects a second live projection or early unlock. Repeated suspensions
+used to conflate cancellation evidence across loop visits. Cancellation now
+selects actions belonging to each saved suspension and checks agreement before
+emission. See [Stage 130](stages/130-generic-mutex.md).
+
 ## Ordinary Future accepted join
 
 **Resolved in type analysis.** Previously `answer().join()` compiled even if
@@ -59,7 +74,7 @@ all 90 C++ outputs, including this client on Linux and Windows for both
 x86_64 and aarch64. The native run used macOS arm64.
 
 **Receiver safety.** Forwarding a fresh result alone would allow
-`let m = Mutex<i64>::new(42); return m.lock().await;` in a scoped
+`let m = state.mutex(); return m.lock().await;` with a local state in a scoped
 factory. The existing guarded call equations carry receiver constraints
 through actual result bindings. They reject that
 [local receiver](../stdlib/tests/negative/async_sync_receiver_escape.crb)

@@ -860,24 +860,26 @@ fn main() i64 {
 
 ### Libérer un verrou en fin de bloc
 
-`lock().await` produit une garde. La sortie du bloc libère le verrou. La seconde acquisition peut alors lire **42**. L’API bloquante se trouve dans `std::sync` et l’API asynchrone dans `std::sync::asyn`.
+`MutexState` protège une valeur `send` existante, y compris une structure sans méthode `clone`. `counter.clone()` partage le verrou. La sortie du bloc de la garde libère le verrou. La seconde acquisition lit alors **42**. Utilisez `std::sync` pour l’accès bloquant et `std::sync::asyn` pour l’accès asynchrone.
 
 <!-- corbo mutex exit=42 -->
 ```rust
-use std::sync::asyn::Mutex;
+use std::sync::asyn::MutexState;
 use std::babi;
 
 async fn update() i64 {
-    let counter = Mutex<i64>::new(40);
+    let value = 40;
+    let state = MutexState<i64>::new(value);
+    let counter = state.mutex();
 
     {
         let guard = counter.lock().await;
-        let next = guard.get() + 2;
-        guard.set(next);
+        let number := guard.deref();
+        number += 2;
     }
 
     let guard = counter.lock().await;
-    return guard.get();
+    return guard.deref() + 0;
 }
 
 fn main() i64 {

@@ -855,6 +855,8 @@ pub struct AwaitExpression {
 /// storage access eligibility are checked after AST construction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddressOfExpression {
+    /// Distinguish a std location from an exclusive receipt.
+    pub location_only: bool,
     /// Expression for the existing storage whose actual address is requested.
     pub source: Box<Expression>,
     /// Owned CST provenance for diagnostics and tools; inspecting this component never needs the

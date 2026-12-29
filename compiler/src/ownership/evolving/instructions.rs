@@ -565,7 +565,7 @@ impl Engine<'_> {
                 } => {
                     if !matches!(
                         engine.types.get(shape.ty),
-                        Some(crate::types::Type::Address(_))
+                        Some(crate::types::Type::Address(_) | crate::types::Type::UnsafeAddress(_))
                     ) {
                         return Err(ValidationError::ImplementationGap(
                             "address output needs native address type".into(),
@@ -587,6 +587,12 @@ impl Engine<'_> {
                         *origin,
                         &ValueInit::Fresh(shape.clone()),
                     )?;
+                    if matches!(
+                        engine.types.get(shape.ty),
+                        Some(crate::types::Type::UnsafeAddress(_))
+                    ) {
+                        engine.duplicate_location(state, source, *output, shape.ty)?;
+                    }
                     result.value = made.value;
                     result.actions.extend(made.actions);
                 }

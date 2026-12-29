@@ -18,11 +18,13 @@ impl ValueShape {
     /// An inline address field needs its exact resource attachment when a
     /// containing value crosses a call. Never follow the indirect target here.
     pub(super) fn contains_address(&self, types: &crate::types::TypeTable) -> bool {
-        matches!(types.get(self.ty), Some(crate::types::Type::Address(_)))
-            || self
-                .children
-                .values()
-                .any(|child| child.contains_address(types))
+        matches!(
+            types.get(self.ty),
+            Some(crate::types::Type::Address(_) | crate::types::Type::UnsafeAddress(_))
+        ) || self
+            .children
+            .values()
+            .any(|child| child.contains_address(types))
     }
 
     /// A definitive scalar buffer has no outstanding inputs. Its backing
@@ -39,6 +41,7 @@ impl ValueShape {
                 Some(
                     crate::types::Type::Future(_)
                     | crate::types::Type::Address(_)
+                    | crate::types::Type::UnsafeAddress(_)
                     | crate::types::Type::Callable(_),
                 ) => true,
                 _ => false,

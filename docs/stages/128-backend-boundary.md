@@ -110,14 +110,11 @@ guess a target when the runtime representation cannot distinguish candidates.
 
 ## Native resource ownership
 
-The current std native gate and channel share a native allocation across
-independently destructible endpoints. Their counter controls deletion of
-that allocation. The gate also survives a live guard. Removing this counter
-while these endpoints can outlive their creator would leave dangling native
-handles. It does not validate Corbo ownership. The proposed scoped
-`MutexState` design in [STORAGE.md](../../specs/STORAGE.md) has a different
-lifetime and does not require that counter. No change to those std APIs is
-part of this pass. Async datastack holds and pins keep physical memory
+Channel endpoints keep a native counter for the independently destructible
+FIFO. [Mutex descriptors](130-generic-mutex.md) instead share one scoped
+state. Only that state destroys the inline lock. C++ performs lock operations
+and waiter handoff. Descriptor membership is a compile-time fact.
+Async datastack holds and pins keep physical memory
 mapped for executing workers and remain operational as well.
 
 ## Verification

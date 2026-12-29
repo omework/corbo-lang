@@ -19,6 +19,7 @@ pub(crate) fn type_name(p: &Program, id: TypeId) -> String {
         Some(Type::Unit) => "()".into(),
         Some(Type::Array(t, n)) => format!("[{}; {n}]", type_name(p, *t)),
         Some(Type::Sequence(t)) => format!("[{}]", type_name(p, *t)),
+        Some(Type::UnsafeAddress(t)) => format!("UnsafeAddress<{}>", type_name(p, *t)),
         Some(Type::Address(t)) => format!("Address<{}>", type_name(p, *t)),
         Some(Type::Tuple(items)) => format!("({})", list(items)),
         Some(Type::Partial { base, .. }) => format!("partial {}", type_name(p, *base)),

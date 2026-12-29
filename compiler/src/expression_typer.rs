@@ -314,7 +314,11 @@ impl<'a> Session<'a> {
                 let unit = self.types.intern(crate::types::Type::Unit).unwrap();
                 let prototype = self
                     .types
-                    .intern(crate::types::Type::Address(unit))
+                    .intern(if address.location_only {
+                        crate::types::Type::UnsafeAddress(unit)
+                    } else {
+                        crate::types::Type::Address(unit)
+                    })
                     .unwrap();
                 let pointer = self.graph.construct(prototype, vec![target]);
                 self.equations.push((pointer, slot, node));
@@ -323,8 +327,16 @@ impl<'a> Session<'a> {
             ast::Expression::ValueOf(value) => {
                 self.expression(&value.address);
                 if let Some(&ty) = self.base_nodes.get(&id(&value.ty)) {
-                    let pointer = self.types.intern(crate::types::Type::Address(ty)).unwrap();
-                    self.expect(id(&*value.address), pointer);
+                    // A std native body may open either kind of typed binding.
+                    // Check its resolved operand after member selection below.
+                    if !self.program.module_id("std").is_some_and(|std| {
+                        self.program
+                            .module_of(node)
+                            .is_some_and(|m| self.program.module_packages.get(&m) == Some(&std))
+                    }) {
+                        let pointer = self.types.intern(crate::types::Type::Address(ty)).unwrap();
+                        self.expect(id(&*value.address), pointer);
+                    }
                     self.equations.push((self.graph.known(ty), slot, node));
                 } else {
                     self.error(node, ExpressionTypeErrorKind::MissingNativeType);

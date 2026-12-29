@@ -646,6 +646,19 @@ impl GuardedBodyProof {
                     {
                         continue;
                     }
+                    // A loop may suspend repeatedly at the same syntax node.
+                    // Pair each cancellation action with its own saved state.
+                    if step.actions.is_empty() || !suspension.destruction.contains(&step.actions[0])
+                    {
+                        continue;
+                    }
+                    if !step
+                        .actions
+                        .iter()
+                        .all(|id| suspension.destruction.binary_search(id).is_ok())
+                    {
+                        return Err("mixed cancellation witnesses for one cleanup step".into());
+                    }
                     for callback in self.callback_plan(step, suspension.point, types, effects)? {
                         if !list.contains(&callback) {
                             list.push(callback);
@@ -654,8 +667,15 @@ impl GuardedBodyProof {
                 }
                 Ok(list)
             })();
-            self.cancellation_callbacks
-                .insert(suspension.source.node, plan);
+            let entry = self.cancellation_callbacks.entry(suspension.source.node);
+            entry
+                .and_modify(|previous| {
+                    if previous.is_ok() && *previous != plan {
+                        *previous =
+                            Err("incompatible cancellation bindings at repeated suspension".into());
+                    }
+                })
+                .or_insert(plan);
         }
     }
     fn callback_plan(
@@ -773,7 +793,13 @@ impl GuardedBodyProof {
             } else {
                 continue;
             };
-            let sources = r.sources_at(position, boundary, step.when).map_err(gap)?;
+            // Cancellation can group several guarded exits under one step.
+            // Read the original action's coordinate and require full coverage
+            // of its relation by the saved slot at this suspension.
+            let action_guard = r.points[action.point.ordinal()].source.when;
+            let sources = r
+                .sources_at(position, boundary, action_guard)
+                .map_err(gap)?;
             let mut candidates = vec![];
             for source in sources {
                 if source.value.0 == namespace
@@ -841,7 +867,9 @@ impl GuardedBodyProof {
                 covered.push(*under);
                 let mut ordered = vec![];
                 for (position, tag) in recorded {
-                    let aliases = r.sources_at(position, boundary, step.when).map_err(gap)?;
+                    let aliases = r
+                        .sources_at(position, boundary, action_guard)
+                        .map_err(gap)?;
                     let alias = aliases
                         .iter()
                         .find(|alias| {

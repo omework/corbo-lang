@@ -6,6 +6,10 @@ use std::{
 };
 
 fn report(cmd: &str, text: &str, code: &str) -> Value {
+    reported(cmd, text, code, None)
+}
+
+fn reported(cmd: &str, text: &str, code: &str, count: Option<usize>) -> Value {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
         "corbo-report-{}-{}",
@@ -30,6 +34,9 @@ fn report(cmd: &str, text: &str, code: &str) -> Value {
     if code.is_empty() {
         assert_eq!(errors, serde_json::json!([]));
         return errors;
+    }
+    if let Some(count) = count {
+        assert_eq!(errors.as_array().unwrap().len(), count, "{stderr}");
     }
     let d = &errors[0];
     assert_eq!(d["code"], code, "{stderr}");
@@ -214,6 +221,22 @@ fn extraction_does_not_blame_an_earlier_read_or_a_shadowing_binding() {
             .contains("used here")
     );
     report("check", &EXTRACT.replace("yield;", ""), "");
+}
+
+#[test]
+fn one_generic_failure_per_written_application() {
+    let source = "#(type:T is i64 | u64) struct Number {
+        new(value:read T) {}
+        fn first(self) {}
+        fn second(self) {}
+    }
+    struct Data {}
+    struct Uses { value: Number<Data>; }
+    fn main() {}";
+    let d = reported("check", source, "E0302", Some(1));
+    let twice = source.replace("value: Number<Data>;", "x: Number<Data>; y: Number<Data>;");
+    reported("check", &twice, "E0302", Some(2));
+    assert_eq!(d["primary"]["location"]["line"], 7, "{d}");
 }
 
 #[test]

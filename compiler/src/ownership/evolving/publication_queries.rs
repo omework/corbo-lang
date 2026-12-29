@@ -48,6 +48,48 @@ impl EvolvingResourceView<'_> {
 }
 
 impl BindingState<'_> {
+    pub(super) fn location_targets(
+        &self,
+        position: &OwnershipPosition,
+        point: StoragePointId,
+        when: GuardId,
+        condition: &ResourceCondition,
+    ) -> Result<Vec<SavedResourceValue<OwnershipPosition>>, GuardedResourceError> {
+        let mut projected = vec![];
+        // A location duplicate has no second resource member.
+        // Resolve its checked address at this exact call point
+        // so nested input obligations also follow peer moves.
+        for (under, address) in self.locations.at(&self.guards, position, point, when)? {
+            let Some(at) = condition.and(&self.guards, under)? else {
+                continue;
+            };
+            let mut coverage = vec![];
+            for candidate in self.storage_positions.get(address).into_iter().flatten() {
+                for (stored, value) in self.storage.at(&self.guards, candidate, point, under)? {
+                    if value != address {
+                        continue;
+                    }
+                    let Some(bound) = at.and(&self.guards, stored)? else {
+                        continue;
+                    };
+                    for (top, ()) in self.top.at(&self.guards, candidate, point, stored)? {
+                        if let Some(condition) = bound.and(&self.guards, top)? {
+                            coverage.push(vec![stored, top]);
+                            projected.push(SavedResourceValue {
+                                condition,
+                                value: candidate.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+            if !self.guards.all_imply_any_terms(at.terms(), &coverage)? {
+                return Err(GuardedResourceError::ConflictingValues);
+            }
+        }
+        Ok(projected)
+    }
+
     pub fn point_condition(
         &self,
         point: StoragePointId,
@@ -105,6 +147,12 @@ impl BindingState<'_> {
                         continue;
                     };
                     if *component == Component::Target {
+                        for target in self.location_targets(position, point, when, &condition)? {
+                            projected.push(SavedResourceValue {
+                                condition: target.condition,
+                                value: SavedSlotValue::Owned(target.value),
+                            });
+                        }
                         // Resolve only direct memberships at this binding. A
                         // nested target has its own separate projection.
                         for key in self.memberships.keys().filter(|(p, _)| p == position) {

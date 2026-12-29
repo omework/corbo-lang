@@ -312,7 +312,7 @@ impl<'a> Builder<'a> {
                 }),
             ),
             Type::Unit => (LayoutKind::Unit, Some(Layout { size: 0, align: 1 })),
-            Type::Address(_) => (
+            Type::Address(_) | Type::UnsafeAddress(_) => (
                 LayoutKind::Scalar,
                 Some(Layout {
                     size: self.table.abi.pointer_size,
@@ -347,7 +347,9 @@ impl<'a> Builder<'a> {
             fields: BTreeMap::new(),
             state_fields: BTreeMap::new(),
         };
-        if let Some(Type::Address(target)) = self.program.types().get(ty) {
+        if let Some(Type::Address(target) | Type::UnsafeAddress(target)) =
+            self.program.types().get(ty)
+        {
             result.fields.insert(
                 Component::Target,
                 FieldLayout {

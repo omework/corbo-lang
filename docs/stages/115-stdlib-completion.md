@@ -130,15 +130,15 @@ This can delay cancellation for a blocking operation. The default runtime
 reaps completed worker threads on subsequent launches and joins the rest at
 shutdown. A custom scheduler supplies the existing blocking hook.
 
-- File operations, monotonic sleeps, socket I/O and contended synchronization
+- File operations, monotonic sleeps, socket I/O and blocking channel operations
   use this mechanism. Unix reads use one-shot kqueue or epoll readiness.
   On Windows the socket owns its completion port. A timed receive cancels and
   drains the exact OVERLAPPED operation before its buffer can be restituted.
-- `Mutex.clone()` shares a single lock and protected value. Each clone
-  and active guard keeps the resource alive. Channel endpoints use
-  `Channel.endpoint()` to share the bounded FIFO. Their current payload contract is
-  integer types. A mutex guard owns a logical gate until cleanup, including
-  across worker changes. No OS mutex is held across polls. Channel close
+- [Generic mutexes](130-generic-mutex.md) protect existing send values.
+  `Mutex.clone()` shares one state acquisition. The blocking guard holds an
+  OS lock. Async acquisition queues a waiter and supports cancellation.
+  Channel endpoints use `Channel.endpoint()` to share the bounded FIFO.
+  Channel payloads remain limited to integer types. Channel close
   wakes waiters, rejects new sends and lets receivers drain queued values.
   A zero capacity returns InvalidCapacity. Users must arrange progress for
   blocking waits, especially with a joined worker.

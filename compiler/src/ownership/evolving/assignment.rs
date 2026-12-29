@@ -404,7 +404,7 @@ impl Engine<'_> {
                 let init = state.guards.and(under, init).map_err(guard_error)?;
                 if matches!(
                     engine.types.get(expected),
-                    Some(crate::types::Type::Address(_))
+                    Some(crate::types::Type::Address(_) | crate::types::Type::UnsafeAddress(_))
                 ) && !state.guards.is_false(init).map_err(guard_error)?
                 {
                     return Err(ValidationError::ImmutableAddress);

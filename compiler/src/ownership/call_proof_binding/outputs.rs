@@ -152,6 +152,21 @@ pub(in crate::ownership) fn regions(
     )>,
     ValidationError,
 > {
+    result_bindings(proof, event, false)
+}
+
+fn result_bindings(
+    proof: &GuardedBodyProof,
+    event: &ProofEventRef,
+    locations: bool,
+) -> Result<
+    Vec<(
+        Vec<Component>,
+        Option<OwnershipPosition>,
+        SavedResourceValue<BoundValue>,
+    )>,
+    ValidationError,
+> {
     let returned = proof
         .events
         .get(event.event)
@@ -227,7 +242,7 @@ pub(in crate::ownership) fn regions(
             }
         }
         for member in resources
-            .member_positions_at(root, event.point, *when)
+            .bound_positions_at(root, event.point, *when, locations)
             .map_err(|_| gap("invalid saved result membership"))?
         {
             for (stored, &storage) in resources
@@ -290,7 +305,7 @@ pub(super) fn resolve(
     let actuals = call
         .results
         .iter()
-        .map(|event| Ok((event.clone(), regions(caller, event)?)))
+        .map(|event| Ok((event.clone(), result_bindings(caller, event, true)?)))
         .collect::<Result<Vec<_>, ValidationError>>()?;
     let mut result: Vec<OutputRegionBinding> = vec![];
     let mut prefix = call.source.calls.clone();

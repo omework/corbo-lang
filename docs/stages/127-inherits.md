@@ -56,8 +56,7 @@ The planner sees independent construction and ordinary binding transfers.
 The executable IR has no operation for sharing a mask. Neither the payload
 nor its address is implicitly copied. Cleanup follows each actual descriptor.
 The [mutex design](../../specs/STORAGE.md#constraint-inheritance) is one consumer
-of this mechanism. Its proposed unsafe address and synchronization API
-remain separate work.
+of this mechanism. See [typed location provenance and guard restitution](130-generic-mutex.md).
 
 ## Diagnostics and verification
 

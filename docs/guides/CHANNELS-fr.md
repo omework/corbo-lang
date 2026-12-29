@@ -8,14 +8,15 @@ l'entier et laisse la valeur à l'appelant, même si le canal est fermé.
 Après `close()`, `recv()` restitue les éléments dans l'ordre d'envoi
 puis retourne `Option::None`.
 
-Avec `std::sync::Mutex`, `mutex.clone()` partage le même entier protégé.
-Pour les envois et réceptions asynchrones, importez
-`std::sync::asyn::channel::Channel`. Avec `std::sync::asyn::Mutex`, utilisez
-`mutex.lock().await` dans une fonction asynchrone. En code synchrone,
-utilisez le mutex bloquant. La garde doit rester dans le bloc qui la
-reçoit et prendre fin avant le mutex.
+Les canaux transportent des entiers. Importez `std::sync::asyn::channel::Channel`
+pour les envois et réceptions asynchrones.
 
-Une garde de mutex maintient l'accès jusqu'au nettoyage. Utilisez
-`get()` et `set(value)` dans sa portée. Les deux API acceptent actuellement
-des entiers. Voir les [tests synchrones](../../stdlib/tests/sync.crb) et
+Un mutex protège toute valeur `send`. Créez `let state = MutexState<T>::new(value);`
+puis `let mutex = state.mutex();`. `mutex.clone()` partage le même verrou.
+Utilisez `std::sync::MutexState` avec `mutex.lock()`, ou `std::sync::asyn::MutexState`
+avec `mutex.lock().await`. Appelez les méthodes sur la garde ou écrivez
+`let item := guard.deref();`. La restitution précède le déverrouillage.
+La valeur revient à son propriétaire initial à la fin de `state`.
+
+Voir les [tests synchrones](../../stdlib/tests/sync.crb) et
 [asynchrones](../../stdlib/tests/async_sync.crb).

@@ -8,6 +8,7 @@ failure behavior, and relevant tests. Planned work is identified explicitly.
 
 | Component | Input | Output | Documentation |
 | --- | --- | --- | --- |
+| Generic mutexes | Typed locations, send and scope contracts | Shared lock, guarded access and async handoff | [130 — Generic mutexes](130-generic-mutex.md) |
 | Method lifecycle | Method properties, formal inputs, guarded calls and exits | Consuming calls, explicit obligations and selected finalizers | [129 — Method lifecycle](129-method-lifecycle.md) |
 | Backend execution boundary | Validated placements, calls and cleanup decisions | Compiled cleanup paths and physical operands | [128 — Backend boundary](128-backend-boundary.md) |
 | Constraint inheritance | `inherits` suffix and resolved input | Guarded masking membership and ordinary result placement | [127 — Inheritance](127-inherits.md) |

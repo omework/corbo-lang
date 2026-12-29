@@ -152,6 +152,7 @@ fn contains_type(
                 crate::types::Type::Builtin(_)
                     | crate::types::Type::Unit
                     | crate::types::Type::Address(_)
+                    | crate::types::Type::UnsafeAddress(_)
             )
         ) {
             return Err(gap(

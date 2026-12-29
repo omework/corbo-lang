@@ -60,8 +60,8 @@ Native Windows permission verification remains a platform test requirement.
 | Pool, PoolError and HashMap at the root | Import from `std::collections`. Pool slots survive the end of a scoped A. |
 | Separate async File, socket, mutex and channel types | Import the matching type from `asyn` and await its methods. [Module pairs](../docs/design/stdlib-async.md) list the new import paths. See [files](tests/async_file.crb), [TCP](tests/async_tcp.crb), [UDP](tests/async_udp.crb) and [synchronization](tests/async_sync.crb). |
 | Async TCP connection split | Acquire both halves with [connection.split()](tests/async_tcp_split.crb). Each half drives its own operation on the original socket. |
-| Mutex sharing | Replace `mutex.endpoint()` with `mutex.clone()`. Clones share one lock and protected value. |
-| MutexGuard ref and mut_ref | Use `get()` and `set(value)` while the guard owns access. The current payloads are integers. |
+| Mutex sharing | Create `let state = MutexState<T>::new(value); let mutex = state.mutex();`. Use `mutex.clone()` for peers. All share the original send value. |
+| MutexGuard ref and mut_ref | Call methods through the guard or write `let item := guard.deref();`. End the acquisition before releasing the guard. |
 | SendError carrying an unsent item | Sending reads the integer. The caller keeps its value on both success and `ChannelError::Closed`. |
 | Individual HTTP Header values | `Headers.name(i)` and `Headers.value(i)` return bounded byte selections. |
 | Client and server handshake helpers | `std::net::tls::openssl::connect` and `accept` provide authenticated sessions with explicit trust or certificate inputs. |
@@ -229,9 +229,9 @@ The second column names the current implementation or the evidence for its repla
 | `num/min.crb` | Complete — `src/num/min.crb` | ordinary syntax rewrite |
 | `runtime/metrics/metrics.crb` | Native — managed capacity, committed pages and live initialized bytes | native C++, refs |
 | `sync/asyn/channel/channel.crb` | Native — worker send and receive | native C++, refs |
-| `sync/asyn/mutex.crb` | Native — worker acquisition and guard cleanup | native C++, refs, casts |
+| `sync/asyn/mutex.crb` | Native — async handoff, waiter cancellation and scoped guard cleanup | native C++, refs, casts |
 | `sync/channel/channel.crb` | Native — integer FIFO, explicit endpoints, drain and close | native C++, refs |
-| `sync/mutex.crb` | Native — integer gate, cross-worker guards and cleanup | native C++, refs, casts |
+| `sync/mutex.crb` | Native — generic state, shared descriptors and thread-bound guard cleanup | native C++, refs, casts |
 | `sys/file.crb` | Native — valid_file_path | refs |
 | `sys/net/asyn/iocp.crb` | Windows — receive timeout and cancellation with another receive | native asm, refs, fixed arrays, casts |
 | `sys/net/asyn/socket.crb` | Native — receive, worker wake and restitution | refs, fixed arrays, casts |

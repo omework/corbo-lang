@@ -177,7 +177,7 @@ struct DeferredControl {
   CorboTask task{};Ref frame{},output{},result{};
   CorboContext* current=nullptr;
   uint64_t pc=0,allocation_context=0;
-  CorboPoll status=CORBO_PENDING;
+  CorboPoll status=CORBO_PENDING, next_yield=CORBO_YIELD;
 };
 // Only std/provider unchecked bindings call this with a validated,
 // initialized Future address. The descriptor stays in its original storage.

@@ -182,3 +182,76 @@ fn scoped_address_recovers_the_same_storage_and_restitutes_in_stack_order() {
     });
     assert_eq!(f.available(&original), f.state.guards.truth());
 }
+
+#[test]
+fn location_copy_is_not_a_second_owner_and_only_exact_restitution_releases_access() {
+    let mut f = Fixture::new();
+    let scalar = f.scalar;
+    let location = f.types.intern(Type::UnsafeAddress(scalar)).unwrap();
+    let [source, receipt, binding, nested] = [f.label(0), f.label(1), f.label(2), f.label(3)];
+    let original = f.birth(source, &ValueShape::leaf(scalar));
+    let state = f.birth(binding, &ValueShape::leaf(location));
+    f.acquire(Region::whole(source), receipt, ACQUIRE);
+    attach(&mut f, binding, receipt);
+    let all = f.state.guards.truth();
+    let never = f.state.guards.falsehood();
+    let mut engine = Engine::new(&mut f.ids, &f.symbols, &f.types);
+    let copied = engine
+        .immediate_instruction_evolving(
+            &mut f.state,
+            &FlowInstruction::AddressOf {
+                source: Place::whole(SlotId(0)),
+                output: SlotId(2),
+                origin: LabelOrigin::Temporary(NodeId::new(4)),
+                shape: ValueShape::leaf(location),
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let descriptor = copied.value.as_known().unwrap().clone().unwrap();
+    assert!(f.state.resource_memberships(&descriptor).is_empty());
+    let acquired = engine
+        .immediate_instruction_evolving(
+            &mut f.state,
+            &FlowInstruction::ValueOf {
+                binding: Place::whole(SlotId(2)),
+                output: SlotId(3),
+                origin: LabelOrigin::Temporary(NodeId::new(5)),
+                shape: ValueShape::leaf(scalar),
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        acquired.value.as_known().unwrap().as_ref().unwrap().address,
+        original.address
+    );
+    engine
+        .protect_projected_result(
+            &mut f.state,
+            &[(all, descriptor.clone())],
+            &acquired.value,
+            all,
+        )
+        .unwrap();
+    let SlotValue::Owned(loan) = *f.state.slot(SlotId(3)).unwrap().as_known().unwrap() else {
+        panic!("missing projected value")
+    };
+    f.acquire(Region::whole(loan), nested, ACQUIRE);
+    f.restore(Region::whole(nested));
+    assert_eq!(f.available(&descriptor), never);
+    f.restore(Region::whole(loan));
+    assert_eq!(f.available(&descriptor), all);
+    assert_eq!(f.available(&state), all);
+    let SlotValue::Owned(peer) = *f.state.slot(SlotId(2)).unwrap().as_known().unwrap() else {
+        panic!("missing descriptor")
+    };
+    f.operation(&Operation::Finalize {
+        source: Region::whole(peer),
+    });
+    assert_eq!(f.available(&original), never);
+    f.operation(&Operation::Finalize {
+        source: Region::whole(binding),
+    });
+    assert_eq!(f.available(&original), all);
+}

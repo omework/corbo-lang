@@ -237,7 +237,7 @@ impl OwnershipAnalyzer {
                     .effects
                     .return_contract
                     .as_ref()
-                    .is_some_and(|c| c.caller_scoped))
+                    .is_some_and(|c| c.caller_scoped || c.inherits.is_some()))
                 && let Some(shape) = prepared.shapes.get(body.effects.return_type)
             {
                 for (path, _) in interfaces::address_paths(shape, &prepared.types) {

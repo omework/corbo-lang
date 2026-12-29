@@ -145,6 +145,26 @@ pub(super) fn verify_address_source(
             let mut binding = root.clone();
             binding.path.extend_from_slice(path);
             let mut covered = vec![];
+            // An inherited binding must resolve to the declared input on
+            // every exit, even when constructor and return are delegated.
+            for (at, &address) in resources
+                .locations
+                .at(guards, &binding, exit.point, *when)
+                .map_err(invalid)?
+            {
+                let input = proof
+                    .entry
+                    .origins
+                    .get(&address)
+                    .ok_or(ValidationError::InvalidAddressOrigin)?;
+                if code.return_contract.as_ref().and_then(|c| c.inherits) != Some(input.parameter)
+                    || code.parameters[input.parameter].contract.retain
+                    || !input.path.contains(&Component::Target)
+                {
+                    return Err(ValidationError::InvalidAddressOrigin);
+                }
+                covered.push(vec![at]);
+            }
             for key in resources.memberships.keys().filter(|(p, _)| p == &binding) {
                 for (active, member) in resources
                     .memberships

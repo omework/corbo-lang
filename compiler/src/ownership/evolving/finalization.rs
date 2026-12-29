@@ -324,7 +324,12 @@ impl EvolvingFinalization {
                             if contract.is_none()
                                 && !matches!(
                                     engine.types.get(*element),
-                                    Some(Type::Builtin(_) | Type::Address(_) | Type::Unit)
+                                    Some(
+                                        Type::Builtin(_)
+                                            | Type::Address(_)
+                                            | Type::UnsafeAddress(_)
+                                            | Type::Unit
+                                    )
                                 )
                             {
                                 return Err(ValidationError::ImplementationGap(

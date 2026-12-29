@@ -57,7 +57,9 @@ pub(super) fn address_paths(
             let mut child_path = path.clone();
             child_path.push(field);
             match types.get(child.ty) {
-                Some(Type::Address(target)) => addresses.push((child_path, *target)),
+                Some(Type::Address(target) | Type::UnsafeAddress(target)) => {
+                    addresses.push((child_path, *target))
+                }
                 Some(Type::Struct { .. }) => pending.push((child, child_path)),
                 _ => {}
             }

@@ -53,8 +53,8 @@ it separately. See [import diagnostics](../docs/stages/124-diagnostics-and-lsp.m
 | `std::text` | split, split_bytes, Split, StringSplit, byte_len, byte_at | Snapshot and scoped iterators, empty and trailing pieces, byte access |
 | `std::babi` | start, spawn, spawn_blocking, shutdown | Schedule Futures with Babi |
 | `std::thread` | spawn, run, run_with | Dedicated OS threads independent of async providers |
-| `std::sync`, `std::sync::channel` | Mutex, MutexGuard, Channel | Integer payloads, endpoints, guard cleanup and FIFO close with draining |
-| `std::sync::asyn`, `std::sync::asyn::channel` | Mutex, Channel | Await acquisition, send and receive |
+| `std::sync`, `std::sync::channel` | MutexState, Mutex, MutexGuard, Channel | Any send mutex target, thread-bound guards, integer channels with draining |
+| `std::sync::asyn`, `std::sync::asyn::channel` | MutexState, Mutex, MutexGuard, Channel | Await lock acquisition, channel send and receive |
 | `std::io::asyn`, `std::time::asyn` | File, Timer, sleep | Blocking work dispatched to a dedicated worker |
 | `std::net::asyn` | tcp, udp | Loopback-tested async socket adapters |
 | `std::env`, `std::runtime::metrics` | args, memory_stats | Checked UTF-8 argument reads and managed byte counters |
@@ -294,37 +294,39 @@ use [scalar assignment](tests/vector_drop_last.crb) or explicitly call
 
 ## Choosing blocking or asynchronous operations
 
-Select the type with its import. These two examples use separate modules.
+Protect an existing value with `MutexState<T>::new(value)`. The constructor
+temporarily acquires a `send T`. The state owns the lock and releases the
+value when the state ends. A descriptor can be cloned even when `T` cannot.
 
 ```corbo
-use std::sync::Mutex;
+use std::sync::MutexState;
 
-fn read_counter(counter: Mutex<i64>) i64 {
-    let guard = counter.lock();
-    return guard.get();
+fn main() i64 {
+    let value = 40;
+    {
+        let state = MutexState<i64>::new(value);
+        let mutex = state.mutex();
+        let peer = mutex.clone();
+        let guard = peer.lock();
+        let number := guard.deref();
+        number += 2;
+    }
+    return value + 0;
 }
 ```
 
-The [async client](tests/async_sync.crb) uses `.await` inside an async
-function and joins the Babi handle in `main`. The guard ends in the block
-that receives it. Returning a named guard or returning a guard from a
-local mutex fails ownership validation with E0403.
+For async code import `std::sync::asyn::MutexState` and write
+`let guard = peer.lock().await;`. For structs, call methods directly on
+the guard, as in `guard.increment()`. A live `:=` acquisition keeps its
+guard unavailable until restitution. Guard cleanup unlocks automatically.
+A blocking guard is `!send`. An async guard can span suspension.
 
-```corbo
-use std::sync::asyn::Mutex;
-
-async fn read_counter(counter: Mutex<i64>) i64 {
-    let guard = counter.lock().await;
-    return guard.get();
-}
-```
-
-Both support `Mutex<i64>::new(42)` and `counter.clone()`. Each clone uses
-the same lock and sees updates to the same value. A clone can outlive
-the original mutex. Guards come from `lock()`. Channels keep their
-`endpoint()` method. Both resources currently support integer payloads.
-See [the module pairs](../docs/design/stdlib-async.md) and
-[public constructor examples](tests/public_constructors.crb).
+Call `state.mutex()` once per acquisition. Use `mutex.clone()` for additional
+descriptors. They can outlive that first descriptor within the same state
+limit. All descriptors and guards must end before using the state again.
+Only channels still use `endpoint()` and require integer payloads.
+See the [blocking client](tests/sync.crb), [async client](tests/async_sync.crb)
+and [module pairs](../docs/design/stdlib-async.md).
 
 For files, import `std::io::File` or `std::io::asyn::File`. The async
 type provides `File::open(path, mode).await` and `file.read(bytes).await`.

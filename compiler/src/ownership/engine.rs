@@ -1989,7 +1989,7 @@ impl<'a> Engine<'a> {
             if finalizer.is_none()
                 && !matches!(
                     self.types.get(*element),
-                    Some(Type::Builtin(_) | Type::Address(_) | Type::Unit)
+                    Some(Type::Builtin(_) | Type::Address(_) | Type::UnsafeAddress(_) | Type::Unit)
                 )
             {
                 return Err(super::lowering::gap(

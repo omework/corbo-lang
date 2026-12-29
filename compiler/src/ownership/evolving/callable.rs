@@ -249,7 +249,8 @@ impl Engine<'_> {
         // A typed address is a leaf of the inline layout. Its external
         // target is a separate input, with its own obligations and guards.
         // Register nested targets before attaching them to their carrier.
-        if let Some(crate::types::Type::Address(target)) = self.types.get(shape.ty)
+        if let Some(crate::types::Type::Address(target) | crate::types::Type::UnsafeAddress(target)) =
+            self.types.get(shape.ty)
             && let Some(schema) = shapes.get(*target)
             && !state.guards.is_false(when).map_err(guard_error)?
         {

@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexState};
 use std::sync::channel::{Channel,ChannelError};
 use std::{Option,Result};
 
-fn updated_clone(initial: read i64, increment: read i64) Mutex<i64> {
-    let mutex = Mutex<i64>::create(initial);
-    let peer = mutex.clone();
-    {
-        let guard = mutex.lock();
-        let value = guard.get() + increment;
-        guard.set(value);
-    }
-    return peer;
+struct Dispatcher {
+    count: i64;
+    new(n: read i64) { self.count = n; }
+    fn add(self, n: read i64) { self.count += n; }
 }
+
+fn retire(peer: retain Mutex<Dispatcher>) {}
 
 fn main() i64 {
     match Channel<i64>::open(0) { Result::Err(ChannelError::InvalidCapacity)=>{}, _=>{return 1;} }
@@ -25,7 +22,21 @@ fn main() i64 {
     let a=receiver.recv()?.return(6);
     let b=receiver.recv()?.return(7);
     match receiver.recv() {Option::None=>{},_=>{return 8;}}
-    let peer = updated_clone(a, b);
-    let next=peer.lock();
-    return next.get();
+    let dispatcher = Dispatcher::new(a);
+    {
+        let state = MutexState<Dispatcher>::new(dispatcher);
+        {
+            let first = state.mutex();
+            let peer = first.clone();
+            let last = peer.clone();
+            retire(first);
+            retire(peer);
+            let guard = last.lock();
+            guard.add(b);
+        }
+        let again = state.mutex();
+        let guard = again.lock();
+        guard.add(0);
+    }
+    return dispatcher.count + 0;
 }

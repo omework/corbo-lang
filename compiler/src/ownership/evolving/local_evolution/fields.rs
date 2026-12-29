@@ -36,6 +36,20 @@ pub(super) fn storage<'c>(
     Ok(values)
 }
 
+pub(super) fn locations<'c>(
+    ctx: &'c LocalContext<'_>,
+    p: &OwnershipPosition,
+    point: StoragePointId,
+) -> Result<Vec<(GuardId, &'c AddressId)>, GuardedResourceError> {
+    Ok(ctx
+        .fields(p, StructuralField::Location, point)?
+        .into_iter()
+        .filter_map(|(when, value)| match value {
+            StructuralValue::Storage(Some(address)) => Some((when, address)),
+            _ => None,
+        })
+        .collect())
+}
 pub(super) fn memberships<'c>(
     ctx: &'c LocalContext<'_>, key: &(OwnershipPosition, StackRegion), point: StoragePointId,
 ) -> Result<Vec<(GuardId, &'c OwnershipPosition)>, GuardedResourceError> {
@@ -109,6 +123,8 @@ macro_rules! flag_reader {
         }
     };
 }
+flag_reader!(top, |q: &mut LocalQuery<'_, '_>, p: &OwnershipPosition| q
+    .position_top_when(p));
 flag_reader!(active, |q: &mut LocalQuery<'_, '_>,
                       p: &OwnershipPosition| q
     .position_active_when(p));

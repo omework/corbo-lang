@@ -4,7 +4,7 @@ use std::net::Datagram;
 use std::net::http::Headers;
 use std::time::{Instant,Timer};
 use std::time::asyn;
-use std::sync::Mutex;
+use std::sync::MutexState;
 
 #(datastack:region_size=64K)
 async fn application() i64 {
@@ -16,9 +16,11 @@ async fn application() i64 {
     deadline.wait()?.return(3);
     let timer = asyn::Timer::new(Instant::new(0));
     timer.wait().await?.return(4);
-    let mutex = Mutex<usize>::new(42);
+    let value: usize = 42;
+    let state = MutexState<usize>::new(value);
+    let mutex = state.mutex();
     let guard = mutex.lock();
-    if guard.get() != 42 { return 5; }
+    if guard.deref() != 42 { return 5; }
     return 42;
 }
 

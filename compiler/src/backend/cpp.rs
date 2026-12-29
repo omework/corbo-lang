@@ -243,7 +243,7 @@ pub(super) fn emit(info: &BackendInfo) -> String {
                     ii + 1 == b.instructions.len() && matches!(b.terminator, Terminator::Resume(_)),
                 );
                 if let Some((id, true)) = resumes.get(&(bi, ii)) {
-                    writeln!(out,"  control->pc={id};control->status=CORBO_YIELD;return Ref{{}};\nresume{id}:;").unwrap();
+                    writeln!(out,"  control->pc={id};control->status=control->next_yield;control->next_yield=CORBO_YIELD;return Ref{{}};\nresume{id}:;").unwrap();
                 }
             }
             if let Some(exit) = f.exits.get(&BlockId(bi)) {

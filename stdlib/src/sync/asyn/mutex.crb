@@ -1,35 +1,132 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! An async mutex shares the gate and guard protocol with sync::Mutex.
-use std::sync;
-use std::sync::MutexGuard;
+//! The state masks the caller's value and owns one inline lock.
+//! Descriptors inherit its acquisition. Only a live guard exposes T.
+#(type:T)
+pub struct MutexState: scope {
+    target: UnsafeAddress<T>;
+    native: [u64; 16];
 
-#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
-pub struct Mutex {
-    inner: sync::Mutex<T>;
-
-    pub new(initial: read T) {
-        self.inner = sync::Mutex<T>::new(initial);
+    pub new(value: send T) from value {
+        unchecked { self.target = unsafe_addrof(value); }
+        self.native = [0; 16];
+        unchecked {
+            const storage_ptr = addrof(self.native);
+            @c++(includes={"corbo/sync.hpp"}) {
+                corbo_sync::construct<corbo_sync::AsyncLock>(${storage_ptr});
+            }
+        }
     }
 
-    new(inner: retain sync::Mutex<T>)
-        from inner { self.inner = inner; }
-
-    pub fn create(initial: read T) Mutex<T> {
-        return Mutex<T>::new(initial);
+    pub fn mutex(self) scope Mutex<T> from self {
+        return Mutex<T>::new(self);
     }
 
-    /// The clone keeps the same lock and protected value alive.
-    pub fn clone(self: read) Mutex<T> {
-        return Mutex<T>::new(self.inner.clone());
-    }
-
-    pub async fn lock(self) scope MutexGuard<T> {
-        unchecked { @c++ { corbo_offload_next(control->current); } }
-        return acquire(self.inner).await;
+    fn clean(self) {
+        unchecked {
+            const storage_ptr = addrof(self.native);
+            @c++(includes={"corbo/sync.hpp"}) {
+                corbo_sync::destroy<corbo_sync::AsyncLock>(${storage_ptr});
+            }
+        }
     }
 }
 
-#(type:T is i8 | i16 | i32 | i64 | isize | u8 | u16 | u32 | u64 | usize)
-async fn acquire(mutex: sync::Mutex<T>) scope MutexGuard<T> {
-    return mutex.lock();
+#(type:T)
+pub struct Mutex: scope {
+    state: UnsafeAddress<MutexState<T>>;
+    native: usize;
+
+    new(state: MutexState<T>) from state {
+        let handle: usize = 0;
+        unchecked {
+            const storage_ptr = addrof(state.native);
+            @c++ { ${handle} = reinterpret_cast<uintptr_t>(${storage_ptr}); }
+        }
+        self.native = handle;
+        unchecked { self.state = unsafe_addrof(state); }
+    }
+
+    new(source: read Mutex<T>) inherits source {
+        self.native = source.native;
+        unchecked { self.state = source.state; }
+    }
+
+    pub fn clone(self: read) scope Mutex<T> inherits self {
+        return Mutex<T>::new(self);
+    }
+
+    pub async fn lock(self) scope MutexGuard<T> inherits self {
+        let handle = self.native;
+
+        let waiter = Waiter::new(handle);
+        let ready = false;
+        while !ready {
+            unchecked {
+                const node = addrof(waiter.data);
+                @c++(includes={"corbo/sync.hpp"}) {
+                    auto* lock = reinterpret_cast<corbo_sync::AsyncLock*>(${handle});
+                    auto* w = static_cast<corbo_sync::AsyncLock::Waiter*>(${node});
+                    ${ready} = lock->poll(*w, control->current->waker) == CORBO_READY;
+                    if (!${ready}) control->next_yield = CORBO_PENDING;
+                }
+            }
+            if !ready { yield; }
+        }
+        return MutexGuard<T>::new(self);
+    }
+}
+
+#(type:T)
+pub struct MutexGuard: scope {
+    target: UnsafeAddress<T>;
+    native: usize;
+
+    new(source: read Mutex<T>) inherits source {
+        self.native = source.native;
+        unchecked {
+            let state := valueof<MutexState<T>>(source.state);
+            self.target = state.target;
+        }
+    }
+
+    pub fn deref(self) T from self {
+        unchecked { return valueof<T>(self.target); }
+    }
+
+    fn clean(self) {
+        let handle = self.native;
+        unchecked {
+            @c++(includes={"corbo/sync.hpp"}) {
+                reinterpret_cast<corbo_sync::AsyncLock*>(${handle})->leave();
+            }
+        }
+    }
+}
+
+struct Waiter: scope {
+    data: [u64; 16];
+    native: usize;
+
+    new(handle: read usize) {
+        self.native = handle;
+        self.data = [0; 16];
+        unchecked {
+            const node = addrof(self.data);
+            @c++(includes={"corbo/sync.hpp"}) {
+                corbo_sync::construct<corbo_sync::AsyncLock::Waiter>(${node});
+            }
+        }
+    }
+
+    fn clean(self) {
+        let handle = self.native;
+        unchecked {
+            const node = addrof(self.data);
+            @c++(includes={"corbo/sync.hpp"}) {
+                using Waiter = corbo_sync::AsyncLock::Waiter;
+                reinterpret_cast<corbo_sync::AsyncLock*>(${handle})->cancel(*static_cast<Waiter*>(${node}));
+                corbo_sync::destroy<Waiter>(${node});
+            }
+        }
+    }
 }

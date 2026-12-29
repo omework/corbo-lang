@@ -241,7 +241,7 @@ is relocated when the handle leaves scope.
 
 A worker's frame placement cannot extend a captured resource's scope.
 Under the approved [mutex sharing rules](STORAGE.md#scope-and-sharing),
-a worker may hold a `SharedMutex<T>` from a nested scope only when its
+a worker may hold a cloned `Mutex<T>` from a nested scope only when its
 release and that of any further shares are guaranteed before the scope
 is reclaimed. This applies to every execution path. A transfer with
 `retain send` preserves the original scope limit.

@@ -12,12 +12,18 @@ pub enum StructuralField {
     /// Descriptor side of the same membership. The address identifies the
     /// descriptor across ordinary transfers and is never dereferenced here.
     InheritedMask(Box<OwnershipPosition>, AddressId),
+    /// A projected acquisition through a duplicated location must keep its
+    /// access descriptor alive until the exact predecessor is restored.
+    AccessMask(Box<OwnershipPosition>, Box<OwnershipPosition>, AddressId),
     /// Parametric origin when checking a delegated return inside a body.
     InheritedInput(usize),
     /// The binding is owned inline. Its external target lives on a
     /// separate stack and must be restored after the binding ends.
     AddressBinding,
     Storage,
+    /// Non-owning location provenance. Always identifies an existing
+    /// acquisition, never an additional resource to finalize.
+    Location,
     StoredConstant(Component),
     Region,
     Child(Component),
@@ -44,11 +50,12 @@ pub enum StructuralValue {
 impl StructuralField {
     pub(super) fn absent(&self) -> StructuralValue {
         match self {
-            Self::Storage => StructuralValue::Storage(None),
+            Self::Storage | Self::Location => StructuralValue::Storage(None),
             Self::StoredConstant(_) => StructuralValue::Constant(None),
             Self::Region => StructuralValue::Region(None),
             Self::MaskMember(_)
             | Self::InheritedMask(_, _)
+            | Self::AccessMask(..)
             | Self::InheritedInput(_)
             | Self::ScopeLimit(_)
             | Self::AddressBinding
@@ -64,12 +71,13 @@ impl StructuralField {
     fn accepts(&self, value: &StructuralValue) -> bool {
         matches!(
             (self, value),
-            (Self::Storage, StructuralValue::Storage(_))
+            (Self::Storage | Self::Location, StructuralValue::Storage(_))
                 | (Self::StoredConstant(_), StructuralValue::Constant(_))
                 | (Self::Region, StructuralValue::Region(_))
                 | (
                     Self::MaskMember(_)
                         | Self::InheritedMask(_, _)
+                        | Self::AccessMask(..)
                         | Self::InheritedInput(_)
                         | Self::ScopeLimit(_)
                         | Self::AddressBinding

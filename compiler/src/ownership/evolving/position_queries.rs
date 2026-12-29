@@ -74,7 +74,9 @@ macro_rules! position_queries {
                 }
                 Ok(present)
             }
-            pub fn position_active_when(
+            /// The top identifies storage even while a peer keeps it masked.
+            /// It never authorizes use. Access also requires all masks to end.
+            pub(super) fn position_top_when(
                 &mut self,
                 position: &OwnershipPosition,
             ) -> Result<GuardId, EvolvingError> {
@@ -91,6 +93,14 @@ macro_rules! position_queries {
                         }
                     }
                 }
+                Ok(active)
+            }
+
+            pub fn position_active_when(
+                &mut self,
+                position: &OwnershipPosition,
+            ) -> Result<GuardId, EvolvingError> {
+                let mut active = self.position_top_when(position)?;
                 for id in self.mask_members(position) {
                     let held = self.structural_flag(position, StructuralField::MaskMember(id))?;
                     let free = self.guards.not(held)?;

@@ -95,9 +95,9 @@ on every reachable branch. No source-level reference, additional method
 annotation or backend lifetime check is involved.
 
 The [async mutex](../../stdlib/src/sync/asyn/mutex.crb) exercises both rules.
-The acquisition helper directly returns the blocking lock result. The
-async method directly returns the awaited helper result. The client
-receives the guard through `.await`. The finalizer releases
+The [async acquisition](130-generic-mutex.md) constructs its private guard
+after obtaining an exclusive grant. The client receives the guard through
+`.await`. The finalizer releases
 the lock when the guard ends. A local mutex cannot supply an escaping
 guard, even on a direct return. No guard is stored in the future frame
 for later relocation. All limits are checked before memory planning.

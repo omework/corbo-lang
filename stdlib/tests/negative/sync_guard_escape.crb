@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use std::sync::{Mutex,MutexGuard};
+use std::sync::{MutexState, Mutex, MutexGuard};
 
 fn escape(mutex: Mutex<i64>) scope MutexGuard<i64> {
     let local = mutex.lock();
@@ -7,7 +7,9 @@ fn escape(mutex: Mutex<i64>) scope MutexGuard<i64> {
 }
 
 fn main() i64 {
-    let mutex = Mutex<i64>::new(42);
+    let value = 42;
+    let state = MutexState<i64>::new(value);
+    let mutex = state.mutex();
     let guard = escape(mutex);
-    return guard.get();
+    return 42;
 }

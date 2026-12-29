@@ -103,6 +103,10 @@ impl Substitution {
                 })?
             }
             Type::Unit | Type::Builtin(_) => ty,
+            Type::UnsafeAddress(target) => {
+                let target = self.apply_inner(table, target, memo)?;
+                table.intern(Type::UnsafeAddress(target))?
+            }
             Type::Address(target) => {
                 let target = self.apply_inner(table, target, memo)?;
                 table.intern(Type::Address(target))?

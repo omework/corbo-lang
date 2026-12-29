@@ -44,12 +44,16 @@ impl Builder {
             }
             "addrof_expression" => {
                 let mut cursor = Cursor::new(node);
-                cursor.expect("ADDROF")?;
+                let location_only = cursor.take("UNSAFE_ADDROF").is_some();
+                if !location_only {
+                    cursor.expect("ADDROF")?;
+                }
                 cursor.expect("LEFT_PARENT")?;
                 let source = Box::new(self.expression(cursor.expect("place_expression")?)?);
                 cursor.expect("RIGHT_PARENT")?;
                 cursor.finish()?;
                 Ok(Expression::AddressOf(AddressOfExpression {
+                    location_only,
                     source,
                     syntax: node.clone(),
                     node_id: None,

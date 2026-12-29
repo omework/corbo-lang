@@ -1072,7 +1072,7 @@ impl<'a> FlowRunner<'a> {
                     .actions;
                 if !matches!(
                     self.engine.types.get(shape.ty),
-                    Some(crate::types::Type::Address(_))
+                    Some(crate::types::Type::Address(_) | crate::types::Type::UnsafeAddress(_))
                 ) {
                     return Err(ValidationError::ImplementationGap(
                         "address output needs native address type".into(),

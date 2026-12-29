@@ -21,6 +21,7 @@ mod initialization;
 mod instruction_cursor;
 mod instructions;
 mod live_returns;
+mod locations;
 mod loop_state;
 pub(in crate::ownership) use loop_state::{LoopOwnershipState, LoopStateError};
 mod local_evolution;

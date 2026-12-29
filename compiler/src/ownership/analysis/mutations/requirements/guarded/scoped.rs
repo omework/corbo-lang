@@ -174,10 +174,14 @@ impl<'a> Requirements<'a> {
         let key = &proof.key;
         let facts = self.facts.entry(key.clone()).or_default();
         if scoped_method(self.program, key) {
-            let receiver = InputRegion {
+            // Ordinary scoped results depend on the receiver itself. A
+            // verified peer instead depends on the receiver's acquisition.
+            // Keep the very same end-before-use and replacement checks on
+            // that storage, including across forwarding calls.
+            let receiver = verified_peer_limit(body)?.unwrap_or(InputRegion {
                 parameter: 0,
                 path: vec![],
-            };
+            });
             facts
                 .inputs
                 .insert((receiver, Effect::LimitsResult), eq.arena.truth());
@@ -243,6 +247,24 @@ impl<'a> Requirements<'a> {
             let guard = eq.apply(binding, caller, callee, guard)?;
             let region = region_binding(binding, &input)
                 .ok_or_else(|| lowering::gap("missing scoped input binding"))?;
+            if effect == Effect::LimitsResult && input.path.contains(&Component::Target) {
+                if region.input != input || region.actuals.is_empty() {
+                    return Err(ValidationError::InvalidAddressOrigin);
+                }
+                let coverage = region
+                    .actuals
+                    .iter()
+                    .map(|a| a.condition.terms().to_vec())
+                    .collect::<Vec<_>>();
+                if !caller
+                    .resources
+                    .guards
+                    .all_imply_any_terms(&[call.source.when], &coverage)
+                    .map_err(guard_error)?
+                {
+                    return Err(ValidationError::InvalidAddressOrigin);
+                }
+            }
             for actual in &region.actuals {
                 let BoundValue::Owned { storage, .. } = actual.value else {
                     continue;
@@ -297,6 +319,65 @@ impl<'a> Requirements<'a> {
         }
         Ok(())
     }
+}
+
+/// Establish that every result is a peer of the same type and carries
+/// exactly the receiver's existing external binding at the same field.
+/// A declared clause alone is insufficient. Other methods keep the
+/// receiver limit, including methods returning a different guard type.
+fn verified_peer_limit(body: &BodyOwnership) -> Result<Option<InputRegion>, ValidationError> {
+    let code = &body.effects;
+    if code.return_contract.as_ref().and_then(|c| c.inherits) != Some(0)
+        || !code
+            .parameters
+            .first()
+            .is_some_and(|p| p.contract.read && p.ty == code.return_type)
+    {
+        return Ok(None);
+    }
+    let proof = &body.proof;
+    let mut targets = proof.entry.origins.iter().filter(|(_, r)| {
+        r.parameter == 0 && matches!(r.path.as_slice(), [Component::Field(_), Component::Target])
+    });
+    let Some((&address, input)) = targets.next() else {
+        return Ok(None);
+    };
+    if targets.next().is_some() || proof.root_returns.is_empty() {
+        return Ok(None);
+    }
+    let resources = &proof.resources;
+    let guards = &resources.guards;
+    for &event in &proof.root_returns {
+        let exit = &proof.events[event];
+        let GuardedWitness::Return {
+            when, positions, ..
+        } = &exit.witness
+        else {
+            return Err(ValidationError::InvalidAddressOrigin);
+        };
+        let mut coverage = vec![];
+        for (under, root) in positions {
+            let mut field = root.clone();
+            field.path.push(input.path[0]);
+            for (at, &origin) in resources
+                .locations
+                .at(guards, &field, exit.point, *when)
+                .map_err(|_| ValidationError::InvalidAddressOrigin)?
+            {
+                if origin != address {
+                    return Err(ValidationError::InvalidAddressOrigin);
+                }
+                coverage.push(vec![*under, at]);
+            }
+        }
+        if !guards
+            .all_imply_any_terms(&[*when], &coverage)
+            .map_err(guard_error)?
+        {
+            return Err(ValidationError::InvalidAddressOrigin);
+        }
+    }
+    Ok(Some(input.clone()))
 }
 
 fn scoped_method(program: &Program, key: &BodyKey) -> bool {

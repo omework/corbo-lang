@@ -28,28 +28,17 @@ guard creation and verified results for operations that establish their
 invariants. A fallible acquisition such as opening a file still returns
 a Result. The compiler checks ordinary visibility and ownership contracts.
 
-## Current synchronization boundary
+## Synchronization boundary
 
-The native [gate](../../stdlib/native/runtime/include/corbo/sync.hpp) stores
-an integer. Each `mutex.clone()` and successful lock acquisition keeps the
-gate alive. The last mutex or guard releases it. Cloning does not require
-a `clone` method on the protected value. Guard cleanup releases the
-acquisition before releasing its share of the gate.
+Both families pair a scoped `MutexState<T>` with cloneable `Mutex<T>`
+descriptors and a scoped `MutexGuard<T>`. The state acquires the existing
+`send` value and owns one inline native lock. The guard exposes the original
+through `deref()`. Guard cleanup releases the lock after derived accesses end.
 
-Both imports use `pub struct MutexGuard: scope`. The explicit marker makes
-the guard's scope limit part of its declaration, independent of how it
-stores the protected value. The blocking `lock(self) scope MutexGuard<T>`
-constructs a fresh guard for its caller. A local guard keeps that limit
-when moved into another holder. A helper cannot extend the limit by
-returning that local, even with its own `scope` result marker.
+Blocking guards are `!send` because the locking thread must unlock the OS
+mutex. The async family queues a waiter in the suspended future. It holds a
+native mutex only during short queue operations. Grant or cancellation hands
+off to the next waiter. A guard may resume on a different worker.
 
-The async helper and `lock()` forward the result directly. The block
-receiving `mutex.lock().await` limits the guard. Use `std::sync::Mutex` for blocking access.
-The mutex must outlive the guard. See [Stage 116](../stages/116-caller-scope.md).
-
-## Historical scope-bound proposal
-
-[Mutex over an existing value](../../specs/STORAGE.md#mutex-over-an-existing-value)
-supersedes the previous proposal to use a separate SharedMutex type. Follow
-the specification for the intended design and the [library guide](../../stdlib/README.md)
-for the current integer implementations.
+See [the storage contract](../../specs/STORAGE.md#mutex-over-an-existing-value),
+[implementation](../stages/130-generic-mutex.md) and [usage](../../stdlib/README.md#choosing-blocking-or-asynchronous-operations).

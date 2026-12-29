@@ -903,9 +903,12 @@ fn dependent(types: &TypeTable, t: crate::types::TypeId) -> bool {
             Type::Struct { arguments, .. } | Type::Enum { arguments, .. } | Type::Tuple(arguments),
         ) => arguments.iter().any(|&t| dependent(types, t)),
         Some(Type::Partial { base, .. }) => dependent(types, *base),
-        Some(Type::Sequence(element) | Type::Array(element, _) | Type::Address(element)) => {
-            dependent(types, *element)
-        }
+        Some(
+            Type::Sequence(element)
+            | Type::Array(element, _)
+            | Type::Address(element)
+            | Type::UnsafeAddress(element),
+        ) => dependent(types, *element),
         Some(Type::Callable(c) | Type::Future(c)) => {
             !c.generic_parameters.is_empty()
                 || c.parameters

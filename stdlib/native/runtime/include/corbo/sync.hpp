@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <new>
+#include "corbo/runtime.h"
 #include <vector>
 
 // The only shared items are explicit native synchronization resources.
@@ -59,25 +61,88 @@ struct Channel final : Resource {
     }
 };
 
-// The logical guard may cross a suspension. Never keep a native mutex
-// locked between polls, since another worker may resume the task.
-struct Gate final : Resource {
-    uint64_t value;
-    bool taken = false;
-    explicit Gate(uint64_t initial) : value(initial) {}
-    void acquire() {
-        std::unique_lock<std::mutex> guard(lock);
-        changed.wait(guard,[this]{ return !taken; });
-        taken = true;
-        retain();
+// Placement is provided by the Corbo state and waiter, never by the heap.
+using BlockingLock = std::mutex;
+struct AsyncLock {
+    struct Waiter {
+        enum Phase { Fresh, Queued, Granted, Consumed } phase = Fresh;
+        CorboWaker wake{};
+        Waiter* prev = nullptr;
+        Waiter* next = nullptr;
+    };
+
+    std::mutex lock;
+    bool acquired = false;
+    Waiter* first = nullptr;
+    Waiter* last = nullptr;
+
+    CorboPoll poll(Waiter& w, CorboWaker wake) {
+        std::lock_guard<std::mutex> guard(lock);
+        if (w.phase == Waiter::Consumed) std::abort();
+        if (w.phase == Waiter::Queued) {
+            w.wake = wake;
+            return CORBO_PENDING;
+        }
+        if (w.phase == Waiter::Fresh && acquired) {
+            w.phase = Waiter::Queued;
+            w.wake = wake;
+            w.prev = last;
+            if (last) last->next = &w;
+            else first = &w;
+            last = &w;
+            return CORBO_PENDING;
+        }
+        // Free on entry, or granted exclusively to this waiter.
+        acquired = true;
+        w.phase = Waiter::Consumed;
+        return CORBO_READY;
     }
+
+    void unlink_locked(Waiter& w) {
+        if (w.prev) w.prev->next = w.next;
+        else first = w.next;
+        if (w.next) w.next->prev = w.prev;
+        else last = w.prev;
+        w.prev = w.next = nullptr;
+    }
+
+    CorboWaker handoff_locked() {
+        if (!first) {
+            acquired = false;
+            return {};
+        }
+        Waiter& w = *first;
+        unlink_locked(w);
+        w.phase = Waiter::Granted;
+        return w.wake;
+    }
+
     void leave() {
+        CorboWaker next{};
         {
             std::lock_guard<std::mutex> guard(lock);
-            taken = false;
-            changed.notify_one();
+            next = handoff_locked();
         }
-        release();
+        if (next.runtime) corbo_wake(next);
+    }
+
+    void cancel(Waiter& w) {
+        CorboWaker next{};
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            if (w.phase == Waiter::Queued) unlink_locked(w);
+            if (w.phase == Waiter::Granted) next = handoff_locked();
+            w.phase = Waiter::Consumed;
+        }
+        if (next.runtime) corbo_wake(next);
     }
 };
+
+template<class T> void construct(void* storage) noexcept {
+    static_assert(sizeof(T) <= sizeof(uint64_t)*16 && alignof(T) <= alignof(uint64_t));
+    ::new(storage) T{};
+}
+template<class T> void destroy(void* storage) noexcept {
+    static_cast<T*>(storage)->~T();
+}
 }

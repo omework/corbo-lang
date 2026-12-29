@@ -365,6 +365,7 @@ where
                     engine.declared_return_choices_evolving(state, key, contract, &operands)?;
                 let bindings = self.effects.address_inputs.get(key);
                 let projection = self.effects.address_results.get(key);
+                let mut descriptors = vec![];
                 // A freshly constructed scoped value cannot leave its own
                 // creating body. Forwarding a scoped input therefore has no
                 // independent creation arm.
@@ -471,6 +472,8 @@ where
                             );
                             actions
                         } else if let Some(field) = projection {
+                            descriptors =
+                                engine.projection_descriptors(state, &source[0].1, *field)?;
                             let binding = source[0].1.component(*field);
                             engine
                                 .resolve_target(
@@ -578,10 +581,19 @@ where
                             &operands[input],
                             &Place::whole(result),
                             self.state_entry.as_ref().map(|(_, entry)| entry),
+                            false,
                         )?;
                     }
                     let returned =
                         self.finish_call_return(engine, state, &code, &header, point.node, output)?;
+                    if !descriptors.is_empty() {
+                        engine.protect_projected_result(
+                            state,
+                            &descriptors,
+                            &returned.positions,
+                            returned.point.when,
+                        )?;
+                    }
                     result.continuing = state
                         .guards
                         .or(result.continuing, returned.point.when)

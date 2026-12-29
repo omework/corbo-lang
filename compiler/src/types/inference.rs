@@ -280,6 +280,7 @@ impl<'a> Session<'a> {
             ),
             Type::Builtin(kind) => format!("{kind:?}").to_lowercase(),
             Type::Unit => "unit".into(),
+            Type::UnsafeAddress(target) => format!("UnsafeAddress<{}>", self.type_name(*target)),
             Type::Address(target) => format!("Address<{}>", self.type_name(*target)),
             Type::Array(element, n) => format!("[{}; {n}]", self.type_name(*element)),
             Type::Sequence(element) => format!("[{}]", self.type_name(*element)),
@@ -650,9 +651,10 @@ fn dependent_inner(types: &TypeTable, ty: TypeId, bound: &HashSet<SymbolId>) -> 
             arguments.iter().any(|&t| dependent_inner(types, t, bound))
         }
         Type::Partial { base, .. } => dependent_inner(types, *base, bound),
-        Type::Address(element) | Type::Sequence(element) | Type::Array(element, _) => {
-            dependent_inner(types, *element, bound)
-        }
+        Type::Address(element)
+        | Type::UnsafeAddress(element)
+        | Type::Sequence(element)
+        | Type::Array(element, _) => dependent_inner(types, *element, bound),
         Type::Callable(c) | Type::Future(c) => {
             let mut bound = bound.clone();
             bound.extend(&c.generic_parameters);

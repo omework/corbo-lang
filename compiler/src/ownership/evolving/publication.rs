@@ -62,11 +62,13 @@ pub struct BindingState<'a> {
     pub insertions: LocalColumn<'a, (OwnershipPosition, SelectionId), Component>,
     pub projections: LocalColumn<'a, (ActivationId, crate::ast::NodeId), Component>,
     pub storage: LocalColumn<'a, OwnershipPosition, AddressId>,
+    pub locations: LocalColumn<'a, OwnershipPosition, AddressId>,
     pub storage_positions: BTreeMap<AddressId, BTreeSet<OwnershipPosition>>,
     pub named_positions: BTreeMap<crate::symbol::SymbolId, BTreeSet<OwnershipPosition>>,
     pub descendants: BTreeMap<OwnershipPosition, BTreeSet<OwnershipPosition>>,
     pub bounds: LocalColumn<'a, OwnershipPosition, PositionBounds>,
     pub initialized: LocalColumn<'a, OwnershipPosition, ()>,
+    pub(super) top: LocalColumn<'a, OwnershipPosition, ()>,
     pub active: LocalColumn<'a, OwnershipPosition, ()>,
     pub available: LocalColumn<'a, OwnershipPosition, ()>,
     pub predecessor: LocalColumn<'a, OwnershipPosition, SavedPredecessor>,
@@ -134,6 +136,19 @@ impl EvolvingResourceView<'_> {
         point: StoragePointId,
         when: GuardId,
     ) -> Result<Vec<SavedResourceValue<OwnershipPosition>>, GuardedResourceError> {
+        self.bound_positions_at(root, point, when, false)
+    }
+
+    /// Include non-owning locations only when matching a callee's abstract
+    /// address inputs to a concrete returned descriptor. Cleanup traverses
+    /// actual memberships exclusively.
+    pub(in crate::ownership) fn bound_positions_at(
+        &self,
+        root: &OwnershipPosition,
+        point: StoragePointId,
+        when: GuardId,
+        locations: bool,
+    ) -> Result<Vec<SavedResourceValue<OwnershipPosition>>, GuardedResourceError> {
         let context = self.point_condition(point, when)?;
         let mut pending = vec![(context, root.clone())];
         let mut seen = std::collections::BTreeSet::new();
@@ -153,6 +168,23 @@ impl EvolvingResourceView<'_> {
                     .filter(|p| **p != parent),
             );
             for position in physical {
+                if locations {
+                    for target in self.location_targets(position, point, when, &condition)? {
+                        for value in std::iter::once(&target.value).chain(
+                            self.descendants
+                                .get(&target.value)
+                                .into_iter()
+                                .flatten()
+                                .filter(|p| **p != target.value),
+                        ) {
+                            output.push(SavedResourceValue {
+                                condition: target.condition.clone(),
+                                value: value.clone(),
+                            });
+                        }
+                        pending.push((target.condition, target.value));
+                    }
+                }
                 for key in self.memberships.keys().filter(|(p, _)| p == position) {
                     for (under, member) in self.memberships.at(&self.guards, key, point, when)? {
                         if let Some(condition) = condition.and(&self.guards, under)? {

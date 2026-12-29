@@ -188,6 +188,9 @@ impl Diagnostic {
         );
 
         match e.kind {
+            R::UnsafeAddressOutsideStd => {
+                d.help("Use `addrof(value)` in an unchecked block for scoped exclusive access.");
+            }
             R::DuplicateDeclaration { previous, .. } => {
                 d.associate(map, p, previous, "previous declaration here")
             }

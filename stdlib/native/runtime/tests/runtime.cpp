@@ -132,18 +132,46 @@ static void synchronization() {
   CHECK(queue.receive(value) && value == 5);
   CHECK(!queue.receive(value));
 
-  corbo_sync::Gate gate(0);
+  corbo_sync::BlockingLock blocking;
+  int counter = 0;
   auto increment = [&] {
     for (int i = 0; i < 1000; ++i) {
-      gate.acquire();
-      ++gate.value;
-      gate.leave();
+      std::lock_guard<corbo_sync::BlockingLock> guard(blocking);
+      ++counter;
     }
   };
   std::thread worker(increment);
   increment();
   worker.join();
-  CHECK(gate.value == 2000);
+  CHECK(counter == 2000);
+
+  using Lock = corbo_sync::AsyncLock;
+  Lock lock;
+  Lock::Waiter owner, first, middle, last;
+  CHECK(lock.poll(owner, {}) == CORBO_READY);
+  CHECK(lock.poll(first, {}) == CORBO_PENDING);
+  CHECK(lock.poll(middle, {}) == CORBO_PENDING);
+  CHECK(lock.poll(last, {}) == CORBO_PENDING);
+  CHECK(lock.poll(first, {}) == CORBO_PENDING);
+  CHECK(lock.first == &first && lock.last == &last && first.next == &middle);
+  lock.cancel(middle);
+  CHECK(first.next == &last && last.prev == &first);
+  lock.leave();
+  CHECK(first.phase == Lock::Waiter::Granted);
+  lock.cancel(first);
+  CHECK(lock.poll(last, {}) == CORBO_READY);
+  std::thread release([&] { lock.leave(); });
+  release.join();
+  CHECK(!lock.acquired && !lock.first && !lock.last);
+  for (int i = 0; i < 50; ++i) {
+    Lock::Waiter holder, cancelled;
+    CHECK(lock.poll(holder, {}) == CORBO_READY);
+    CHECK(lock.poll(cancelled, {}) == CORBO_PENDING);
+    std::thread handoff([&] { lock.leave(); });
+    lock.cancel(cancelled);
+    handoff.join();
+    CHECK(!lock.acquired && !lock.first && !lock.last);
+  }
 }
 
 static void nested_regions() {

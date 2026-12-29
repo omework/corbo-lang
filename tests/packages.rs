@@ -2206,21 +2206,178 @@ mod scoped_handles {
     }
 
     #[test]
+    fn blocking_mutex_protects_the_original_across_peers_and_workers() {
+        execute(include_str!("../stdlib/tests/sync.crb"), &[]);
+        execute(
+            r#"
+            use std::thread;
+            use std::sync::{MutexState, Mutex};
+            struct Data {
+                n: i64;
+                new() { self.n = 40; }
+                fn verify(self) {
+                    unchecked {
+                        const p = addrof(self);
+                        @c++(includes={"cstdio"}) {
+                            static const void* original = ${p};
+                            if (original != ${p}) putchar(33);
+                        }
+                    }
+                }
+                fn bump(self) { self.n += 1; }
+                fn clean(self) { unchecked { @c++(includes={"cstdio"}) { putchar(68); } } }
+            }
+            fn worker(peer: retain Mutex<Data>) i64 {
+                let guard = peer.lock();
+                guard.verify();
+                guard.bump();
+                return 0;
+            }
+            fn main() i64 {
+                let data = Data::new();
+                data.verify();
+                {
+                    let state = MutexState<Data>::new(data);
+                    let mutex = state.mutex();
+                    let peer = mutex.clone();
+                    let status = thread::run_with(worker, peer);
+                    let guard = mutex.lock();
+                    guard.verify();
+                    guard.bump();
+                }
+                data.verify();
+                return data.n + 0;
+            }
+        "#,
+            b"D",
+        );
+        reject(
+            include_str!("../stdlib/tests/negative/sync_guard_escape.crb"),
+            "E0403",
+        );
+        reject(
+            include_str!("../stdlib/tests/negative/raw_guard.crb"),
+            "E0204",
+        );
+    }
+
+    #[test]
+    fn mutex_preserves_nested_inline_and_region_storage() {
+        execute(
+            r#"
+            use std::sync::MutexState;
+            use std::Vector;
+
+            #(datastack:region_size=1K)
+            struct Slot {
+                n: i64;
+                new() { self.n = 40; }
+            }
+            struct Dispatcher {
+                buffer: [Slot; 16];
+                new() { self.buffer = [Slot::new(); 16]; }
+                fn update(self) { self.buffer[3].n += 2; }
+            }
+            fn main() i64 {
+                let data = Dispatcher::new();
+                {
+                    let state = MutexState<Dispatcher>::new(data);
+                    let a = state.mutex();
+                    let peer = a.clone();
+                    let guard = peer.lock();
+                    guard.update();
+                }
+                let values = Vector<i64>::new();
+                {
+                    let state = MutexState<Vector<i64>>::new(values);
+                    let a = state.mutex();
+                    let guard = a.lock();
+                    let items := guard.deref();
+                    items.push(data.buffer[3].n);
+                }
+                return values.index(0) + 0;
+            }
+        "#,
+            &[],
+        );
+    }
+
+    #[test]
+    fn mutex_target_and_descriptor_exclusivity() {
+        let header = r#"
+            use std::sync::{MutexState, MutexGuard, Mutex};
+            fn retire(peer: retain Mutex<i64>) {}
+            fn finish(g: retain MutexGuard<i64>) {}
+            #(type:T) fn cross(value: send T) {}
+            fn main() {
+                let value = 42;
+                let state = MutexState<i64>::new(value);
+                let mutex = state.mutex();
+                let peer = mutex.clone();
+                let guard = peer.lock();
+        "#;
+        for body in [
+            "value = 0;",
+            "retire(mutex); let other = state.mutex();",
+            "let other = state.mutex();",
+            "let n := guard.deref(); let other := guard.deref();",
+            "let n := guard.deref(); finish(guard); n = 0;",
+        ] {
+            reject(&format!("{header}{body}}}"), "E0402");
+        }
+        reject(&format!("{header}cross(guard);}}"), "E0309");
+        reject(
+            "fn main() { let n = 1; unchecked { const p = unsafe_addrof(n); } }",
+            "reserved for the standard library",
+        );
+    }
+
+    #[test]
+    fn mutex_reports_one_failure_per_non_send_argument() {
+        for module in ["std::sync", "std::sync::asyn"] {
+            let code = r#"
+                use MODULE::MutexState;
+                struct Local: !send { new() {} }
+                struct Container {
+                    inner: Local;
+                    new() { self.inner = Local::new(); }
+                }
+                fn main() {
+                    let data = Container::new();
+                    let state = MutexState<Container>::new(data);
+                }
+            "#
+            .replace("MODULE", module);
+            let (_, output) = compile(&code, false);
+            let message = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success());
+            assert_eq!(message.matches("error[E0309]").count(), 1, "{message}");
+            assert!(
+                message.contains("MutexState<Container>::new(data)"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
     fn async_mutex_guard_can_be_received_but_cannot_outlive_a_local_mutex() {
         execute(include_str!("../stdlib/tests/async_sync.crb"), &[]);
         execute(
             r#"
             use std::babi;
-            use std::sync::asyn::Mutex;
+            use std::sync::asyn::MutexState;
             async fn locked() i64 {
-                let mutex = Mutex<i64>::new(41);
+                let value = 41;
+                let state = MutexState<i64>::new(value);
+                let mutex = state.mutex();
                 {
                     let guard = mutex.lock().await;
                     yield;
-                    guard.set(42);
+                    let item := guard.deref();
+                    item = 42;
                 }
                 let again = mutex.lock().await;
-                return again.get();
+                return again.deref() + 0;
             }
 
             fn main() i64 { let task=babi::spawn(locked()); return task.join(); }

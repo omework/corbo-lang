@@ -8,14 +8,15 @@ channel. `send(value)` reads the integer. The caller keeps its value even
 when sending to a closed channel fails. After `close()`, `recv()` drains
 the queued items in order before returning `Option::None`.
 
-Use `std::sync::Mutex` for blocking access. A call to `mutex.clone()`
-shares the protected integer. Call `get()` and `set(value)` on the scoped
-guard returned by `lock()`. Guard cleanup releases the lock.
+Channels currently carry integers. Use `std::sync::asyn::channel::Channel`
+for asynchronous sends and receives.
 
-Import `std::sync::asyn::channel::Channel` for async sends and receives.
-Channel and mutex payloads are currently limited to integers. The async
-mutex is a separate type, `std::sync::asyn::Mutex`. Use `mutex.lock().await`
-in an async body. For synchronous access use the blocking mutex. Keep the
-guard inside the receiving block and release it before the mutex ends.
+Mutexes work with any `send T`. Create `let state = MutexState<T>::new(value);`
+then `let mutex = state.mutex();`. The original owner regains the value
+when the state ends. `mutex.clone()` creates a peer with the same lock.
+Use `std::sync::MutexState` with `mutex.lock()` or `std::sync::asyn::MutexState`
+with `mutex.lock().await`. Call methods on the guard or temporarily
+acquire its target with `let item := guard.deref();`. Returning the item
+precedes guard cleanup and unlocking.
 
 [Synchronous cases](../../stdlib/tests/sync.crb) · [Async cases](../../stdlib/tests/async_sync.crb) · [Worker communication](../../stdlib/tests/thread_sync.crb)

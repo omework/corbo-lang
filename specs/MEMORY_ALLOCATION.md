@@ -684,8 +684,8 @@ cannot select this fallback.
 The [mutex sharing contract](STORAGE.md#scope-and-sharing) requires ordinary
 datastack placement in the originating scope. This supersedes the earlier
 mutex example in section 4.7. No static fallback can extend a scope limit.
-Keep the lock, atomic count, protected value and dependent reservations at
-their established addresses until the last holder releases the resource.
+Keep the state’s inline lock, original protected value and dependent
+reservations at their established addresses through their respective cleanups.
 Ending the original descriptor alone does not permit a cursor reset.
 
 For example, a worker can take a share of a mutex created in a nested
@@ -1258,8 +1258,8 @@ by a single cursor reset.
 | All shared holders end locally on every path | Ordinary placement preserves one address through final cleanup. |
 | An unrestricted shared holder may escape on one branch | Select static placement before construction, with no relocation on either branch. |
 | A mutex share may survive a nested scope on one branch | Reject the escape. Static placement of the worker frame cannot extend the mutex scope. |
-| The original mutex descriptor ends before a share | Preserve the same lock, count and slot through the last release in the originating scope. |
-| The final mutex handle ends while a guard is active | Keep the slot alive through restitution and unlock. Finalize once on the last release. |
+| The original mutex descriptor ends before a share | Preserve the same state and lock through the last release in the originating scope. |
+| A guard is still active | Preserve the state through restitution and unlock. Destroy the lock once when the state ends. |
 
 Track reserve, construct, ownership transfer, clean, destroy and release
 events where useful. Test physical storage identity/address behavior as

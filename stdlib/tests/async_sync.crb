@@ -1,32 +1,42 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use std::babi;
-use std::sync::asyn::Mutex;
+use std::sync::asyn::{MutexState, Mutex};
 use std::sync::asyn::channel::Channel;
 async fn exchange(queue:Channel<i64>) i64 {
     queue.send(42).await?.return(2);
     let value=queue.recv().await?.return(3);
     return value;
 }
-async fn inspect(mutex:Mutex<i64>) i64 {
-    let guard=mutex.lock().await;
-    return guard.get();
+
+struct Dispatcher {
+    count: i64;
+    new(n: read i64) { self.count = n; }
+    fn increment(self) { self.count += 1; }
 }
 
-async fn updated_clone(status: read i64) Mutex<i64> {
-    let mutex = Mutex<i64>::new(status);
-    let peer = mutex.clone();
-    {
-        let guard = mutex.lock().await;
-        let n = guard.get() - 1;
-        guard.set(n);
-    }
-    return peer;
+async fn worker(peer: retain Mutex<Dispatcher>) i64 {
+    let guard = peer.lock().await;
+    yield;
+    guard.increment();
+    return 0;
 }
 
 async fn application(queue: retain Channel<i64>) i64 {
-    let status=exchange(queue).await;
-    let peer = updated_clone(status).await;
-    return inspect(peer).await + 1;
+    let status = exchange(queue).await;
+    let dispatcher = Dispatcher::new(status - 2);
+    {
+        let state = MutexState<Dispatcher>::new(dispatcher);
+        let mutex = state.mutex();
+        let peer = mutex.clone();
+        let task = babi::spawn(worker(peer));
+        {
+            let guard = mutex.lock().await;
+            yield;
+            guard.increment();
+        }
+        let code = task.await;
+    }
+    return dispatcher.count + 0;
 }
 
 fn main() i64 {

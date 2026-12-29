@@ -122,7 +122,7 @@ impl Engine<'_> {
                     // can account for the field's inherited restriction.
                     if matches!(
                         self.types.get(storage_type),
-                        Some(crate::types::Type::Address(_))
+                        Some(crate::types::Type::Address(_) | crate::types::Type::UnsafeAddress(_))
                     ) {
                         for receipt in state.resource_memberships(&position) {
                             for (under, member) in receipt
