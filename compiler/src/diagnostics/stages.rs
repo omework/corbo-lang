@@ -428,6 +428,76 @@ impl Diagnostic {
         }
         d
     }
+
+    fn suggest_split(
+        &mut self,
+        map: &SourceMap,
+        p: &Program,
+        symbol: &crate::symbol::Symbol,
+        call: NodeId,
+    ) {
+        let message = "Bind the call result to a variable first, then apply `?` to that variable.";
+        let (Some(file), Some(decl), Some(operand)) =
+            (map.source(call), p.node(symbol.declaration), p.node(call))
+        else {
+            return self.help(message);
+        };
+        let location = SourceLocation {
+            path: file.path.clone(),
+            source: Some(file.text.clone()),
+            span: operand.span(),
+        };
+        let Some(expression) = location.text() else {
+            return self.help(message);
+        };
+        let mut name = "result".to_owned();
+        for index in 2.. {
+            if p.symbols().lookup(symbol.scope_id, &name).is_none() {
+                break;
+            }
+            name = format!("result{index}");
+        }
+        let start = decl.span();
+        // Insert before indentation so the existing declaration remains
+        // untouched. Keep inline statements after any preceding code.
+        let mut indent: String = file
+            .text
+            .lines()
+            .nth(start.line - 1)
+            .unwrap_or_default()
+            .chars()
+            .take(start.column - 1)
+            .collect();
+        if !indent.trim().is_empty() {
+            indent.clear();
+        }
+        let width = indent.chars().count();
+        let at = start.start - width;
+        let insertion = SourceLocation {
+            span: Span {
+                start: at,
+                end: at,
+                column: start.column - width,
+                ..start
+            },
+            ..location.clone()
+        };
+        self.suggestions.push(Suggestion {
+            message: message.into(),
+            applicability: Applicability::RequiresReview,
+            edits: vec![
+                TextEdit {
+                    location: insertion,
+                    replacement: format!("{indent}let {name} = {expression};\n"),
+                },
+                TextEdit {
+                    location,
+                    replacement: name,
+                },
+            ],
+        });
+    }
+
     pub(crate) fn memory(
         map: &SourceMap,
         p: &Program,
@@ -451,6 +521,45 @@ impl Diagnostic {
                 (E0603, "two live values require the same destination".into())
             }
             UnresolvedEscape(_) => (E0603, "the value can outlive its planned storage".into()),
+            SuspendedExtraction {
+                binding,
+                call,
+                suspension,
+            } => {
+                let symbol = p.symbols().symbol(binding).expect("saved local binding");
+                let name = &symbol.name;
+                let mut d = Self::at(
+                    map,
+                    e.node,
+                    e.span,
+                    E0604,
+                    format!("`{name}` still needs the temporary result's storage after extraction"),
+                    file,
+                );
+                d.primary.message = if e.node == call {
+                    format!("this temporary result contains `{name}`")
+                } else {
+                    format!("`{name}` is used here after the temporary result has been dropped")
+                };
+                d.associate(
+                    map,
+                    p,
+                    call,
+                    &format!("this call returns a temporary result containing `{name}`"),
+                );
+                d.associate(
+                    map,
+                    p,
+                    suspension,
+                    &format!("the Future needs storage for `{name}` across this suspension"),
+                );
+                d.notes.push(format!(
+                    "`?` extracts `{name}` without moving its bytes. \
+                     Naming the result keeps its storage in the Future across suspension."
+                ));
+                d.suggest_split(map, p, symbol, call);
+                return d;
+            }
             InvalidConfiguration(s) | IncompatiblePlacement(s) => (
                 E0604,
                 typing::prose(&s, "incompatible storage requirements").into(),

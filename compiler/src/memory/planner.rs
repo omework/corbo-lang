@@ -186,13 +186,18 @@ impl MemoryPlanner {
         // outputs) are resolved. Intermediate candidates are not final plans.
         for plan in bodies.values_mut() {
             plan.suspension_live.clear();
-            for &point in &plan.suspension_points {
+            for (index, &point) in plan.suspension_points.iter().enumerate() {
                 let mut places = BTreeSet::new();
                 for address in plan.storage.live(point) {
                     if let Some(place) = plan.addresses.get(&address) {
-                        if reservation_base(place, &plan.addresses, &mut BTreeSet::new()).is_some()
+                        if let Some(root) =
+                            reservation_base(place, &plan.addresses, &mut BTreeSet::new())
                         {
-                            return Err(vec![error(Some(plan.key.clone()),plan.key.declaration,MemoryErrorKind::IncompatiblePlacement("suspending local storage needs a proved persistent frame destination".into()))]);
+                            let (node, kind) = suspended_extraction(program, &planning, plan, index, root)
+                                .unwrap_or_else(|| (plan.key.declaration, MemoryErrorKind::IncompatiblePlacement(
+                                    "suspending local storage needs a proved persistent frame destination".into(),
+                                )));
+                            return Err(vec![error(Some(plan.key.clone()), node, kind)]);
                         }
                         places.insert(place.clone());
                     }
@@ -2196,6 +2201,125 @@ fn enclosing_body(program: &Program, mut node: NodeId) -> Option<NodeId> {
         }
         node = program.parent(node)?;
     }
+}
+
+/// Explain a failed persistence check using the bindings at this suspension.
+/// A field can be the first failing address, so follow the reservation back
+/// to the named payload rather than relying on address iteration order.
+fn suspended_extraction(
+    program: &Program,
+    planning: &Planning,
+    plan: &BodyMemoryPlan,
+    index: usize,
+    root: ReservationId,
+) -> Option<(NodeId, MemoryErrorKind)> {
+    use crate::ast::{Binding, Expression, Identified, VariableDeclaration};
+
+    let state = &planning.body(&plan.key)?.state;
+    let suspended = state.storage.suspensions.get(index)?;
+    let source = &state.bindings.points.get(suspended.point.ordinal())?.source;
+    let reservation = plan.reservations.get(root.0)?;
+    let site = &plan.sites.get(reservation.site.0)?.key;
+    if site.kind != AllocationKind::CallResult
+        || site.body != plan.key
+        || plan
+            .storage
+            .is_live(plan.suspension_points[index], reservation.witness)
+    {
+        return None;
+    }
+    let (payload, binding) = suspended.roots.iter().find_map(|&(address, label)| {
+        let LabelOrigin::Binding(symbol) = planning.identities().label_origin(label)? else {
+            return None;
+        };
+        let StorageBase::Projection(parent, Component::Alternative(..)) = plan.place(address)?.base
+        else {
+            return None;
+        };
+        let var = program
+            .declaration(symbol)?
+            .as_any()
+            .downcast_ref::<VariableDeclaration>()?;
+        let (Binding::Name(_), Expression::Question(question)) = (&var.binding, &var.initializer)
+        else {
+            return None;
+        };
+        (parent == reservation.witness && question.operand.node_id() == Some(site.node))
+            .then_some((address, symbol))
+    })?;
+
+    let node = later_use(program, state, suspended.point, binding, payload).unwrap_or(site.node);
+    Some((
+        node,
+        MemoryErrorKind::SuspendedExtraction {
+            binding,
+            call: site.node,
+            suspension: source.node,
+        },
+    ))
+}
+
+/// Follow the same binding into a resumed instruction. A resolved name
+/// like `item` often belongs to a larger instruction such as `item.n`.
+/// Only run this lookup on the error path.
+fn later_use(
+    program: &Program,
+    state: &BodyState,
+    point: StoragePointId,
+    binding: crate::symbol::SymbolId,
+    payload: AddressId,
+) -> Option<NodeId> {
+    let bindings = &state.bindings;
+    let source = &bindings.points.get(point.ordinal())?.source;
+    let mut uses = HashMap::new();
+    let after = program.node(source.node)?.span().end;
+    for (node, symbol) in program.resolutions().iter() {
+        if symbol != binding {
+            continue;
+        }
+        let start = program.node(node)?.span().start;
+        if start < after {
+            continue;
+        }
+        for ancestor in std::iter::successors(Some(node), |&n| program.parent(n)) {
+            if ancestor == source.body.declaration {
+                break;
+            }
+            uses.entry(ancestor)
+                .and_modify(|old: &mut (usize, NodeId)| *old = (*old).min((start, node)))
+                .or_insert((start, node));
+        }
+    }
+    // A name alone could identify a later replacement or a different branch.
+    let positions = bindings.named_positions.get(&binding)?;
+    let guards = &bindings.guards;
+    let mut first = None;
+    for step in &state.steps {
+        let Some(&usage) = uses.get(&step.node) else {
+            continue;
+        };
+        if step.before.ordinal() <= point.ordinal()
+            || step.body != source.body
+            || step.mode != source.mode
+            || step.calls != source.calls
+            || first.is_some_and(|earlier| earlier <= usage)
+        {
+            continue;
+        }
+        for pos in positions.iter().filter(|p| p.path.is_empty()) {
+            let Ok(values) = bindings.storage.at(guards, pos, step.before, step.when) else {
+                continue;
+            };
+            if values.into_iter().any(|(guard, &address)| {
+                address == payload
+                    && guards.all_compatible(&[guard, source.when, step.when]) == Ok(true)
+            }) {
+                first = Some(usage);
+                break;
+            }
+        }
+    }
+    first.map(|(_, node)| node)
 }
 
 fn reservation_base(

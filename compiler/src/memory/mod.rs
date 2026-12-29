@@ -55,6 +55,12 @@ pub enum MemoryErrorKind {
     Overflow,
     MissingEvidence(String),
     IncompatiblePlacement(String),
+    /// A surviving payload still occupies an anonymous call result's slot.
+    SuspendedExtraction {
+        binding: crate::symbol::SymbolId,
+        call: NodeId,
+        suspension: NodeId,
+    },
     UnresolvedEscape(AddressId),
     ConflictingDestination(AddressId),
     RepeatedEscape(AddressId),

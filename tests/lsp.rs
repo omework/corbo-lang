@@ -333,6 +333,38 @@ fn wrong_std_import_has_a_reviewable_path_replacement() {
 }
 
 #[test]
+fn suspended_extraction_offers_the_split_at_the_later_use() {
+    let u = uri(&std::env::temp_dir().join(format!("extract-{}.crb", std::process::id())));
+    let source = "struct Item { n:i64; new() { self.n=42; } }
+enum Outcome { Good(Item), #(?) Bad(i64) }
+fn make() Outcome { return Outcome::Good(Item::new()); }
+async fn wait() { yield; }
+async fn application() i64 {
+    let value = make()?.return(1);
+    wait().await;
+    let n = value.n;
+    return n;
+}
+fn main() {}";
+    let mut action = request(1, "codeAction", &u, 7, 12);
+    action["params"]["range"] =
+        json!({"start":{"line":7,"character":12},"end":{"line":7,"character":17}});
+    let replies = session(vec![open(&u, source), action]);
+    let fix = &reply(&replies, 1)[0];
+    assert_eq!(fix["isPreferred"], false, "{replies:?}");
+    let diagnostic = &fix["diagnostics"][0];
+    assert_eq!(diagnostic["code"], "E0604");
+    assert_eq!(
+        diagnostic["range"]["start"],
+        json!({"line":7,"character":12})
+    );
+    let edits = &fix["edit"]["documentChanges"][0]["edits"];
+    assert_eq!(edits[0]["newText"], "    let result = make();\n");
+    assert_eq!(edits[1]["newText"], "result");
+    assert_eq!(edits[1]["range"]["start"], json!({"line":5,"character":16}));
+}
+
+#[test]
 fn future_join_diagnostic_clears_after_propagating_await() {
     let file = std::env::temp_dir().join(format!("corbo-await-{}.crb", std::process::id()));
     let uri = uri(&file);

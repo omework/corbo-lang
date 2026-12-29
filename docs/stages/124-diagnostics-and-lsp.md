@@ -54,6 +54,51 @@ The CLI sorts by file, location, code and message and removes duplicate reports.
   edits a user's file on its own. A syntactically valid edit may still leave
   semantic errors.
 
+## Temporary result storage across suspension
+
+When a synchronous call returns an enum, its payload can occupy bytes inside
+the call result. Extracting that payload with `?` can end the temporary result
+while the extracted value still needs those bytes. The current planner can
+reserve a field for the local in the Future yet still have the local bound
+to the original call result outside the frame.
+
+For example, given `fn make() Result<Item, i64>`, this body needs the
+original storage when execution resumes.
+
+```corbo
+let item = make()?.return(1);
+yield;
+let n = item.n;
+```
+
+On this placement failure, `E0604` points to `item` in `item.n` and labels
+`make()` and the suspension. The suggested split names the whole result so
+the planner can reserve it in the Future and keep the payload at its original
+offset.
+
+```corbo
+let result = make();
+let item = result?.return(1);
+yield;
+let n = item.n;
+```
+
+The [planner](../../compiler/src/memory/planner.rs) collects this evidence
+only after the persistence check fails. It matches the failed reservation to
+a named variant payload at that suspension and verifies the initializer's
+`?` operand against the call site. It selects a later resolved use of the
+same symbol only when a compatible resumed instruction still binds that
+symbol to the same storage. A same-spelled name in another scope cannot
+supply that evidence. If the planner still requires the storage but finds
+no later use, the call is the primary location. Unrelated placement failures
+do not get this suggestion.
+
+The CLI and LSP share a reviewable two-edit suggestion. It inserts a fresh
+local and replaces only the call operand, preserving the existing binding
+type and question-mark action. No edit is applied during compilation.
+See the [compiler tests](../../tests/diagnostics.rs) and
+[editor test](../../tests/lsp.rs) for `yield` and `.await` coverage.
+
 ## Ownership details
 
 The validator saves the source binding on failure before discarding its

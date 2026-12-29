@@ -129,6 +129,93 @@ fn typed_labels_and_transfer_sites() {
     );
     report("check", "fn change(x:read i64){x=1;}", "E0501");
 }
+const EXTRACT: &str = "enum Outcome { Good(Item), #(?) Bad(i64) }
+struct Item { n: i64; new() { self.n = 42; } }
+fn make() Outcome { return Outcome::Good(Item::new()); }
+async fn application() i64 {
+    let item = make()?.return(1);
+    yield;
+    let n = item.n;
+    return n;
+}
+fn main() {}";
+
+#[test]
+fn suspended_extraction_points_to_the_use_and_offers_a_compiling_split() {
+    let diagnostic = report("check", EXTRACT, "E0604");
+    let primary = &diagnostic["primary"]["location"];
+    assert_eq!(primary["line"], 7, "{diagnostic}");
+    assert_eq!(primary["column"], 13);
+    assert_eq!(
+        primary["end"].as_u64().unwrap() - primary["start"].as_u64().unwrap(),
+        4
+    );
+    assert!(
+        diagnostic["primary"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("temporary result")
+    );
+    assert_eq!(diagnostic["secondary"][0]["location"]["line"], 5);
+    assert_eq!(diagnostic["secondary"][1]["location"]["line"], 6);
+    let suggestion = &diagnostic["suggestions"][0];
+    assert_eq!(suggestion["applicability"], "review");
+    assert!(
+        suggestion["message"]
+            .as_str()
+            .unwrap()
+            .contains("apply `?`")
+    );
+    let mut fixed = EXTRACT.to_owned();
+    for edit in suggestion["edits"].as_array().unwrap().iter().rev() {
+        let span = &edit["location"];
+        fixed.replace_range(
+            span["start"].as_u64().unwrap() as usize..span["end"].as_u64().unwrap() as usize,
+            edit["replacement"].as_str().unwrap(),
+        );
+    }
+    assert_eq!(
+        fixed,
+        EXTRACT.replace(
+            "let item = make()",
+            "let result = make();\n    let item = result"
+        )
+    );
+    report("check", &fixed, "");
+}
+
+#[test]
+fn extraction_suggestion_preserves_binding_type_and_avoids_name_collisions() {
+    let source = EXTRACT.replace("let item =", "let result = 5;\n    let item: Item =");
+    let d = report("check", &source, "E0604");
+    let edits = &d["suggestions"][0]["edits"];
+    assert_eq!(edits[0]["replacement"], "    let result2 = make();\n");
+    assert_eq!(edits[1]["replacement"], "result2");
+    let call = &edits[1]["location"];
+    assert_eq!(
+        &source[call["start"].as_u64().unwrap() as usize..call["end"].as_u64().unwrap() as usize],
+        "make()"
+    );
+}
+
+#[test]
+fn extraction_does_not_blame_an_earlier_read_or_a_shadowing_binding() {
+    let source = EXTRACT.replace(
+        "yield;\n    let n = item.n;",
+        "let n = item.n;\n    yield;\n    if n > 0 { let item = 9; return item; }",
+    );
+    let d = report("check", &source, "E0604");
+    assert_eq!(d["primary"]["location"]["line"], 5, "{d}");
+    assert_eq!(d["primary"]["location"]["column"], 16);
+    assert!(
+        !d["primary"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("used here")
+    );
+    report("check", &EXTRACT.replace("yield;", ""), "");
+}
+
 #[test]
 fn driver_reports_failures_at_their_responsible_stage() {
     report("check", "", "E0001");

@@ -26,6 +26,14 @@ awaits two named operations with error propagation and reuses the connection.
 `let queue: Channel<i64> = Channel<i64>::open(1)?.return(1);` inside an
 async entry point and then calling `exchange(queue).await` can produce
 E0604 because the successful payload needs storage across suspension.
+
+**Diagnostic improved, placement still open.** For a local extracted with
+`?` directly from a temporary call result, the compiler now traces the
+payload back to the result's reservation. When the local is used after
+suspension, the report highlights that use and suggests naming the result
+before extracting the payload. The [worked example](stages/124-diagnostics-and-lsp.md#temporary-result-storage-across-suspension)
+builds and returns 42 with the split. Storage and ownership rules are unchanged.
+
 The [channel](../stdlib/tests/async_sync.crb) and
 [Windows socket](../stdlib/tests/fixtures/windows/iocp.crb) clients finish
 synchronous setup in `main` and pass the live resources as retained inputs
