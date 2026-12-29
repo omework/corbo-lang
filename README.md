@@ -1,16 +1,16 @@
 # Corbo
 
-[Français](README-fr.md) · [Standard library](stdlib/README.md) · [Source reference](docs/STDLIB.md) · [Specifications](specs) · [Guides](docs/README.md)
+[Français](README-fr.md) · [Standard library](stdlib/README.md) · [Source reference](docs/STDLIB.md) · [Memory management](specs/MEMORY_ALLOCATION.md) · [Specifications](specs) · [Guides](docs/README.md)
 
 Corbo is an experimental systems language. Try changing where a block ends and watch what the compiler lets you do.
 
 ## One value, two names, one active owner
 
-Will the last line return 40 or 42? `:=` gives `current` temporary ownership of `count`. The two names take turns controlling the same value.
+Will `result` be 40 or 42? `:=` gives `current` temporary ownership of `count`. The two names take turns controlling the same value.
 
-<!-- corbo first exit=42 -->
+<!-- corbo first exit=0 -->
 ```rust
-fn main() i64 {
+fn main() {
     let count = 40;
 
     {
@@ -18,7 +18,7 @@ fn main() i64 {
         current += 2;
     }
 
-    return count;
+    let result = count;
 }
 ```
 
@@ -26,15 +26,15 @@ fn main() i64 {
 
 ### What if you remove the braces?
 
-**Rejected · E0402** — `current` still owns the value when the function tries to return `count`. Restore the inner block to end the acquisition before the return.
+**Rejected · E0402** — `current` still owns the value when the last line reads `count`. Restore the inner block to end the acquisition before that read.
 
 <!-- corbo mask error=E0402 -->
 ```rust
-fn main() i64 {
+fn main() {
     let count = 40;
     let current := count;
     current += 2;
-    return count;
+    let result = count;
 }
 ```
 
@@ -78,7 +78,9 @@ For Corbo highlighting and language server support, install the [IntelliJ IDEA a
 
 ## Build and run
 
-Save the first program as `main.crb`. Run these commands in the same shell you used for installation. The last line prints the program’s exit code, **42**.
+Save the first program as `main.crb`. Run these commands in the same shell you used for installation. The first example uses `fn main() {}`. It finishes silently with exit status `0`, which the last command displays. The value `42` stays in the local variable `result`.
+
+Some examples use `fn main() i64` to make a calculation visible through `echo $?`. Declare the return type explicitly when returning a value. Command-line tools conventionally return `0` for success and a nonzero status for failure.
 
 ```sh
 corboc check main.crb
@@ -119,15 +121,15 @@ the sources you are editing here. For a single file, try the [Vector client](std
 
 `read` allows inspection of the input. The return type describes a pair. Destructuring gives each component its own name.
 
-<!-- corbo tuple exit=125 -->
+<!-- corbo tuple exit=0 -->
 ```rust
 fn split_minutes(total: read i64) (i64, i64) {
     return (total / 60, total % 60);
 }
 
-fn main() i64 {
+fn main() {
     let (hours, minutes) = split_minutes(125);
-    return hours * 60 + minutes;
+    let total = hours * 60 + minutes;
 }
 ```
 
@@ -137,9 +139,9 @@ The input of `125` minutes becomes `(2, 5)`. The caller converts it back to **12
 
 `0..10` excludes 10. `continue` skips the even numbers and `break` stops at 7. The sum is **9**.
 
-<!-- corbo flow exit=9 -->
+<!-- corbo flow exit=0 -->
 ```rust
-fn main() i64 {
+fn main() {
     let sum = 0;
 
     for n in 0..10 {
@@ -151,8 +153,6 @@ fn main() i64 {
         }
         sum += n;
     }
-
-    return sum;
 }
 ```
 
@@ -295,19 +295,19 @@ fn main() i64 {
 
 `let copy = original` copies the integer. Each ordinary call temporarily acquires `copy` and gives it back after the increment. The final addition is `20 + 22`.
 
-<!-- corbo copy exit=42 -->
+<!-- corbo copy exit=0 -->
 ```rust
 fn increment(n: i64) {
     n += 1;
 }
 
-fn main() i64 {
+fn main() {
     let original = 20;
     let copy = original;
 
     increment(copy);
     increment(copy);
-    return original + copy;
+    let sum = original + copy;
 }
 ```
 
@@ -495,40 +495,33 @@ fn main() i64 {
 
 `is` lists the accepted types. Here the caller explicitly selects `i64` and gets **42**.
 
-<!-- corbo generic exit=42 -->
+<!-- corbo generic exit=0 -->
 ```rust
 #(type: T is i32 | i64)
 fn twice(value: read T) T {
     return value + value;
 }
 
-fn main() i64 {
-    return twice<i64>(21);
+fn main() {
+    let answer = twice<i64>(21);
 }
 ```
 
 ### Describe a required method
 
-`with` specifies a method contract. `empty` accepts any type with the specified `len` method, including its `read` contract. The compiler infers `T` from the empty vector. The program returns **42**.
+`with` specifies which methods a type must provide. Here `same` requires `eq` with read-only operands. The [standard library](stdlib/src/primitives/scalars.crb) provides it for integers, so `same(21, 21)` gives `true`.
 
-<!-- corbo constraint exit=42 -->
+<!-- corbo constraint exit=0 -->
 ```rust
-use std::Vector;
-
-#(datastack: region_size = 1K)
 #(type: T with {
-    fn len(self: read) usize;
+    fn eq(self: read, other: read Self) bool;
 })
-fn empty(container: read T) bool {
-    return container.len() == 0;
+fn same(a: read T, b: read T) bool {
+    return a.eq(b);
 }
 
-fn main() i64 {
-    let numbers = Vector<i64>::new();
-    if empty(numbers) {
-        return 42;
-    }
-    return 1;
+fn main() {
+    let equal = same(21, 21);
 }
 ```
 
@@ -555,10 +548,23 @@ fn main() i64 {
 }
 ```
 
+### When does a program need a region budget?
+
+Corbo uses the **datastack** automatically. For a fixed array such as `[i64; 3]`, the compiler already knows how many bytes to reserve. No annotation is needed.
+
+A `Vector<i64>` starts empty and can grow. Its descriptor has a fixed size, but how many elements should it have room for? The programmer sets that budget at compile time.
+
+- `#(datastack: region_size = 1K)` sets a default of **1,024 bytes per growing region**. Two vectors each get their own budget. This setting does not set the size of the whole datastack.
+- `#(stack_region: max_size = 1K)` sets a budget locally for creations inside a block. It takes precedence over the default. The [point example](#construct-a-point-in-a-vector) uses it on its own.
+
+Each snippet is a separate program, so each one that creates growing storage needs a budget. Within a program, one default can cover many collections. Without an applicable budget, the compiler reports `E0604`.
+
+Read about [memory management](specs/MEMORY_ALLOCATION.md), [region configuration](specs/MEMORY_ALLOCATION.md#442-configuration) and [when reserved pages use physical memory](specs/MEMORY_ALLOCATION.md#411-virtual-reservation-and-on-demand-page-commitment).
+
 ### Bound a vector
 
 The [vector example](examples/collections/budget/main.crb) reserves a 1 KiB region
-for the elements. The vector starts empty. Each `push` initializes one more
+for the elements. With 8 bytes per `i64`, there is room for **128 integers**. The vector starts empty. Each `push` initializes one more
 integer in that region.
 
 <!-- corbo vector exit=36 -->
@@ -590,7 +596,6 @@ The three values are `10`, `12` and `14`. The program returns their sum, **36**.
 ```rust
 use std::Vector;
 
-#(datastack: region_size = 1K)
 struct Point {
     x: i64;
     y: i64;
@@ -602,10 +607,13 @@ struct Point {
 }
 
 fn main() i64 {
-    let points = Vector<Point>::new();
-    points.push(17, 25);
-    let point := points[0];
-    return point.x + point.y;
+    #(stack_region: max_size = 1K)
+    {
+        let points = Vector<Point>::new();
+        points.push(17, 25);
+        let point := points[0];
+        return point.x + point.y;
+    }
 }
 ```
 
@@ -930,6 +938,10 @@ fn main() i64 {
 }
 ```
 
+[Channel::open](stdlib/src/sync/channel/channel.crb) is a public static method.
+It returns a `Result` because a capacity of zero produces `ChannelError::InvalidCapacity`.
+On success, it calls the private `new` constructor with the native channel handle.
+
 ## Files and native code
 
 ### Close a file before deleting it
@@ -940,7 +952,6 @@ Run this in a writable directory. `CREATE_NEW` fails if `corbo-demo.tmp` already
 ```rust
 use std::io::{File, FileMode, FilePerm};
 
-#(datastack: region_size = 4K)
 fn main() i64 {
     {
         let mode = FileMode::READ_WRITE | FileMode::CREATE_NEW;

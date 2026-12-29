@@ -28,5 +28,11 @@ Separate runs confirmed that `half(83)` and `score(0)` exit with 1. Adding
 the missing initialization, removing the read restriction and selecting
 different array elements produced exit codes 0, 0 and 42 respectively.
 
+The entry-point revision also passed all 37 checks. A plain `fn main() {}`
+finished with status zero. Removing the region budget from the file example
+still allowed it to run. Removing it from the growing collection examples
+without a local budget produced `E0604`. The point vector built and ran with
+only a block-level `stack_region` budget.
+
 These checks cover the examples on this host. They do not exercise other
 platforms or the complete compiler and standard library suites.

@@ -1,16 +1,16 @@
 # Corbo
 
-[English](README.md) · [Bibliothèque standard](stdlib/README.md) · [Référence](docs/STDLIB.md) · [Spécifications](specs) · [Guides](docs/README-fr.md)
+[English](README.md) · [Bibliothèque standard](stdlib/README.md) · [Référence](docs/STDLIB.md) · [Gestion de la mémoire](specs/MEMORY_ALLOCATION.md) · [Spécifications](specs) · [Guides](docs/README-fr.md)
 
 Corbo est un langage expérimental de programmation système. Déplacez la fin d’un bloc et observez ce que le compilateur autorise.
 
 ## Une valeur, deux noms, un seul propriétaire actif
 
-La dernière ligne retourne-t-elle 40 ou 42 ? `:=` confie temporairement la valeur de `count` à `current`. Les deux noms se relaient pour accéder à la même valeur.
+`result` vaudra-t-il 40 ou 42 ? `:=` confie temporairement la valeur de `count` à `current`. Les deux noms se relaient pour accéder à la même valeur.
 
-<!-- corbo first exit=42 -->
+<!-- corbo first exit=0 -->
 ```rust
-fn main() i64 {
+fn main() {
     let count = 40;
 
     {
@@ -18,7 +18,7 @@ fn main() i64 {
         current += 2;
     }
 
-    return count;
+    let result = count;
 }
 ```
 
@@ -26,15 +26,15 @@ fn main() i64 {
 
 ### Et si on enlevait les accolades ?
 
-**Refusé · E0402** — Au moment du retour, `current` possède encore la valeur. Rétablissez le bloc intérieur pour terminer l’acquisition avant de lire `count`.
+**Refusé · E0402** — À la dernière ligne, `current` possède encore la valeur de `count`. Rétablissez le bloc intérieur pour terminer l’acquisition avant de lire `count`.
 
 <!-- corbo mask error=E0402 -->
 ```rust
-fn main() i64 {
+fn main() {
     let count = 40;
     let current := count;
     current += 2;
-    return count;
+    let result = count;
 }
 ```
 
@@ -78,7 +78,9 @@ Pour la coloration Corbo et le serveur de langage, installez [le plugin IntelliJ
 
 ## Compiler et exécuter
 
-Enregistrez le premier programme dans `main.crb`. Utilisez le même terminal que pour l’installation. La dernière commande affiche le code de sortie du programme, **42**.
+Enregistrez le premier programme dans `main.crb`. Utilisez le même terminal que pour l’installation. Le premier exemple utilise `fn main() {}`. Il se termine sans rien afficher, avec le code de sortie `0` que révèle la dernière commande. La valeur `42` reste dans la variable locale `result`.
+
+Certains exemples utilisent `fn main() i64` pour rendre le résultat d’un calcul visible avec `echo $?`. Si vous retournez une valeur, indiquez son type explicitement. Pour un outil en ligne de commande, la convention est de retourner `0` en cas de succès et un code non nul en cas d’échec.
 
 ```sh
 corboc check main.crb
@@ -121,15 +123,15 @@ un paquet pendant son édition.
 
 `read` autorise la lecture de l’entrée. Le type de retour décrit une paire. La décomposition donne un nom à chaque composante.
 
-<!-- corbo tuple exit=125 -->
+<!-- corbo tuple exit=0 -->
 ```rust
 fn split_minutes(total: read i64) (i64, i64) {
     return (total / 60, total % 60);
 }
 
-fn main() i64 {
+fn main() {
     let (hours, minutes) = split_minutes(125);
-    return hours * 60 + minutes;
+    let total = hours * 60 + minutes;
 }
 ```
 
@@ -139,9 +141,9 @@ fn main() i64 {
 
 `0..10` exclut 10. `continue` saute les nombres pairs et `break` arrête la boucle à 7. La somme vaut **9**.
 
-<!-- corbo flow exit=9 -->
+<!-- corbo flow exit=0 -->
 ```rust
-fn main() i64 {
+fn main() {
     let sum = 0;
 
     for n in 0..10 {
@@ -153,8 +155,6 @@ fn main() i64 {
         }
         sum += n;
     }
-
-    return sum;
 }
 ```
 
@@ -297,19 +297,19 @@ fn main() i64 {
 
 `let copy = original` copie l’entier. Chaque appel ordinaire acquiert temporairement `copy` et le restitue après l’incrément. L’addition finale donne `20 + 22`.
 
-<!-- corbo copy exit=42 -->
+<!-- corbo copy exit=0 -->
 ```rust
 fn increment(n: i64) {
     n += 1;
 }
 
-fn main() i64 {
+fn main() {
     let original = 20;
     let copy = original;
 
     increment(copy);
     increment(copy);
-    return original + copy;
+    let sum = original + copy;
 }
 ```
 
@@ -497,40 +497,33 @@ fn main() i64 {
 
 `is` énumère les types acceptés. Ici, l’appelant choisit explicitement `i64` et obtient **42**.
 
-<!-- corbo generic exit=42 -->
+<!-- corbo generic exit=0 -->
 ```rust
 #(type: T is i32 | i64)
 fn twice(value: read T) T {
     return value + value;
 }
 
-fn main() i64 {
-    return twice<i64>(21);
+fn main() {
+    let answer = twice<i64>(21);
 }
 ```
 
 ### Décrire une méthode requise
 
-`with` précise un contrat de méthode. `empty` accepte tout type dont la méthode `len` respecte la signature indiquée, contrat `read` compris. Le compilateur déduit `T` du vecteur vide. Le programme retourne **42**.
+`with` précise les méthodes que le type doit fournir. Ici, `same` exige une méthode `eq` dont les opérandes sont en lecture seule. La [bibliothèque standard](stdlib/src/primitives/scalars.crb) la fournit pour les entiers. Ainsi, `same(21, 21)` donne `true`.
 
-<!-- corbo constraint exit=42 -->
+<!-- corbo constraint exit=0 -->
 ```rust
-use std::Vector;
-
-#(datastack: region_size = 1K)
 #(type: T with {
-    fn len(self: read) usize;
+    fn eq(self: read, other: read Self) bool;
 })
-fn empty(container: read T) bool {
-    return container.len() == 0;
+fn same(a: read T, b: read T) bool {
+    return a.eq(b);
 }
 
-fn main() i64 {
-    let numbers = Vector<i64>::new();
-    if empty(numbers) {
-        return 42;
-    }
-    return 1;
+fn main() {
+    let equal = same(21, 21);
 }
 ```
 
@@ -557,10 +550,23 @@ fn main() i64 {
 }
 ```
 
+### Quand faut-il prévoir une capacité de région ?
+
+Corbo utilise automatiquement la **datastack**. Pour un tableau de taille fixe comme `[i64; 3]`, le compilateur sait déjà combien d’octets réserver. Aucune annotation n’est nécessaire.
+
+Un `Vector<i64>` démarre vide et peut grandir. Son descripteur a une taille fixe, mais combien d’éléments pourra-t-il accueillir ? Le développeur fixe cette capacité à la compilation.
+
+- `#(datastack: region_size = 1K)` fixe la capacité par défaut à **1 024 octets par région de croissance**. Deux vecteurs ont chacun leur réserve. La taille totale de la datastack reste indépendante de ce réglage.
+- `#(stack_region: max_size = 1K)` fixe une capacité locale pour les créations dans un bloc. Elle a priorité sur la valeur par défaut. L’[exemple des points](#construire-un-point-dans-un-vecteur) utilise uniquement cette annotation.
+
+Chaque exemple est un programme autonome. Ceux qui créent du stockage extensible doivent donc préciser une capacité. Dans un même programme, une seule valeur par défaut peut couvrir plusieurs collections. Sans capacité applicable, le compilateur signale `E0604`.
+
+Consultez la [gestion de la mémoire](specs/MEMORY_ALLOCATION.md), la [configuration des régions](specs/MEMORY_ALLOCATION.md#442-configuration) et le [passage de la mémoire virtuelle à la mémoire physique](specs/MEMORY_ALLOCATION.md#411-virtual-reservation-and-on-demand-page-commitment).
+
 ### Limiter un vecteur
 
 Le [programme complet](examples/collections/budget/main.crb) réserve une région
-de 1 Kio pour les éléments. Le vecteur commence vide. Chaque appel à
+de 1 Kio pour les éléments. À 8 octets par `i64`, elle peut contenir **128 entiers**. Le vecteur commence vide. Chaque appel à
 `push` ajoute un entier dans cette région.
 
 <!-- corbo vector exit=36 -->
@@ -592,7 +598,6 @@ Les valeurs sont `10`, `12` et `14`. Le programme retourne leur somme, **36**.
 ```rust
 use std::Vector;
 
-#(datastack: region_size = 1K)
 struct Point {
     x: i64;
     y: i64;
@@ -604,10 +609,13 @@ struct Point {
 }
 
 fn main() i64 {
-    let points = Vector<Point>::new();
-    points.push(17, 25);
-    let point := points[0];
-    return point.x + point.y;
+    #(stack_region: max_size = 1K)
+    {
+        let points = Vector<Point>::new();
+        points.push(17, 25);
+        let point := points[0];
+        return point.x + point.y;
+    }
 }
 ```
 
@@ -934,6 +942,10 @@ fn main() i64 {
 }
 ```
 
+[Channel::open](stdlib/src/sync/channel/channel.crb) est une méthode statique publique.
+Elle retourne un `Result`, car une capacité nulle provoque l’erreur `ChannelError::InvalidCapacity`.
+En cas de succès, elle appelle le constructeur privé `new` avec le handle du canal natif.
+
 ## Fichiers et code natif
 
 ### Fermer un fichier avant de le supprimer
@@ -944,7 +956,6 @@ Exécutez cet exemple dans un répertoire accessible en écriture. `CREATE_NEW` 
 ```rust
 use std::io::{File, FileMode, FilePerm};
 
-#(datastack: region_size = 4K)
 fn main() i64 {
     {
         let mode = FileMode::READ_WRITE | FileMode::CREATE_NEW;
