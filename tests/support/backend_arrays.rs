@@ -170,3 +170,19 @@ fn scalar_repetition_copies_each_value_and_empty_lists_use_the_declared_type() {
         42,
     );
 }
+
+#[test]
+fn fixed_array_of_aggregates_survives_return_and_nested_restitution() {
+    returns(
+        r#"
+        struct Item { n:i64; new(n:i64){ self.n=n; } }
+        fn make()[Item;2]{return [Item::new(1),Item::new(20)];}
+        fn main()i64{
+            let items=make();
+            let index:usize=1;
+            { let cell:=items[index]; cell.n+=21; }
+            return items[0].n + items[1].n;
+        }"#,
+        42,
+    );
+}

@@ -2,6 +2,7 @@
 
 | Scope | Evidence |
 | --- | --- |
+| [Compact fixed-array ownership](stages/125-fixed-arrays.md#one-array-resource) | `cargo test --lib fixed_array`, `cargo test --test packages fixed_array`, `cargo test --test diagnostics fixed_arrays` and `cargo test --test backend arrays::` cover resource counts, acquisition conflicts, stored handles, placement and native cleanup. |
 | [Indexed method calls and enum state](stages/57-enum-backend.md#equality-and-repeated-replacement) | `cargo test --test packages indexed_receivers` covers field inference, indexed receivers, tag comparisons and replacements, read restrictions and permanent move rejection. |
 | [Conditional bindings](cycles/LET_CONDITIONS.md) | Both operators, origin checks, source masking, control-flow exits and native cleanup. |
 | [Iterator and array loops](cycles/ARRAY_ITERATION.md) | Direct and factory cursors, generic specialization, fixed and growing arrays, suspension, restitution, cleanup and rejection tests. |

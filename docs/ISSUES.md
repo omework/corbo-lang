@@ -4,6 +4,22 @@ Statuses distinguish verified fixes, open implementation gaps and deliberately
 deferred design. A passing frontend check is not a native execution claim. Each
 entry records the affected shared stage; no feature-specific compiler path is a fix.
 
+## Fixed arrays multiplied ownership work inside generic payloads
+
+Resolved in [Stage 125](stages/125-fixed-arrays.md#one-array-resource).
+Checking an async function returning an absent optional 4096-byte array
+expanded every index of the generic payload. Structural edits repeatedly
+walked the same descendant set. Ownership now saves one element summary,
+creates projections on access and visits each changed subtree once per
+batch. The comparison test checks resource counts independently of timing.
+
+Two integration issues appeared during the change. Retiring initializer
+bindings initially lost their physical destinations. The planner now
+connects the original input addresses to the aggregate at instruction
+entry. Folding a Handle like ordinary data also lost its external receipt.
+The existing guarded position survives for such acquisitions until cleanup.
+Native tests cover both the destination and restitution.
+
 ## Conditional bindings lost the selected value’s acquisition
 
 Resolved. Let conditions only parsed `=`. Unpacking a result could also

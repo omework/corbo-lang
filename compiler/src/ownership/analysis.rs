@@ -732,7 +732,9 @@ pub(super) fn prepare(
                 let stores_binding = constructor.is_some()
                     && code.parameters.iter().any(|p| {
                         p.contract.retain
-                            && shapes.get(p.ty).is_some_and(|s| s.contains_address(&types))
+                            && shapes
+                                .get(p.ty)
+                                .is_some_and(|s| s.contains_address(&types, &shapes))
                     });
                 if (default_sequences
                     || stores_binding

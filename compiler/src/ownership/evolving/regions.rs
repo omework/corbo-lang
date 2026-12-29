@@ -4,19 +4,49 @@ use super::access::{guard_error, invalid};
 use super::*;
 use crate::types::Type;
 
-fn fixed_selection(
-    state: &mut EvolvingScopeState,
-    start: u64,
-    end: u64,
-) -> Result<ConditionalFact<Component>, ValidationError> {
-    if end - start == 1 {
-        return Ok(ConditionalFact::known(Component::Index(start)));
+impl EvolvingScopeState {
+    /// An unknown subscript may select an outstanding external acquisition.
+    /// Only those attachments have distinct state. The remaining indices
+    /// share one projection independent of the array's declared length.
+    fn select_attached_index(
+        &mut self,
+        parent: &OwnershipPosition,
+        len: u64,
+        mut result: ConditionalFact<Component>,
+    ) -> Result<ConditionalFact<Component>, ValidationError> {
+        let mut attached = vec![];
+        let mut complete = self.guards.truth();
+        for cell in self.child_fields(parent) {
+            if !matches!(cell, Component::Index(_)) {
+                continue;
+            }
+            let present = self
+                .structural_flag(parent, StructuralField::Child(cell))
+                .map_err(invalid)?;
+            complete = self.guards.and(complete, present).map_err(guard_error)?;
+            attached.push((cell, present));
+        }
+        // A stored child key can survive on just one arm. Eliminate the
+        // ordinary projection only where every cell actually has a receipt.
+        if attached.len() as u64 != len {
+            complete = self.guards.falsehood();
+        }
+        for (n, (cell, present)) in attached.into_iter().enumerate() {
+            let mut selected = self.guards.new_predicate();
+            if n == 0 {
+                selected = self.guards.or(selected, complete).map_err(guard_error)?;
+            }
+            let present = self.guards.and(present, selected).map_err(guard_error)?;
+            result = ConditionalFact::select(
+                &self.guards,
+                present,
+                &ConditionalFact::known(cell),
+                &result,
+            )
+            .map_err(guard_error)?;
+        }
+        Ok(result)
     }
-    let middle = start + (end - start) / 2;
-    let guard = state.guards.new_predicate();
-    let left = fixed_selection(state, start, middle)?;
-    let right = fixed_selection(state, middle, end)?;
-    ConditionalFact::select(&state.guards, guard, &left, &right).map_err(guard_error)
 }
 
 impl Engine<'_> {
@@ -96,17 +126,10 @@ impl Engine<'_> {
                     if !state.guards.is_false(outside).map_err(guard_error)? { return Err(ValidationError::Bounds(BoundsError::OutOfBounds)); }
                 }
                 let parent_bounds = state.position(parent).unwrap().bounds.clone();
-                // Choose one existing coordinate resource. This is a fact of
-                // this operand alone, not an array of complete ownership cases.
+                // A saved selection identifies the actual evaluation. Its
+                // coordinate is checked against other live projections only.
                 let mut components = ConditionalFact::known(Component::Selected(selection));
-                if let Some(len) = fixed {
-                    // Select existing inline positions only. An unknown subscript
-                    // can denote any cell, including one already acquired.
-                    components = match index {
-                        Some(i) => ConditionalFact::known(Component::Index(i)),
-                        None => fixed_selection(state, 0, len)?,
-                    };
-                } else if let Some(index) = index {
+                if let Some(index) = index {
                     let mut candidates = vec![Component::Index(index)];
                     candidates.extend(state.child_fields(parent).into_iter().filter(|c| matches!(c,Component::Selected(s) if engine.ids.selection_region(*s) == Some(SelectionRegion::Element(Some(index))))));
                     let mut remaining = under;
@@ -117,6 +140,8 @@ impl Engine<'_> {
                         let absent = state.guards.not(present).map_err(guard_error)?;
                         remaining = state.guards.and(remaining,absent).map_err(guard_error)?;
                     }
+                } else if let Some(len) = fixed {
+                    components = state.select_attached_index(parent, len, components)?;
                 }
                 for (coordinate_when,component) in components.guarded_values(&mut state.guards,under).map_err(guard_error)? {
                     state.set_reachable(coordinate_when).map_err(invalid)?;
@@ -144,7 +169,6 @@ impl Engine<'_> {
                     let missing = state.guards.and(coordinate_when,absent).map_err(guard_error)?;
                     if !state.guards.is_false(missing).map_err(guard_error)? {
                         state.set_reachable(missing).map_err(invalid)?;
-                        if fixed.is_some() { return Err(ValidationError::OverlappingRegions); }
                         engine.insert_evolving_projection(state,parent,*component,shape)?;
                         if let Some(bounds) = bounds {
                             let mut facts = state.position(&child).unwrap().clone();facts.bounds = bounds;
@@ -564,5 +588,54 @@ impl Engine<'_> {
             state.set_reachable(when).map_err(invalid)?;
             Ok(EvolvingTransition { value:positions,actions:vec![] })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ast::NodeId,
+        symbol::SymbolTable,
+        types::{Type, TypeTable},
+    };
+
+    #[test]
+    fn conditional_attachment_keeps_the_ordinary_selection_on_the_other_path() {
+        let symbols = SymbolTable::new();
+        let mut types = TypeTable::new();
+        let unit = types.intern(Type::Unit).unwrap();
+        let ty = types.intern(Type::Array(unit, 2)).unwrap();
+        let mut ids = OwnershipIdentities::new();
+        let label = ids.fresh_label(LabelOrigin::Temporary(NodeId::new(0)));
+        let tree = ids.tree(&ValueShape::leaf(ty));
+        let root = ids
+            .owner(symbols.root_scope(), label, tree)
+            .unwrap()
+            .position();
+        let mut state = EvolvingScopeState::new(&symbols);
+        let all = state.guards.truth();
+        let branch = state.guards.new_predicate();
+        for (index, when) in [(0, all), (1, branch)] {
+            state.set_reachable(when).unwrap();
+            state
+                .update_structural(
+                    root.clone(),
+                    StructuralField::Child(Component::Index(index)),
+                    ConditionalFact::known(StructuralValue::Flag(true)),
+                )
+                .unwrap();
+        }
+        state.set_reachable(all).unwrap();
+        let ordinary = Component::Selected(ids.fresh_selection(NodeId::new(1)));
+        let result = state
+            .select_attached_index(&root, 2, ConditionalFact::known(ordinary))
+            .unwrap();
+        let possible = result
+            .predicate(&mut state.guards, |c| *c == ordinary)
+            .unwrap();
+        assert!(!state.guards.is_false(possible).unwrap());
+        let overlap = state.guards.and(branch, possible).unwrap();
+        assert!(state.guards.is_false(overlap).unwrap());
     }
 }

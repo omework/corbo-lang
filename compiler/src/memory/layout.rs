@@ -416,8 +416,22 @@ impl<'a> Builder<'a> {
             } else {
                 1
             };
-            if let Some(Type::Array(element, _)) = self.program.types().get(ty) {
-                alignment = self.build(*element)?.layout.align;
+            // The physical ABI still has inline cells. Their offsets depend
+            // on the element layout, never on which indices were acquired.
+            if let Some(Type::Array(element, count)) = self.program.types().get(ty) {
+                let item = self.build(*element)?.layout;
+                alignment = item.align;
+                for i in 0..*count {
+                    let offset = item.place(&mut cursor, &mut alignment)?;
+                    result.fields.insert(
+                        Component::Index(i),
+                        FieldLayout {
+                            ty: *element,
+                            offset,
+                            inline_layout: Some(item),
+                        },
+                    );
+                }
             }
             let mut variant_cursors = BTreeMap::new();
             for (component, child) in shape.children {

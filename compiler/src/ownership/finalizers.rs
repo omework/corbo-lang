@@ -28,7 +28,7 @@ impl EffectTable {
                         shape: shape.clone(),
                         children: shape.children.iter().map(|(c, s)| (*c, s.ty)).collect(),
                         cleanup: self.cleanup(ty).cloned(),
-                        element: shapes.sequence_element(ty),
+                        element: shapes.element(ty),
                         mutates: false,
                         proved: false,
                     },

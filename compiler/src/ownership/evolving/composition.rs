@@ -184,11 +184,27 @@ impl Engine<'_> {
         let checkpoint = self.ids.checkpoint();
         let result = state.transaction(|state| {
             self.evolving_destination(state, destination)?;
-            self.types.get(ty).ok_or(ValidationError::InvalidType(ty))?;
+            let array = match self.types.get(ty).ok_or(ValidationError::InvalidType(ty))? {
+                crate::types::Type::Array(item, count) => {
+                    if components.len() as u64 != *count
+                        || !components
+                            .keys()
+                            .copied()
+                            .eq((0..*count).map(Component::Index))
+                    {
+                        return Err(ValidationError::ImplementationGap(
+                            "incomplete fixed array construction".into(),
+                        ));
+                    }
+                    Some(*item)
+                }
+                _ => None,
+            };
             let mut sources: Vec<(
                 Component,
                 ConditionalFact<Option<OwnershipPosition>>,
                 ConditionalFact<Option<AddressId>>,
+                bool,
             )> = vec![];
             let mut constants = BTreeMap::new();
             // The same storage may appear under mutually exclusive guards.
@@ -234,23 +250,30 @@ impl Engine<'_> {
                             .map_err(guard_error)?;
                 }
                 state.set_reachable(when).map_err(invalid)?;
-                constants.insert(component, immutable);
+                if array.is_none() {
+                    constants.insert(component, immutable);
+                }
                 let owned = positions
                     .predicate(&mut state.guards, Option::is_some)
                     .map_err(guard_error)?;
                 let owned = state.guards.and(when, owned).map_err(guard_error)?;
                 let storage = self.evolving_storage(state, &positions, owned)?;
+                let mut attached = false;
                 if let Component::Field(field) = component
                     && matches!(self.types.get(ty), Some(crate::types::Type::Struct { .. }))
                 {
                     state.require_owned_field(field, &positions, owned)?;
-                } else if matches!(self.types.get(ty), Some(crate::types::Type::Array(..))) {
+                } else if let Some(expected) = array {
+                    let actual = self.evolving_storage_type(state, &storage, owned)?;
+                    if actual != expected {
+                        return Err(ValidationError::TypeMismatch { expected, actual });
+                    }
                     for (guard, item) in positions
                         .guarded_values(&mut state.guards, owned)
                         .map_err(guard_error)?
                     {
                         if let Some(item) = item {
-                            state.require_definitive_contents(None, vec![(guard, item.clone())])?;
+                            attached |= state.check_array_item(guard, item.clone())?;
                         }
                     }
                 }
@@ -268,7 +291,7 @@ impl Engine<'_> {
                     }
                     *previous = state.guards.or(*previous, guard).map_err(guard_error)?;
                 }
-                sources.push((component, positions, storage));
+                sources.push((component, positions, storage, attached));
             }
             let address = self.ids.fresh_address(ty);
             let position = self
@@ -335,7 +358,7 @@ impl Engine<'_> {
                     )
                     .map_err(invalid)?;
             }
-            for (component, positions, storage) in sources {
+            for (component, positions, storage, attached) in sources {
                 let owned = positions
                     .predicate(&mut state.guards, Option::is_some)
                     .map_err(guard_error)?;
@@ -344,6 +367,28 @@ impl Engine<'_> {
                     continue;
                 }
                 state.set_reachable(owned).map_err(invalid)?;
+                // The initializer was evaluated independently and checked above.
+                // Transfer its contents into the array as a whole, just as for
+                // a definitive sequence prefix. Retain the construction witness.
+                if array.is_some() && !attached {
+                    let mut moved = self.evolving_action(
+                        state,
+                        ActionKind::Move,
+                        ConditionalFact::known(Some(position.clone())),
+                    )?;
+                    for (under, old) in positions
+                        .guarded_values(&mut state.guards, owned)
+                        .map_err(guard_error)?
+                    {
+                        let old = old.as_ref().unwrap();
+                        state.set_reachable(under).map_err(invalid)?;
+                        state.check_scope_limit(old, state.activation(), under)?;
+                        self.publish_contents(state, old)?;
+                    }
+                    moved.related = positions;
+                    actions.push(moved);
+                    continue;
+                }
                 let component_type = self.evolving_storage_type(state, &storage, owned)?;
                 let mut field = position.clone();
                 field.path.push(component);

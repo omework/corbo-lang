@@ -760,7 +760,7 @@ impl<'a> Pass<'a> {
                     self.program
                         .types()
                         .get(self.info.identities().address(parent).unwrap().ty),
-                    Some(crate::types::Type::Sequence(_))
+                    Some(crate::types::Type::Sequence(_) | crate::types::Type::Array(..))
                 ) && matches!(component, Component::Index(_) | Component::Selected(_))
                 {
                     return Ok(Some(StoragePlace {

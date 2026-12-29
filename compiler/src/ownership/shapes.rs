@@ -13,10 +13,25 @@ use std::collections::{BTreeMap, HashSet};
 pub struct ShapeTable {
     pub(super) shapes: BTreeMap<TypeId, ValueShape>,
     pub(super) sequences: BTreeMap<TypeId, TypeId>,
+    pub(super) arrays: BTreeMap<TypeId, ArrayShape>,
+}
+
+/// Summarize the element once, at the same finite recursion boundary as
+/// the enclosing shape. Later queries never re-expand a recursive member.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ArrayShape {
+    element: TypeId,
+    inline_components: u64,
+    pub(super) contains_address: bool,
+    pub(super) requires_item_identity: bool,
 }
 impl ShapeTable {
     pub fn sequence_element(&self, ty: TypeId) -> Option<TypeId> {
         self.sequences.get(&ty).copied()
+    }
+    pub(super) fn element(&self, ty: TypeId) -> Option<TypeId> {
+        self.sequence_element(ty)
+            .or_else(|| self.arrays.get(&ty).map(|array| array.element))
     }
     pub fn get(&self, ty: TypeId) -> Option<&ValueShape> {
         self.shapes.get(&ty)
@@ -92,19 +107,40 @@ impl<'a> ShapeBuilder<'a> {
             }
             Type::Array(element, n) => {
                 let item = self.shape(element)?;
-                // Bound expansion before allocating any per-position records,
-                // including when the item itself is a nested aggregate.
-                fn weight(item: &ValueShape) -> u64 {
-                    1 + item.children.values().map(weight).sum::<u64>()
+                if n == 0 {
+                    return Ok(shape);
                 }
-                if n.saturating_mul(weight(&item)) > 65_536 {
+                // Keep the existing inline layout budget without constructing
+                // the repeated ownership positions it used to count.
+                fn weight(table: &ShapeTable, item: &ValueShape) -> u64 {
+                    if !item.opaque
+                        && let Some(array) = table.arrays.get(&item.ty)
+                    {
+                        return 1 + array.inline_components;
+                    }
+                    1 + item
+                        .children
+                        .values()
+                        .map(|s| weight(table, s))
+                        .sum::<u64>()
+                }
+                let inline_components = n.saturating_mul(weight(&self.table, &item));
+                if inline_components > 65_536 {
                     return Err(ValidationError::ImplementationGap(
                         "fixed array exceeds the compiler's inline component budget".into(),
                     ));
                 }
-                for i in 0..n {
-                    shape.children.insert(Component::Index(i), item.clone());
-                }
+                let contains_address = item.contains_address(self.types, &self.table);
+                let requires_item_identity = item.requires_item_identity(self.types, &self.table);
+                self.table.arrays.insert(
+                    ty,
+                    ArrayShape {
+                        element,
+                        inline_components,
+                        contains_address,
+                        requires_item_identity,
+                    },
+                );
             }
             Type::Tuple(elements) => {
                 for (i, element) in elements.into_iter().enumerate() {

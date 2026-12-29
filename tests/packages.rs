@@ -1869,6 +1869,45 @@ mod scoped_handles {
         assert_eq!(output.stdout, trace);
     }
 
+    #[test]
+    fn fixed_array_of_handles_keeps_external_masks_until_cleanup() {
+        let source = r#"
+            use std::Handle;
+            struct File {
+                value: i64;
+                new() { self.value = 41; }
+                fn increment(self) { self.value += 1; }
+            }
+            fn main() i64 {
+                let a = File::new();
+                let b = File::new();
+                {
+                    let items = [Handle::new(a), Handle::new(b)];
+                    let index: usize = 1;
+                    let selected := items[index];
+                    selected.increment();
+                }
+                return b.value + 0;
+            }
+        "#;
+        execute(source, &[]);
+        let conflict = source.replace("selected.increment();", "b.increment();");
+        reject(&conflict, "E0402");
+    }
+
+    #[test]
+    fn fixed_array_in_an_absent_option_does_not_expand_during_check() {
+        success(compile(r#"
+            use std::{Option, Result};
+            use std::io::FileError;
+            pub struct Table {
+                pub async fn row_group_data(group_number: usize) Result<Option<[u8; 4096]>, FileError> {
+                    Ok(None)
+                }
+            }
+        "#, false).1);
+    }
+
     mod indexed_receivers {
         use super::*;
 

@@ -2354,3 +2354,51 @@ fn narrow_temporary_requires_a_real_acquisition_on_every_exit() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn fixed_array_ownership_cost_depends_on_accesses_not_extent() {
+    fn validate(n: usize) -> Vec<usize> {
+        let mut p = typed_array(&format!(
+            r#"
+            enum Maybe {{ Some([u8; {n}]), None }}
+            enum Outcome {{ Ok(Maybe), Err(i64) }}
+            fn empty() Outcome {{ return Outcome::Ok(Maybe::None); }}
+            fn read_item(bytes: read [u8; {n}], i: usize) u8 {{
+                let value = bytes[i];
+                return value;
+            }}
+        "#
+        ));
+        OwnershipAnalyzer::new().resolve(&mut p).unwrap();
+        let info = p.ownership().unwrap();
+        let (ty, array) = info.shapes().iter()
+            .find(|(ty, _)| matches!(p.types().get(*ty), Some(Type::Array(_, len)) if *len == n as u64))
+            .unwrap();
+        assert!(array.children.is_empty());
+        let finalizer = info.effects().finalizer(ty).unwrap();
+        assert!(finalizer.children.is_empty());
+        assert_eq!(finalizer.element, info.shapes().element(ty));
+        let mut counts = info
+            .bodies()
+            .map(|b| b.proof.resources.storage.resource_count())
+            .collect::<Vec<_>>();
+        counts.sort_unstable();
+        assert!(!counts.is_empty());
+        counts
+    }
+    assert_eq!(validate(4), validate(4096));
+}
+
+#[test]
+fn fixed_array_initializer_operands_end_without_leaving_cell_owners() {
+    let mut p = typed_array("fn build()[i64;3]{return [1,2,3];}");
+    OwnershipAnalyzer::new().resolve(&mut p).unwrap();
+    let body = p.ownership().unwrap().bodies().next().unwrap();
+    assert!(
+        body.proof
+            .resources
+            .storage
+            .keys()
+            .all(|position| position.path.is_empty())
+    );
+}

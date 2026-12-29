@@ -52,19 +52,15 @@ and performs zero evaluations. `[]` needs context to determine its item type.
    both return `N`. `push` and `drop_last` have no fixed-array implementation.
 4. Execution flow evaluates each initializer in ascending index order.
    Repetition reuses the source node with fresh execution slots and call
-   occurrences. The shared aggregate operation installs definitive contents
-   under `Component::Index(i)`. Ordinary scalar places are copied. Repeating
-   a move of one non-scalar owner fails on its second use. A failed
-   initialization follows the existing exit and cleanup flow for temporaries.
-5. The ownership engine freezes the receiver before evaluating the index.
-   A known index selects one existing position. A dynamic index uses
-   alternative guards over those same positions, so it cannot hide an
-   overlap behind a fresh projection. Temporary acquisitions mask the
-   selected positions until restitution. A permanent move out of an
-   element is rejected. For `leaves data - [i]` the body proves the
-   selection path. Each call binds the known key to that exact array
-   parent. Other formal witnesses remain in the body proof and have no
-   actual binding on an incompatible call.
+   occurrences. The shared aggregate operation validates each input and
+   publishes the completed contents to one array owner. Ordinary scalar
+   places are copied. Repeating a move of one non-scalar owner fails on
+   its second use. A failed initialization follows the existing exit and
+   cleanup flow for temporaries.
+5. Ownership uses the shared sequence selection and restitution primitives.
+   The receiver is frozen before index evaluation. A permanent move out
+   of a cell is rejected. For `leaves data - [i]` the body proves the selection
+   path and the call binds the known key to that exact array parent.
 6. Memory planning uses ordinary aggregate layout, stable construction
    destinations and component cleanup. Elements occupy successive aligned
    cells. An empty array keeps its element alignment. The layout has no
@@ -76,22 +72,71 @@ and performs zero evaluations. `[]` needs context to determine its item type.
    stops execution. Fixed-length queries use the saved count and never load
    descriptor bytes. Cleanup follows the shared aggregate finalizer.
 
+## One array resource
+
+A parameter of type `[T; N]` starts with one ownership position. Its shape
+has no indexed children. The shape table saves one element type and the
+facts needed to propagate address and identity requirements through nested
+arrays. Zero-length arrays still resolve the element layout and have no
+element cleanup effect.
+
+```corbo
+fn update(bytes: [u8; 4096]) {
+    {
+        let first := bytes[0];
+        let last := bytes[4095];
+        first = 1;
+        last = 2;
+    }
+    bytes[0] = 3;
+}
+```
+
+During the inner scope two acquisitions mask two positions. A conflicting
+use of the whole array fails. An unknown subscript must be disjoint from
+each live acquisition on the same path. A fresh selection identity alone
+proves nothing about disjointness. The two restitutions expose the original
+array again. Free projections can be pruned. The saved proof keeps each
+evaluation and the guard under which it ran.
+
+An item can itself hold an acquisition. For example, an array containing
+a Handle must keep the original value masked. Composition preserves such
+attachments, scope limits and read restrictions using the existing guarded
+positions. Dynamic indexing distinguishes those outstanding attachments
+and uses a single projection for the ordinary cells. An unused declaration
+or absent enum payload creates no per-index ownership records.
+
+Physical construction and cleanup still have work per initialized item.
+At aggregate construction the planner reads the initializer bindings at
+instruction entry and maps their addresses to the corresponding inline
+destinations. It cannot infer placement from a later index operation.
+The layout stage calculates the offsets from the element ABI. Validation
+uses one element finalization contract and the backend applies it to the
+physical inline cells in reverse order. A failed initializer never publishes
+the array and only the completed temporaries require cleanup.
+
 ## Implementation boundaries
 
 - Extents support integer constant expressions, named integer constants
   and primitive layout queries available during declaration typing. A count
   depending on a later nominal or specialized layout is diagnosed. The
   final layout pass can still answer `[T; N]::SIZE` and `[T; N]::ALIGN`.
-- The current implementation expands construction and ownership positions per
-  item. The compiler rejects expansions above 65,536 inline component nodes
-  per array shape before materializing them. Normal flow and proof budgets
-  also apply. Large repetitions can be expensive well below that ceiling.
+- The 65,536 inline component budget is checked arithmetically from the
+  element shape. Explicit repeated construction still has one evaluation
+  per item. The flow and proof budgets still apply. Physical layout records
+  one offset per inline cell.
 - The new primitive selection is `array[i]`. Existing growing byte ranges
   keep their own descriptor semantics. No array-to-growing conversion or
   new range result type is introduced.
 
 ## Regression coverage and fixes
 
+- The ownership integration tests compare saved resource counts for
+  identical operations at lengths 4 and 4096. Primitive tests check failed
+  overlap rollback, disjoint acquisitions and independent restitution.
+- Package tests cover an absent optional 4096-byte payload and masking by
+  stored handles. Native tests include a returned array of constructed
+  structs with a dynamic acquisition and a subsequent literal read.
 - An inferred array's numeric defaults could reach an index first. The
   value pass now constrains subscript slots before defaulting, leaving the
   earlier expression pass free to publish pending member and index work.
@@ -106,6 +151,30 @@ and performs zero evaluations. `[]` needs context to determine its item type.
   exercises rejected programs through the CLI. `tests/support/backend_arrays.rs`
   builds and runs source programs, including constructor and cleanup traces,
   nested arrays, generic calls, restitution, keyed selections and fatal bounds.
+
+## Dispatcher profile
+
+The original dispatcher snapshot declares an async method returning
+`Result<Option<[u8; 4096]>, FileError>` with body `Ok(None)`. Both optimized
+compilers reported the same outstanding restitution at `slot.state = state`.
+A second fixture kept the imports, settings and that async method alone.
+It completed all check stages on both versions.
+
+| First check in watch mode | Before | One array resource |
+| --- | ---: | ---: |
+| Dispatcher ownership | 20,919.7 ms | 116.1 ms |
+| Dispatcher through the same diagnostic | 21,569.2 ms | 735.4 ms |
+| Isolated method ownership | 38,495.1 ms | 393.9 ms |
+| Isolated method through successful check | 39,526.2 ms | 887.4 ms |
+
+Measurements use the compiler's `CORBO_TIMINGS=1` spans for
+`corboc check src/dispatcher.crb --watch` with the same std sources.
+The baseline is one run and the revised column is the median of three
+fresh processes. A failed check can stop earlier than a successful one.
+Compare within each row. These timings exclude the watch interval.
+Changing only the array length to 512, 1024 and 2048 gave 118.7, 114.0
+and 111.3 ms of ownership work on the dispatcher snapshot. Resource-count
+tests enforce the scaling property independently of machine speed.
 
 ## Iteration
 

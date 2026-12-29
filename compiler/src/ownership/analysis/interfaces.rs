@@ -105,7 +105,7 @@ pub(super) fn carried_address(
         let mut found = false;
         while let Some(parent) = pending.pop() {
             for ty in shapes
-                .sequence_element(parent.ty)
+                .element(parent.ty)
                 .into_iter()
                 .chain(parent.children.values().map(|child| child.ty))
             {

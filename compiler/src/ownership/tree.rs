@@ -17,20 +17,38 @@ pub struct ValueShape {
 impl ValueShape {
     /// An inline address field needs its exact resource attachment when a
     /// containing value crosses a call. Never follow the indirect target here.
-    pub(super) fn contains_address(&self, types: &crate::types::TypeTable) -> bool {
+    pub(super) fn contains_address(
+        &self,
+        types: &crate::types::TypeTable,
+        shapes: &super::ShapeTable,
+    ) -> bool {
+        if !self.opaque
+            && let Some(array) = shapes.arrays.get(&self.ty)
+        {
+            return array.contains_address;
+        }
         matches!(
             types.get(self.ty),
             Some(crate::types::Type::Address(_) | crate::types::Type::UnsafeAddress(_))
         ) || self
             .children
             .values()
-            .any(|child| child.contains_address(types))
+            .any(|child| child.contains_address(types, shapes))
     }
 
     /// A definitive scalar buffer has no outstanding inputs. Its backing
     /// is instantiated per prepared slot. Other external identities still
     /// require the individual item record.
-    pub(super) fn requires_item_identity(&self, types: &crate::types::TypeTable) -> bool {
+    pub(super) fn requires_item_identity(
+        &self,
+        types: &crate::types::TypeTable,
+        shapes: &super::ShapeTable,
+    ) -> bool {
+        if !self.opaque
+            && let Some(array) = shapes.arrays.get(&self.ty)
+        {
+            return array.requires_item_identity;
+        }
         self.opaque
             || types.is_scoped(self.ty)
             || match types.get(self.ty) {
@@ -49,7 +67,7 @@ impl ValueShape {
             || self
                 .children
                 .values()
-                .any(|child| child.requires_item_identity(types))
+                .any(|child| child.requires_item_identity(types, shapes))
     }
 
     pub fn leaf(ty: TypeId) -> Self {

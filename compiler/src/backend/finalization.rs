@@ -72,6 +72,14 @@ pub(super) fn build(
             None
         };
         let mut fields = vec![];
+        // Fixed arrays finalize their physical inline cells in reverse order.
+        // The ownership contract records the shared element type just once.
+        let fixed = matches!(p.types().get(ty), Some(Type::Array(..)));
+        if fixed {
+            for field in layout.fields.values().rev() {
+                fields.push((cell(field)?, None));
+            }
+        }
         for component in contract.children.keys().rev() {
             let field = cell(
                 layout
@@ -93,7 +101,7 @@ pub(super) fn build(
             };
             fields.push((field, guard));
         }
-        let sequence = if let Some(element) = contract.element {
+        let sequence = if let Some(element) = contract.element.filter(|_| !fixed) {
             let saved = memory
                 .layouts
                 .sequence_cell(element)

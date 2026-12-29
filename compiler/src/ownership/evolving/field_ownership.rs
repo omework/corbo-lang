@@ -55,9 +55,49 @@ impl EvolvingScopeState {
     pub(super) fn require_definitive_contents(
         &mut self,
         field: Option<SymbolId>,
+        pending: Vec<(GuardId, OwnershipPosition)>,
+    ) -> Result<(), ValidationError> {
+        self.check_contents(field, pending, |_, _| {})
+    }
+
+    /// Keep a stored acquisition's own constraints, even inside a definitive
+    /// value. Ordinary data needs no separate holder after construction.
+    pub(super) fn check_array_item(
+        &mut self,
+        under: GuardId,
+        item: OwnershipPosition,
+    ) -> Result<bool, ValidationError> {
+        let mut attached = false;
+        self.check_contents(None, vec![(under, item)], |state, position| {
+            attached |= state
+                .position(position)
+                .is_some_and(|p| p.read != state.guards.falsehood())
+                || state.structural_fields(position).into_iter().any(|field| {
+                    matches!(
+                        field,
+                        StructuralField::AddressBinding
+                            | StructuralField::Location
+                            | StructuralField::InheritedMask(..)
+                            | StructuralField::InheritedInput(_)
+                            | StructuralField::AccessMask(..)
+                            | StructuralField::ScopeLimit(_)
+                            | StructuralField::Resource(_)
+                            | StructuralField::SequenceContents
+                    ) && state.structural(position, field.clone()).as_known()
+                        != Some(&field.absent())
+                });
+        })?;
+        Ok(attached)
+    }
+
+    fn check_contents(
+        &mut self,
+        field: Option<SymbolId>,
         mut pending: Vec<(GuardId, OwnershipPosition)>,
+        mut visit: impl FnMut(&Self, &OwnershipPosition),
     ) -> Result<(), ValidationError> {
         while let Some((under, position)) = pending.pop() {
+            visit(self, &position);
             let debt = self.temporary_when(&position, under)?;
             if !self.guards.is_false(debt).map_err(guard_error)? {
                 return Err(match field {

@@ -1119,3 +1119,32 @@ fn mask_origins_follow_a_selected_field_through_its_masked_container() {
         vec![(all, root)]
     );
 }
+
+#[test]
+fn changed_subtrees_cover_each_position_once_without_merging_identities() {
+    let mut f = Fixture::new();
+    let a = f.label(1);
+    let b = f.label(2);
+    let root = f.birth(a, &ValueShape::leaf(f.scalar));
+    let other = f.birth(b, &ValueShape::leaf(f.scalar));
+    let mut left = root.clone();
+    left.path.push(Component::Index(0));
+    let mut nested = left.clone();
+    nested.path.push(Component::Index(1));
+    let mut right = root.clone();
+    right.path.push(Component::Index(1));
+    let mut distinct = left.clone();
+    distinct.address = other.address;
+    let changed = [&left, &left, &nested, &right, &other, &distinct];
+    let roots = |entries| {
+        super::super::publication::changed_roots(entries).collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(
+        roots(changed.into_iter().collect()),
+        [&left, &right, &other, &distinct].into_iter().collect()
+    );
+    assert_eq!(
+        roots(changed.into_iter().chain([&root]).collect()),
+        [&root, &other, &distinct].into_iter().collect()
+    );
+}

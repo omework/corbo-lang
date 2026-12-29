@@ -243,6 +243,26 @@ pub struct EvolvingResourcePublisher {
     pub(super) constant_values: BTreeMap<ConstantValue, GuardId>,
     pub(super) label_slots: BTreeMap<LabelId, BTreeSet<(ActivationId, SlotId)>>,
 }
+// Position order groups a storage identity's paths lexicographically.
+// Each prefix therefore covers a contiguous run, including the prefix itself.
+pub(super) fn changed_roots<'a>(
+    positions: BTreeSet<&'a OwnershipPosition>,
+) -> impl Iterator<Item = &'a OwnershipPosition> {
+    let mut root: Option<&OwnershipPosition> = None;
+    positions.into_iter().filter(move |p| {
+        if root.is_some_and(|r| {
+            r.scope == p.scope
+                && r.owner == p.owner
+                && r.address == p.address
+                && p.path.starts_with(&r.path)
+        }) {
+            return false;
+        }
+        root = Some(*p);
+        true
+    })
+}
+
 impl EvolvingResourcePublisher {
     fn register(&mut self, position: &OwnershipPosition) {
         if self.known_positions.insert(position.clone()) {
@@ -282,18 +302,15 @@ impl EvolvingResourcePublisher {
         self.local.record(state, point, &dirty);
         let mut labels = BTreeSet::new();
         let mut regions = BTreeSet::new();
+        let mut changed_positions = BTreeSet::new();
         for change in &dirty {
             match change {
                 ResourceChange::Position(p) | ResourceChange::Structural(p, _) => {
-                    self.register(p);
-                    // A changed schema must not leave an invalid historical link
-                    // in its old region. Include affected descendants whose
-                    // presence can change when an ancestor is ended/resumed.
-                    regions.extend(self.local.region_candidates(p).cloned());
-                    for child in self.descendants.get(p).into_iter().flatten() {
-                        regions.extend(self.local.region_candidates(child).cloned());
+                    let first = changed_positions.insert(p);
+                    if first {
+                        self.register(p);
                     }
-                    if p.path.is_empty() {
+                    if first && p.path.is_empty() {
                         if let Some(LabelOrigin::Binding(symbol)) = engine
                             .ids
                             .owner_label(p.owner)
@@ -423,6 +440,13 @@ impl EvolvingResourcePublisher {
                     }
                 }
                 _ => {}
+            }
+        }
+        // Register every edit before expanding subtrees. An ancestor's
+        // inclusive index covers both new and historical descendant links.
+        for root in changed_roots(changed_positions) {
+            for position in &self.descendants[root] {
+                regions.extend(self.local.region_candidates(position).cloned());
             }
         }
         for label in labels {

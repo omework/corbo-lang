@@ -381,7 +381,10 @@ impl<'a> Lowerer<'a> {
     /// retained constructor argument. A count alone cannot keep that storage
     /// alive. Use the same rule for creation, publication and removal.
     fn tracked_element(&mut self, element: TypeId) -> Result<bool, ValidationError> {
-        if self.shape(element)?.requires_item_identity(self.types) {
+        if self
+            .shape(element)?
+            .requires_item_identity(self.types, self.shapes)
+        {
             return Ok(true);
         }
         let Some(Type::Struct { symbol, arguments }) = self.types.get(element) else {

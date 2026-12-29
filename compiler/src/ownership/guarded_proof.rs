@@ -838,7 +838,11 @@ impl GuardedBodyProof {
             }
             let summarized_mutation = match action.kind {
                 ActionKind::FinalizeElements => {
-                    let Some(crate::types::Type::Sequence(element)) = types.get(action.ty) else {
+                    let Some(
+                        crate::types::Type::Sequence(element)
+                        | crate::types::Type::Array(element, _),
+                    ) = types.get(action.ty)
+                    else {
                         return Err(ValidationError::ImplementationGap(
                             "element effect has no saved sequence type".into(),
                         ));

@@ -114,6 +114,12 @@ IDs, edges and resolved operands. It does not retain bindings, owner-stack roots
 structural trees or before/after ownership maps. Publication records changed
 resource fields; later queries retain conjunctions of their original guards.
 
+Publication registers each changed position once in a batch. For the region
+query it visits only outermost changed paths, grouped by scope, owner and
+address. The inclusive descendant index covers new and historical links.
+Every field update keeps its own guard and storage evidence. Fixed arrays
+use [one resource with partial selections](125-fixed-arrays.md#one-array-resource).
+
 Saved construction paths distinguish sibling births within one primitive.
 Invocation resources retain actual input/output identities and all construction
 witnesses. Metadata recipes must agree across every static-point visit; conditional

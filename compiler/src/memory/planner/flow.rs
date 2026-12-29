@@ -475,6 +475,48 @@ impl<'a> Frame<'a> {
                 ids,
                 &mut self.masks,
             );
+            // The initializer operands are live at entry. Their exclusive
+            // positions end at composition, but placement still needs each
+            // physical destination, even for an array that is never indexed.
+            let step = &resolved.steps[i];
+            if let Some(FlowInstruction::Bind {
+                value: ValueInit::Aggregate { ty, components },
+                ..
+            }) = step.operation.as_ref().map(|op| &op.instruction)
+                && matches!(
+                    program.types().get(*ty),
+                    Some(crate::types::Type::Array(..))
+                )
+            {
+                let namespace = resolved.bindings.points[step.before.ordinal()].namespace;
+                let mut roots = step.creations.iter().filter(|c| c.ty == *ty);
+                if let Some(root) = roots.next() {
+                    if roots.next().is_some() {
+                        return Err((
+                            step.node,
+                            missing("ambiguous array construction destination"),
+                        ));
+                    }
+                    for (&cell, source) in components {
+                        let items = self
+                            .masks
+                            .storage_at(namespace, source, step.before, step.when)
+                            .map_err(|why| {
+                                (
+                                    step.node,
+                                    missing(&format!("invalid inline operand: {why:?}")),
+                                )
+                            })?;
+                        for item in items {
+                            state
+                                .parents
+                                .entry(item.value)
+                                .or_default()
+                                .insert((root.region, cell));
+                        }
+                    }
+                }
+            }
             let occurrence = state::Occurrence {
                 program,
                 info,

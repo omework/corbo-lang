@@ -303,7 +303,9 @@ impl EvolvingFinalization {
                         when,
                         phase: Phase::EndValue,
                     });
-                    if let Some(Type::Sequence(element)) = engine.types.get(ty) {
+                    if let Some(Type::Sequence(element) | Type::Array(element, 1..)) =
+                        engine.types.get(ty)
+                    {
                         let contents = state
                             .structural_flag(&position, StructuralField::SequenceContents)
                             .map_err(invalid)?;
@@ -532,7 +534,7 @@ impl Engine<'_> {
             }
         }
         let sequence = matches!(self.types.get(ty), Some(Type::Sequence(_)));
-        if sequence {
+        if sequence || matches!(self.types.get(ty), Some(Type::Array(..))) {
             self.prune_evolving_free_children(state, &position)?;
             for component in state
                 .child_fields(&position)

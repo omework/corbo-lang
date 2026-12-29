@@ -277,3 +277,69 @@ fn a_narrowed_empty_interval_cannot_acquire_growth_authority_by_push() {
     assert_eq!(f.available(&source), f.state.guards.truth());
     assert_eq!(f.available(&root), f.state.guards.truth());
 }
+
+#[test]
+fn fixed_array_tracks_only_selected_regions_and_restores_the_parent() {
+    fn select(
+        f: &mut Fixture,
+        array: LabelId,
+        index: Option<u64>,
+        node: usize,
+    ) -> Result<OwnershipPosition, ValidationError> {
+        let selection = f.ids.fresh_selection(NodeId::new(node));
+        let mut engine = Engine::new(&mut f.ids, &f.symbols, &f.types);
+        let selected = engine.select_element_evolving(
+            &mut f.state,
+            &Region::whole(array),
+            index,
+            selection,
+            &ValueShape::leaf(f.scalar),
+        )?;
+        Ok(position(&selected))
+    }
+
+    let mut f = Fixture::new();
+    let ty = f.types.intern(Type::Array(f.scalar, 4096)).unwrap();
+    let [a, x, y] = [f.label(0), f.label(1), f.label(2)];
+    let root = f.birth(a, &ValueShape::leaf(ty));
+    assert!(f.state.child_fields(&root).is_empty());
+    assert!(matches!(
+        select(&mut f, a, Some(4096), 3),
+        Err(ValidationError::Bounds(BoundsError::OutOfBounds))
+    ));
+    let first = select(&mut f, a, Some(0), 4).unwrap();
+    let held = position(&f.acquire(
+        Region {
+            label: a,
+            path: first.path.clone(),
+        },
+        x,
+        ACQUIRE,
+    ));
+    assert_eq!(f.available(&root), f.state.guards.falsehood());
+    assert!(select(&mut f, a, Some(0), 5).is_err());
+    assert!(matches!(
+        select(&mut f, a, None, 6),
+        Err(ValidationError::UnprovenDisjointness)
+    ));
+    assert_eq!(
+        f.predecessor(&held).as_known(),
+        Some(&ConditionalTop::Owner(first))
+    );
+    let last = select(&mut f, a, Some(4095), 7).unwrap();
+    f.acquire(
+        Region {
+            label: a,
+            path: last.path,
+        },
+        y,
+        ACQUIRE,
+    );
+    assert_eq!(f.state.child_fields(&root).len(), 2);
+    f.restore(Region::whole(x));
+    assert_eq!(f.available(&root), f.state.guards.falsehood());
+    f.restore(Region::whole(y));
+    assert_eq!(f.available(&root), f.state.guards.truth());
+    let dynamic = select(&mut f, a, None, 8).unwrap();
+    assert!(matches!(dynamic.path.as_slice(), [Component::Selected(_)]));
+}
