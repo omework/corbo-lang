@@ -456,6 +456,12 @@ component_children!(PlaceExpression { base, projections });
 component_children!(FieldProjection { name });
 component_children!(IndexProjection { index });
 component_children!(ExpressionStatement { expression });
+component_children!(VariantTestExpression { value, pattern });
+component_children!(DecompositionCondition {
+    value,
+    pattern,
+    guard
+});
 component_children!(LetCondition {
     binding,
     operator,

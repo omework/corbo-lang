@@ -78,7 +78,8 @@ impl Builder {
     /// implemented by this dispatch.
     pub fn statement(&self, node: &cst::Node) -> Result<Statement> {
         let mut cursor = Cursor::new(node);
-        Ok(match node.production_name() {
+        let mut postfix = None;
+        let action = match node.production_name() {
             "instruction" => {
                 let component = cursor.next()?;
                 if matches!(
@@ -86,8 +87,7 @@ impl Builder {
                     "call" | "question_expression" | "await_expression"
                 ) {
                     let expression = self.expression(component)?;
-                    cursor.expect("SEMICOLON")?;
-                    cursor.finish()?;
+                    postfix = cursor.statement_end()?;
                     Statement::Expression(ExpressionStatement {
                         expression,
                         syntax: node.clone(),
@@ -102,8 +102,7 @@ impl Builder {
             }
             "range_instruction" => {
                 let expression = self.expression(cursor.expect("range_call")?)?;
-                cursor.expect("SEMICOLON")?;
-                cursor.finish()?;
+                postfix = cursor.statement_end()?;
                 Statement::Expression(ExpressionStatement {
                     expression,
                     syntax: node.clone(),
@@ -114,8 +113,7 @@ impl Builder {
             }
             "yield_instruction" => {
                 cursor.expect("YIELD")?;
-                cursor.expect("SEMICOLON")?;
-                cursor.finish()?;
+                postfix = cursor.statement_end()?;
                 Statement::Yield(YieldInstruction {
                     syntax: node.clone(),
                     node_id: None,
@@ -193,8 +191,7 @@ impl Builder {
                 let target = self.place(cursor.expect("assignment_target")?)?;
                 let operator = self.assignment_operator(cursor.expect("ASSIGNMENT_OPERATOR")?)?;
                 let value = self.expression(cursor.expect("assignment_value")?)?;
-                cursor.expect("SEMICOLON")?;
-                cursor.finish()?;
+                postfix = cursor.statement_end()?;
                 Statement::Assignment(Assignment {
                     target,
                     operator,
@@ -208,13 +205,13 @@ impl Builder {
             "return_instruction" | "method_return_body" => {
                 let short = node.production_name() == "method_return_body";
                 cursor.expect(if short { "COLON" } else { "RETURN" })?;
-                let value = if !short && cursor.is("SEMICOLON") {
+                let value = if !short && (cursor.is("SEMICOLON") || cursor.is("postfix_condition"))
+                {
                     None
                 } else {
                     Some(self.expression(cursor.expect("expression")?)?)
                 };
-                cursor.expect("SEMICOLON")?;
-                cursor.finish()?;
+                postfix = cursor.statement_end()?;
                 Statement::Return(ReturnInstruction {
                     value,
                     syntax: node.clone(),
@@ -226,8 +223,7 @@ impl Builder {
             "break_instruction" | "continue_instruction" => {
                 let is_break = node.production_name() == "break_instruction";
                 cursor.expect(if is_break { "BREAK" } else { "CONTINUE" })?;
-                cursor.expect("SEMICOLON")?;
-                cursor.finish()?;
+                postfix = cursor.statement_end()?;
                 if is_break {
                     Statement::Break(BreakInstruction {
                         syntax: node.clone(),
@@ -246,8 +242,7 @@ impl Builder {
             }
             "question_instruction" => {
                 let expression = self.expression(cursor.expect("question_expression")?)?;
-                cursor.expect("SEMICOLON")?;
-                cursor.finish()?;
+                postfix = cursor.statement_end()?;
                 Statement::Expression(ExpressionStatement {
                     expression,
                     syntax: node.clone(),
@@ -261,8 +256,7 @@ impl Builder {
                 cursor.expect("LEFT_PARENT")?;
                 let condition = self.expression(cursor.expect("boolean_operation")?)?;
                 cursor.expect("RIGHT_PARENT")?;
-                cursor.expect("SEMICOLON")?;
-                cursor.finish()?;
+                postfix = cursor.statement_end()?;
                 Statement::Guarantee(Box::new(GuaranteeInstruction {
                     condition,
                     syntax: node.clone(),
@@ -546,7 +540,33 @@ impl Builder {
             "struct_definition" => Statement::Struct(self.structure(node)?),
             "enum_definition" => Statement::Enum(self.enumeration(node)?),
             _ => return Err(error(node, "unsupported statement production")),
-        })
+        };
+        let Some(test) = postfix else {
+            return Ok(action);
+        };
+        let mut parts = Cursor::new(test);
+        parts.expect("IF")?;
+        let condition = Condition::Expression(self.expression(parts.expect("boolean_operation")?)?);
+        parts.finish()?;
+        // A postfix condition is the same control and lexical boundary as
+        // an if around one statement. Keep the actual CST for all three nodes.
+        Ok(Statement::If(Box::new(IfInstruction {
+            condition,
+            body: Block {
+                annotations: vec![],
+                statements: vec![action],
+                tail: None,
+                syntax: node.clone(),
+                node_id: None,
+                scope_id: None,
+                span: node.span(),
+            },
+            otherwise: None,
+            syntax: node.clone(),
+            node_id: None,
+            scope_id: None,
+            span: node.span(),
+        })))
     }
 
     /// Convert only a recognized name/self root for a place or with acquisition.
@@ -628,7 +648,27 @@ impl Builder {
         } else {
             node
         };
-        if node.production_name() == "let_condition" {
+        if node.production_name() == "decomposition_condition" {
+            let mut cursor = Cursor::new(node);
+            let value = self.expression(cursor.expect("bool_not_expression")?)?;
+            cursor.expect("IS_OPERATOR")?;
+            let pattern = self.pattern(cursor.expect("decomposition_pattern")?)?;
+            let guard = if cursor.take("SEMICOLON").is_some() {
+                Some(self.expression(cursor.expect("boolean_operation")?)?)
+            } else {
+                None
+            };
+            cursor.finish()?;
+            Ok(Condition::Decompose(Box::new(DecompositionCondition {
+                value,
+                pattern,
+                guard,
+                syntax: node.clone(),
+                node_id: None,
+                scope_id: None,
+                span: node.span(),
+            })))
+        } else if node.production_name() == "let_condition" {
             let mut cursor = Cursor::new(node);
             cursor.expect("LET")?;
             let binding = self.identifier(cursor.expect("NAME")?)?;
@@ -690,9 +730,16 @@ impl Builder {
     /// typing can handle signed minima. Pattern binding, exhaustiveness and actual
     /// payload acquisitions remain later semantic responsibilities.
     pub fn pattern(&self, node: &cst::Node) -> Result<Pattern> {
-        if node.production_name() == "variant_pattern" {
+        if matches!(
+            node.production_name(),
+            "variant_pattern" | "decomposition_pattern" | "variant_path"
+        ) {
             let mut cursor = Cursor::new(node);
-            let path = self.path(cursor.expect("variant_path")?)?;
+            let path = if node.production_name() == "variant_path" {
+                self.path(node)?
+            } else {
+                self.path(cursor.expect("variant_path")?)?
+            };
             let mut arguments = vec![];
             if cursor.take("LEFT_PARENT").is_some() {
                 arguments.push(self.pattern(cursor.expect("match_pattern")?)?);
@@ -701,7 +748,9 @@ impl Builder {
                 }
                 cursor.expect("RIGHT_PARENT")?;
             }
-            cursor.finish()?;
+            if node.production_name() != "variant_path" {
+                cursor.finish()?;
+            }
             return Ok(Pattern::Variant(VariantPattern {
                 path,
                 arguments,

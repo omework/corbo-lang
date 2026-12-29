@@ -822,6 +822,26 @@ fn control(
                     next_result: step.map(|(_, result)| result),
                 },
             );
+        } else if let Some((value, pat)) = any
+            .downcast_ref::<ast::VariantTestExpression>()
+            .map(|test| (&test.value, &test.pattern))
+            .or_else(|| {
+                any.downcast_ref::<ast::DecompositionCondition>()
+                    .map(|c| (&c.value, &c.pattern))
+            })
+        {
+            let Some(ty) = s.graph.resolve(s.inputs[&id(value)].slot, &mut s.types) else {
+                continue;
+            };
+            if !matches!(s.types.get(ty), Some(Type::Parameter { .. })) {
+                pattern(s, output, pat, ty, true)?;
+            }
+            if let Some(c) = any.downcast_ref::<ast::DecompositionCondition>()
+                && let Some(guard) = &c.guard
+            {
+                let boolean = s.builtin(ast::BuiltinTypeKind::Bool);
+                expect(s, id(guard), boolean);
+            }
         } else if let Some(m) = any.downcast_ref::<ast::MatchInstruction>() {
             let Some(ty) = s.graph.resolve(s.inputs[&id(&m.value)].slot, &mut s.types) else {
                 continue;
@@ -830,7 +850,7 @@ fn control(
                 continue;
             }
             for arm in &m.arms {
-                pattern(s, output, &arm.pattern, ty)?;
+                pattern(s, output, &arm.pattern, ty, false)?;
             }
         } else if let Some(g) = any.downcast_ref::<ast::GuaranteeInstruction>() {
             let boolean = s.builtin(ast::BuiltinTypeKind::Bool);
@@ -1165,6 +1185,7 @@ fn pattern(
     output: &mut ValueTable,
     p: &ast::Pattern,
     ty: TypeId,
+    inspection: bool,
 ) -> Result<(), (NodeId, String)> {
     let node = id(p);
     s.add_node(node, ty);
@@ -1203,6 +1224,18 @@ fn pattern(
                 .symbols()
                 .lookup_local(data.member_scope.unwrap(), name)
                 .ok_or((node, "unknown enum variant".into()))?;
+            if inspection
+                && p.path.segments.len() == 1
+                && s.program.symbol_of(node) != Some(variant)
+            {
+                return Err((
+                    node,
+                    format!(
+                        "qualify the variant as {}::{name}. Only std Option and Result allow short names",
+                        data.name
+                    ),
+                ));
+            }
             if s.program
                 .symbol_of(node)
                 .is_some_and(|bound| bound != variant)
@@ -1215,6 +1248,9 @@ fn pattern(
                 .signatures()
                 .variant(variant)
                 .ok_or((node, "pattern name is not an enum variant".into()))?;
+            if inspection && p.arguments.is_empty() {
+                return Ok(());
+            }
             if signature.payload.len() != p.arguments.len() {
                 return Err((node, "variant pattern payload arity mismatch".into()));
             }
@@ -1226,7 +1262,7 @@ fn pattern(
                 let t = env
                     .apply_inner(&mut s.types, t, &mut HashMap::new())
                     .map_err(|e| (node, e.to_string()))?;
-                pattern(s, output, p, t)?;
+                pattern(s, output, p, t, inspection)?;
             }
         }
     }

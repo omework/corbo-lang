@@ -878,6 +878,7 @@ impl<'a> Lowerer<'a> {
             ));
         }
         match e {
+            ast::Expression::VariantTest(test) => self.variant_boolean(test, ty),
             ast::Expression::AddressOf(address) => {
                 if address.location_only {
                     return Err(ValidationError::InvalidAddressOrigin);
@@ -1868,6 +1869,9 @@ impl<'a> Lowerer<'a> {
             ast::Statement::Match(m) => self.match_instruction(m)?,
             ast::Statement::With(w) => self.with_instruction(w)?,
             ast::Statement::While(w) => {
+                if let ast::Condition::Decompose(c) = &w.condition {
+                    return self.decomposition(c, &w.body, None, true);
+                }
                 if let ast::Condition::Let(c) = &w.condition {
                     return self.while_let(w, c);
                 }
@@ -2069,6 +2073,7 @@ impl<'a> Lowerer<'a> {
     ) -> Result<(), ValidationError> {
         use ast::BinaryOperatorKind::{LogicalAnd, LogicalOr};
         match e {
+            ast::Expression::VariantTest(test) => self.variant_branch(test, yes, no),
             ast::Expression::Unary(u) if u.operator.kind == ast::UnaryOperatorKind::LogicalNot => {
                 self.branch_expression(&u.operand, no, yes)
             }
@@ -2114,6 +2119,9 @@ impl<'a> Lowerer<'a> {
         Ok(())
     }
     fn if_instruction(&mut self, i: &ast::IfInstruction) -> Result<(), ValidationError> {
+        if let ast::Condition::Decompose(c) = &i.condition {
+            return self.decomposition(c, &i.body, i.otherwise.as_ref(), false);
+        }
         if let ast::Condition::Let(c) = &i.condition {
             return self.if_let(i, c);
         }

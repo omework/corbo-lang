@@ -2314,3 +2314,35 @@ fn guarantee_preserves_the_condition_and_statement_span() {
     assert_eq!(g.span, source.span());
     assert!(matches!(g.condition, Expression::Binary(_)));
 }
+
+#[test]
+fn enum_conditions_preserve_tests_and_reuse_if_for_postfix() {
+    let builder = Builder::new();
+    let Statement::If(prefix) = builder
+        .statement(&cst(
+            "if_instruction",
+            "if e is State::Ready(value); value>0 {}",
+        ))
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(matches!(prefix.condition, Condition::Decompose(c) if c.guard.is_some()));
+    let Statement::If(postfix) = builder
+        .statement(&cst(
+            "return_instruction",
+            "return 42 if e is not State::Idle;",
+        ))
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(
+        matches!(postfix.condition, Condition::Expression(Expression::VariantTest(v)) if v.negated && name(&v.value)=="e")
+    );
+    assert!(matches!(
+        postfix.body.statements.as_slice(),
+        [Statement::Return(_)]
+    ));
+    assert!(postfix.otherwise.is_none());
+}

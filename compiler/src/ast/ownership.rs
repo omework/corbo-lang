@@ -266,6 +266,8 @@ no_scope_mutation!(
     LoopInstruction,
     MatchInstruction,
     MatchArm,
+    VariantTestExpression,
+    DecompositionCondition,
     RangeExpression,
     UncheckedInstruction,
     ConditionalSection,

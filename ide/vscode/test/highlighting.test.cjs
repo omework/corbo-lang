@@ -182,3 +182,9 @@ test('every installed std source and client finishes in the root scope', () => {
     assert.ok(files.length > 0);
     for (const file of files) scan(fs.readFileSync(path.join(std, file), 'utf8'), file);
 });
+
+test('discriminant tests in guarded and postfix conditions', () => {
+    const has = scan('if event is Event::Ready(n); n > 10 { return if event is not Event::Ready; }');
+    has('is', 'keyword.operator.variant.corbo');
+    has('is not', 'keyword.operator.variant.corbo');
+});

@@ -566,3 +566,67 @@ fn guarantee_reports_non_boolean_and_proven_false_conditions() {
     }
     report("check", "const N:i64=3;fn main(){guarantee(N<2);}", "E0705");
 }
+
+#[test]
+fn variant_bindings_require_a_positive_standalone_pattern() {
+    for statement in [
+        "if e is not E::X(x) {}",
+        "if e is E::X(x) && x>1 {}",
+        "process(x) if e is E::X(x);",
+        "guarantee(e is E::X(x));",
+        "let x=1 if e is E::Y;",
+    ] {
+        report(
+            "check",
+            &format!("enum E{{X(i64),Y}} fn f(e:E){{{statement}}}"),
+            "E0102",
+        );
+    }
+    for (text, code) in [
+        ("enum E{X,Y} fn f(e:E){if e is X {}}", "E0305"),
+        (
+            "enum Other{Some(i64),None} fn f(e:Other){if e is Some(x){}}",
+            "E0305",
+        ),
+        ("enum E{X(i64),Y} fn f(e:E){if e is E::X(x,y){}}", "E0305"),
+        ("enum E{X(i64),Y} fn f(e:E){if e is E::X(x); x {}}", "E0301"),
+        (
+            "enum E{X(i64),Y} fn f(e:E){if e is E::X(x){}else{x+=1;}}",
+            "E0201",
+        ),
+        (
+            "enum E{X(i64),Y} fn f(e:E){if e is E::X(x){e=E::Y;}}",
+            "E0408",
+        ),
+        (
+            "enum E{X(i64),Y} fn f(e:read E){if e is E::X(x){x+=1;}}",
+            "E0501",
+        ),
+        (
+            "enum E{X(i64),Y} fn write(x:i64)bool{x+=1;return true;}fn f(e:E){if e is E::X(x); write(x){}}",
+            "E0501",
+        ),
+    ] {
+        report("check", text, code);
+    }
+}
+
+#[test]
+fn variant_facts_narrow_the_remaining_paths_and_expire_on_write() {
+    report(
+        "check",
+        "enum E{X,Y,Z} fn f(e:E){return if e is E::X; return if e is E::Y;guarantee(e is not E::Z);}",
+        "E0418",
+    );
+    report(
+        "check",
+        "enum E{X(i64),Y}fn f(e:E){let active=e is E::X;if active{guarantee(e is E::Y);}}",
+        "E0418",
+    );
+    report(
+        "check",
+        "enum E{X,Y,Z} fn f(e:E){guarantee(e is E::Y); e=E::Z; guarantee(e is E::Z);}",
+        "",
+    );
+    report("check", "fn f(a:bool){return if (a);}", "");
+}

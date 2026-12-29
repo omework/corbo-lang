@@ -28,6 +28,8 @@ pub enum Expression {
     TypeLayout(TypeLayoutExpression),
     /// Acquire a bounded part of the owner's storage under its enclosing type.
     Narrow(NarrowExpression),
+    /// Boolean discriminant inspection. Only a control condition can bind payloads.
+    VariantTest(Box<VariantTestExpression>),
     /// Unchecked-only formation of an actual storage address; not a source reference value.
     AddressOf(AddressOfExpression),
     /// Unchecked-only typed access to an address under the author's explicit responsibility.
@@ -789,6 +791,7 @@ component_spans!(
     FieldAccessExpression,
     IndexExpression,
     NarrowExpression,
+    VariantTestExpression,
     RangeAccessExpression,
     TupleExpression,
     ArrayExpression,
@@ -811,6 +814,7 @@ variant_spans!(Expression {
     FieldAccess,
     Index,
     Narrow,
+    VariantTest,
     RangeAccess,
     Tuple,
     Array,
@@ -917,3 +921,16 @@ pub struct UnitExpression {
     pub span: Span,
 }
 component_spans!(UnitExpression);
+
+/// The path is resolved like a variant pattern, but omitting arguments here
+/// tests just the tag. Negation reverses the two outcomes without a second read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VariantTestExpression {
+    pub value: Expression,
+    pub pattern: Pattern,
+    pub negated: bool,
+    pub syntax: crate::cst::Node,
+    pub node_id: Option<NodeId>,
+    pub scope_id: Option<ScopeId>,
+    pub span: Span,
+}

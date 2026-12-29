@@ -434,3 +434,111 @@ fn replacing_a_nested_tag_through_an_input_preserves_the_new_payload() {
         42,
     );
 }
+
+#[test]
+fn variant_inspection_as_a_value_preserves_the_active_tag() {
+    returns(
+        r#"
+        enum State { Idle, Ready(i64), Done }
+        fn ready(e: State) bool { return e is State::Ready; }
+
+        fn test(e: State) i64 {
+            let active = e is not State::Idle;
+            return 42 if active && ready(e);
+            return 0;
+        }
+
+        fn main() i64 {
+            let a = State::Ready(1);
+            let b = State::Idle;
+            return test(a) + test(b);
+        }
+    "#,
+        42,
+    );
+}
+
+#[test]
+fn variant_guard_restitutes_on_false_and_updates_the_selected_scalar_on_success() {
+    returns(
+        r#"
+        enum Event { Click(i64, i64), Close }
+        fn main() i64 {
+            let e = Event::Click(39, 2);
+            if e is Event::Click(x, _); x > 40 {
+                return 1;
+            } else {
+                guarantee(e is Event::Click);
+            }
+            if e is Event::Click(x, _); x > 10 { x += 1; }
+            if e is Event::Click(x, y) { return x + y; }
+            return 0;
+        }
+    "#,
+        42,
+    );
+}
+
+#[test]
+fn postfix_condition_precedes_arguments_return_expression_and_loop_control() {
+    returns(
+        r#"
+        fn count(n: i64) i64 { n += 1; return 100; }
+        fn add(n: i64, v: i64) { n += v; }
+        fn main() i64 {
+            let n = 0;
+            let k = 0;
+            loop {
+                n += 1;
+                continue if n == 1;
+                break if n == 4;
+                add(k, count(n)) if n == 7;
+                k += 42 if n == 3;
+            }
+            return count(k) if n != 4;
+            return k + 0;
+        }
+    "#,
+        42,
+    );
+}
+
+#[test]
+fn while_decomposition_restores_items_at_continue_and_break() {
+    returns(
+        r#"
+        enum E { X(i64), Y }
+        fn main() i64 {
+            let e = E::X(39);
+            while e is E::X(v); v < 43 {
+                v += 1;
+                continue if v == 40;
+                break if v == 42;
+            }
+            if e is E::X(w) { return w + 0; }
+            return 0;
+        }
+    "#,
+        42,
+    );
+}
+
+#[test]
+fn guard_restores_an_aggregate_before_its_owner_runs_cleanup() {
+    returns(
+        r#"
+        struct Item {
+            value: i64;
+            new() { self.value = 40; }
+            fn clean(self) { guarantee(self.value == 42); }
+        }
+        enum E { X(Item), Y }
+        fn main() i64 {
+            let e = E::X(Item::new());
+            if e is E::X(v); v.value > 10 { v.value += 2; }
+            return 42;
+        }
+    "#,
+        42,
+    );
+}

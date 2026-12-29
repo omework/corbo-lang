@@ -167,8 +167,17 @@ fn collect(
     }
     // A bare prelude constructor is also a dependency on the std root.
     // Discover it before building Program, even without an explicit use.
-    if let Some(value) = node.as_any().downcast_ref::<ast::NameExpression>()
-        && let [segment] = value.path.segments.as_slice()
+    let expression_path = node
+        .as_any()
+        .downcast_ref::<ast::NameExpression>()
+        .map(|v| &v.path)
+        .or_else(|| {
+            node.as_any()
+                .downcast_ref::<ast::VariantPattern>()
+                .map(|v| &v.path)
+        });
+    if let Some(path) = expression_path
+        && let [segment] = path.segments.as_slice()
         && crate::resolver::prelude_enum(&segment.name.text).is_some()
     {
         refs.push(vec!["std".into()]);

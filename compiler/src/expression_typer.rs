@@ -253,6 +253,11 @@ impl<'a> Session<'a> {
                 if let ast::Condition::Expression(value) = &condition.condition {
                     self.expression(value);
                 }
+            } else if let Some(condition) = any.downcast_ref::<ast::DecompositionCondition>() {
+                self.expression(&condition.value);
+                if let Some(guard) = &condition.guard {
+                    self.expression(guard);
+                }
             } else if let Some(condition) = any.downcast_ref::<ast::LetCondition>() {
                 self.expression(&condition.call);
             } else if let Some(iterator) = any.downcast_ref::<ast::ForInstruction>() {
@@ -278,6 +283,12 @@ impl<'a> Session<'a> {
         }
         let slot = self.graph.unknown();
         let kind = match expression {
+            ast::Expression::VariantTest(test) => {
+                self.expression(&test.value);
+                let boolean = self.builtin(B::Bool);
+                self.equations.push((self.graph.known(boolean), slot, node));
+                InputKind::Linked(vec![id(&test.value)])
+            }
             ast::Expression::Unit(_) => {
                 let ty = self.types.intern(crate::types::Type::Unit).unwrap();
                 self.equations.push((self.graph.known(ty), slot, node));

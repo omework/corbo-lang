@@ -2,6 +2,7 @@
 
 | Scope | Evidence |
 | --- | --- |
+| [Enum conditions](cycles/ENUM_CONDITIONS.md) | Variant identity, nested tests, read-only guards, temporary payloads, restitution, postfix evaluation order and native execution. |
 | [GUARANTEE-01](cycles/GUARANTEE.md) | Typed Boolean, static rejection, path facts, mutation invalidation, short circuit and fatal failure in native code. |
 | [Dynamic index facts](stages/74-array-partial-availability.md#dynamic-index-facts) | `cargo test --lib guarded_facts_survive` exercises transactional rollback. `cargo test --lib --test backend dynamic_indices` covers reachable comparisons, mutation, joins, loops, fields and native execution. |
 | [Compact fixed-array ownership](stages/125-fixed-arrays.md#one-array-resource) | `cargo test --lib fixed_array`, `cargo test --test packages fixed_array`, `cargo test --test diagnostics fixed_arrays` and `cargo test --test backend arrays::` cover resource counts, acquisition conflicts, stored handles, placement and native cleanup. |

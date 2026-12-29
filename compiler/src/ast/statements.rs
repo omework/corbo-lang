@@ -335,15 +335,30 @@ pub struct ExpressionStatement {
     pub span: Span,
 }
 
-/// Runtime control tests shared by if and while. A Boolean expression and a
-/// let-call variant selection have different binding behavior; preserving that
-/// choice lets later typing/lowering introduce a binding only on its valid path.
+/// A Boolean branches without binding. A let selects a call result using
+/// its initialization operator. A decomposition temporarily acquires only
+/// the named payloads on the matching path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Condition {
     /// Ordinary condition expression that typing must establish as Boolean.
     Expression(Expression),
     /// Call-result variant selection with a name scoped to the successful branch/body.
     Let(LetCondition),
+    /// Positive destructuring has a success scope shared by the guard and body.
+    Decompose(Box<DecompositionCondition>),
+}
+
+/// A single evaluation of an enum followed by structural tests. Names in the
+/// pattern are visible read-only in the optional guard and temporary in the body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecompositionCondition {
+    pub value: Expression,
+    pub pattern: Pattern,
+    pub guard: Option<Expression>,
+    pub syntax: crate::cst::Node,
+    pub node_id: Option<NodeId>,
+    pub scope_id: Option<ScopeId>,
+    pub span: Span,
 }
 
 /// Both initialization operators are valid in if/while let conditions. The builder requires an
@@ -377,7 +392,7 @@ pub struct LetCondition {
 /// reachable branch without treating if as an expression.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IfInstruction {
-    /// Boolean or let-call test that controls entry to the body.
+    /// Test that controls entry to the body and the scope of any bindings.
     pub condition: Condition,
     /// Then branch with its own lexical block and path-specific bindings.
     pub body: Block,
@@ -428,7 +443,7 @@ pub enum ElseBranch {
 /// proof of arbitrary repetition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WhileInstruction {
-    /// Repeated Boolean/let-call test, including any per-iteration acquisition.
+    /// Repeated test, including any per-iteration acquisitions.
     pub condition: Condition,
     /// Iteration scope whose ordinary exits/continue paths settle before the next test.
     pub body: Block,
@@ -844,6 +859,7 @@ component_spans!(
     IndexProjection,
     ExpressionStatement,
     LetCondition,
+    DecompositionCondition,
     GuaranteeInstruction,
     IfInstruction,
     WhileInstruction,
@@ -889,7 +905,11 @@ variant_spans!(Statement {
 variant_spans!(Binding { Name, Tuple });
 variant_spans!(OwnershipTarget { Name, SelfValue });
 variant_spans!(PlaceProjection { Field, Index });
-variant_spans!(Condition { Expression, Let });
+variant_spans!(Condition {
+    Expression,
+    Let,
+    Decompose
+});
 variant_spans!(ElseBranch { If, Block });
 variant_spans!(ForIterator { Expression, Range });
 variant_spans!(WithBinding { Whole, Partial });

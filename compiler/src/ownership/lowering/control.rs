@@ -393,9 +393,33 @@ impl Lowerer<'_> {
         }
         Ok(())
     }
-    fn bind_pattern(&mut self, p: &ast::Pattern, source: &Value) -> Result<(), ValidationError> {
+    /// Match arms keep their existing initializer. A decomposition instead
+    /// opens a temporary owner for each named position, including scalars.
+    fn bind_pattern(
+        &mut self,
+        p: &ast::Pattern,
+        source: &Value,
+        mut temporary: Option<&mut Vec<(SymbolId, Value)>>,
+    ) -> Result<(), ValidationError> {
         match p {
-            ast::Pattern::Binding(b) => self.bind_name(&b.name, source.clone())?,
+            ast::Pattern::Binding(b) => {
+                if let Some(selected) = temporary {
+                    let symbol = self.declared(id(b))?;
+                    let owner = self.bind(
+                        id(b),
+                        LabelOrigin::Binding(symbol),
+                        ValueInit::Acquire {
+                            source: source.place.clone(),
+                            contract: TEMP,
+                        },
+                        source.ty,
+                    );
+                    self.declare_place(symbol, owner.place.clone());
+                    selected.push((symbol, owner));
+                } else {
+                    self.bind_name(&b.name, source.clone())?;
+                }
+            }
             ast::Pattern::Variant(v) => {
                 let tag = self
                     .value_table()
@@ -410,13 +434,144 @@ impl Lowerer<'_> {
                         ty,
                         owned: false,
                     };
-                    self.bind_pattern(p, &child)?;
+                    self.bind_pattern(p, &child, temporary.as_deref_mut())?;
                 }
             }
             _ => {}
         }
         Ok(())
     }
+    /// Reuse the same discriminant test for a branch and a first-class bool.
+    /// A temporary scrutinee ends on either edge before the next instruction.
+    pub(super) fn variant_branch(
+        &mut self,
+        test: &ast::VariantTestExpression,
+        yes: BlockId,
+        no: BlockId,
+    ) -> Result<(), ValidationError> {
+        let n = id(test);
+        let source = self.expr(&test.value)?;
+        let (yes, no) = if test.negated { (no, yes) } else { (yes, no) };
+        if !source.owned {
+            return self.test_pattern(&test.pattern, &source, yes, no);
+        }
+        let hit = self.block(n);
+        let miss = self.block(n);
+        self.test_pattern(&test.pattern, &source, hit, miss)?;
+        for (edge, target) in [(hit, yes), (miss, no)] {
+            self.current = Some(edge);
+            self.emit(n, FlowInstruction::Finalize(source.place.clone()));
+            self.end(Terminator::Jump(Edge::direct(target)));
+        }
+        Ok(())
+    }
+
+    pub(super) fn variant_boolean(
+        &mut self,
+        test: &ast::VariantTestExpression,
+        ty: TypeId,
+    ) -> Result<Value, ValidationError> {
+        let n = id(test);
+        let yes = self.block(n);
+        let no = self.block(n);
+        let join = self.block(n);
+        self.variant_branch(test, yes, no)?;
+        let slot = self.slot();
+        let shape = self.shape(ty)?;
+        for (block, bit) in [(yes, true), (no, false)] {
+            self.current = Some(block);
+            self.emit(
+                n,
+                FlowInstruction::Bind {
+                    slot,
+                    origin: LabelOrigin::Temporary(n),
+                    value: ValueInit::Boolean(shape.clone(), bit),
+                },
+            );
+            self.end(Terminator::Jump(Edge::direct(join)));
+        }
+        self.current = Some(join);
+        Ok(Value {
+            place: Place::whole(slot),
+            ty,
+            owned: true,
+        })
+    }
+
+    /// The condition scope owns the scrutinee temporary and all bindings.
+    /// Every candidate tag is checked before the first acquisition. Ordinary
+    /// edge unwinding restores the payloads on failure, continue and break.
+    pub(super) fn decomposition(
+        &mut self,
+        c: &ast::DecompositionCondition,
+        body: &ast::Block,
+        otherwise: Option<&ast::ElseBranch>,
+        repeat: bool,
+    ) -> Result<(), ValidationError> {
+        let n = id(c);
+        let prior = self.env.clone();
+        let join = self.block(n);
+        let next = if repeat {
+            let header = self.block(n);
+            self.end(Terminator::Jump(Edge::direct(header)));
+            self.current = Some(header);
+            self.loops.push(LoopTarget {
+                next: header,
+                end: join,
+                depth: self.depth,
+            });
+            header
+        } else {
+            join
+        };
+        let scope = self.opened(n)?;
+        self.emit(n, FlowInstruction::EnterScope(scope));
+        self.depth += 1;
+        let value = self.expr(&c.value)?;
+        let matched = self.block(n);
+        let rejected = self.block(n);
+        self.test_pattern(&c.pattern, &value, matched, rejected)?;
+        self.current = Some(matched);
+        let mut selected = Vec::new();
+        self.bind_pattern(&c.pattern, &value, Some(&mut selected))?;
+        if let Some(guard) = &c.guard {
+            let mut reads = vec![];
+            for (symbol, owner) in &selected {
+                let read = self.acquire(n, owner.clone(), ParameterContract { read: true, ..TEMP });
+                self.env.insert(*symbol, read.place.clone());
+                reads.push(read.place);
+            }
+            let accepted = self.block(n);
+            self.branch_expression(guard, accepted, rejected)?;
+            self.current = Some(accepted);
+            for place in reads.into_iter().rev() {
+                self.emit(n, FlowInstruction::Finalize(place));
+            }
+            for (symbol, owner) in selected {
+                self.env.insert(symbol, owner.place);
+            }
+        }
+        self.body(body, false)?;
+        self.emit(n, FlowInstruction::LeaveScope { carry: None });
+        self.end(Terminator::Jump(Edge::direct(next)));
+        self.depth -= 1;
+        self.env = prior;
+        if repeat {
+            self.loops.pop();
+        }
+        self.current = Some(rejected);
+        self.emit(n, FlowInstruction::LeaveScope { carry: None });
+        if let Some(other) = otherwise {
+            match other {
+                ast::ElseBranch::Block(b) => self.body(b, false)?,
+                ast::ElseBranch::If(i) => self.if_instruction(i)?,
+            }
+        }
+        self.end(Terminator::Jump(Edge::direct(join)));
+        self.current = Some(join);
+        Ok(())
+    }
+
     pub(super) fn match_instruction(
         &mut self,
         m: &ast::MatchInstruction,
@@ -438,7 +593,7 @@ impl Lowerer<'_> {
             let scope = self.opened(id(arm))?;
             self.emit(n, FlowInstruction::EnterScope(scope));
             self.depth += 1;
-            self.bind_pattern(&arm.pattern, &value)?;
+            self.bind_pattern(&arm.pattern, &value, None)?;
             self.body(&arm.body, false)?;
             self.emit(n, FlowInstruction::LeaveScope { carry: None });
             self.depth -= 1;

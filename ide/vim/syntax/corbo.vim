@@ -10,6 +10,7 @@ syntax keyword corboModifier mut move const
 syntax keyword corboAsync async
 syntax keyword corboAwait await
 syntax keyword corboConditional if else match
+syntax match corboConditional /\<is\%(\s\+not\)\?\>\ze\s\+[A-Z]/
 syntax keyword corboRepeat loop while for in
 syntax keyword corboControl break continue return guarantee yield
 syntax keyword corboCast as

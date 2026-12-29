@@ -47,6 +47,15 @@ Duplicate/unsupported options fail. `-o` belongs to build/emission, `--watch` to
 check, and `--cxx EXECUTABLE` to build. `--help` and `--version` are supported.
 Status and diagnostics use stderr. `emit-cpp` without `-o` writes only C++ to stdout.
 
+The final human-readable status line includes the elapsed time for one
+compilation attempt, in milliseconds below one second and seconds otherwise.
+The clock covers the requested pipeline through output publication, including
+native compilation and linking for a build. On failure it stops at the failing
+stage and the status follows the diagnostics. Each watch refresh starts a
+new timer and reports before the next watch prompt. Waiting for changes and
+debouncing saves do not count. JSON diagnostics have no timing suffix.
+Set CORBO_TIMINGS=1 for the separate stage breakdown.
+
 ## Manifest and dependency identities
 
 The parser implements the reference's small, strict single-line TOML dialect,

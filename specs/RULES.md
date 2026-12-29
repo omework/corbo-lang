@@ -328,6 +328,49 @@ nothing. A contract selecting `[i % 2]` must account for the fact that
 eventually restore that position. Use a collection operation such as
 `drop_last()` to destroy an element in place.
 
+### Inspecting and decomposing an enum
+
+Use `is` and `is not` to test the active variant. The result is a Boolean.
+A test without parentheses reads only the discriminant, even for a variant
+with a payload. Qualify variants with their enum type, as in
+`command is Command::Add`. Only the standard `Option` and `Result` variants
+allow the short names `Some`, `None`, `Ok` and `Err`. This applies at every
+level of a nested pattern.
+
+`if` and `while` also accept positive decomposition. Match every discriminant
+before temporarily acquiring any named payload. Parentheses require the
+declared payload count. A wildcard `_` leaves its payload untouched.
+A semicolon separates the pattern from an optional Boolean guard.
+
+```corbo
+if result is Some(Ok(value)); value > 10 {
+    print(value);
+}
+```
+
+The guard can only read the extracted values. Success opens the body with
+ordinary temporary access subject to the source's restrictions. A failed
+guard restores the acquisitions before the alternative runs. Every exit from
+the body restores them as well. A loop evaluates its source once per test.
+`if let` and `while let` retain their existing initialization rules.
+
+Only a standalone positive pattern condition can bind names. Use the guard
+for additional logic. Boolean composition, negated tests, `guarantee` and
+postfix conditions cannot introduce bindings.
+
+```corbo
+return if result is None;
+continue if state is State::Idle;
+break if finished;
+counter += 1 if enabled;
+process(value) if ready;
+```
+
+A postfix condition executes before the instruction, including its arguments
+or return expression. It cannot conditionally declare a binding. Enum tests
+refine the possible active variants on each successor. Writes that can change
+the discriminant invalidate that evidence.
+
 ### Establishing a fact with `guarantee`
 
 Use `guarantee(condition);` when continuing would be a programming error

@@ -258,6 +258,10 @@
           "match": "\\buse\\b"
         },
         {
+          "name": "keyword.operator.variant.corbo",
+          "match": "\\bis(?:\\s+not)?\\b(?=\\s+[A-Z])"
+        },
+        {
           "name": "keyword.control.corbo",
           "match": "\\b(?:if|else|match|loop|while|for|in|break|continue|return|guarantee|yield|await|with|unchecked)\\b"
         }

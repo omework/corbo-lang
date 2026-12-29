@@ -145,6 +145,7 @@ tracks the platform and external dependency checks separately.
 - [x] Validate expressions, assignments and function calls.
 - [x] Resolve constant array lengths and infer one item type for all array positions.
 - [x] Evaluate compile-time constants and validate supported annotations.
+- [x] [Enum conditions](../docs/cycles/ENUM_CONDITIONS.md) through native execution. Boolean `is` and `is not`, guarded `if` and `while` decomposition, temporary payloads and postfix conditions.
 - [x] [`guarantee(condition);`](../docs/stages/34-ownership-flow.md#guarantee) through native execution, with static contradiction diagnostics and fatal dynamic failure.
 - [x] Validate control flow and return types.
 - [ ] Build and publish the shared `ShapeTable` at the end of type resolution for ownership validation and memory planning. [Approved for this loop](../docs/stages/30-type-analysis.md#shared-type-shapes).

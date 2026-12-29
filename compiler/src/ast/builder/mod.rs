@@ -137,7 +137,9 @@ impl Builder {
             | "TYPE_U8" | "TYPE_U16" | "TYPE_U32" | "TYPE_U64" | "TYPE_USIZE" | "TYPE_I8"
             | "TYPE_I16" | "TYPE_I32" | "TYPE_I64" | "TYPE_ISIZE" | "TYPE_F32" | "TYPE_F64"
             | "TYPE_BOOL" | "TYPE_CHAR" | "TYPE_STR" => Node::Type(self.ty(node)?),
-            "match_pattern" | "variant_pattern" => Node::Pattern(self.pattern(node)?),
+            "match_pattern" | "variant_pattern" | "decomposition_pattern" => {
+                Node::Pattern(self.pattern(node)?)
+            }
             _ => Node::Expression(self.expression(node)?),
         })
     }
@@ -303,6 +305,15 @@ impl<'a> Cursor<'a> {
             Err(error(node, format!("expected {spelling:?}")))
         }
     }
+    /// A conditional suffix belongs to the whole action. Consume it before
+    /// checking the terminator so the builder can wrap the finished action once.
+    fn statement_end(mut self) -> Result<Option<&'a cst::Node>> {
+        let condition = self.take("postfix_condition");
+        self.expect("SEMICOLON")?;
+        self.finish()?;
+        Ok(condition)
+    }
+
     /// Require complete consumption of this CST component after a typed conversion.
     /// Unexpected trailing children are diagnosed at their own span instead of being
     /// ignored, preventing superficially valid prefixes from becoming successful ASTs.

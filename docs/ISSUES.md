@@ -4,6 +4,41 @@ Statuses distinguish verified fixes, open implementation gaps and deliberately
 deferred design. A passing frontend check is not a native execution claim. Each
 entry records the affected shared stage; no feature-specific compiler path is a fix.
 
+## Enum tests and cleanup metadata
+
+Resolved for builtin leaves. In `let active = e is not State::Idle;`
+followed by a mutable call on `e`, backend lowering could request a
+cleanup witness for the integer inside `State::Ready(i64)` and stop
+with E0802. A builtin leaf with no cleanup has no cleanup decision.
+The backend still requires evidence for fields with finalizers.
+See [enum conditions](cycles/ENUM_CONDITIONS.md).
+
+## Whole-parameter replacement of a payload-bearing enum
+
+Open in native placement and call lowering. The following independent
+reproducer uses ordinary `match`.
+
+```corbo
+enum E { X(i64), Y }
+fn set(e: E) { e = E::Y; }
+fn inspect(e: E) i64 {
+    set(e);
+    match e {
+        E::X(_) => { return 1; },
+        E::Y => { return 42; }
+    }
+}
+fn main() i64 { return inspect(E::X(2)); }
+```
+
+The native program returns 1. The callee rebinds its local parameter
+slot to the replacement. Its caller still sees the previous tag. This
+also affects subsequent `is` tests. The expected result is 42.
+A replacement needs a valid destination through restitution. Copying
+only the tag would lose a replacement payload. Mutating a selected
+payload in place, changing a payload-free tag and replacing a local
+variable are distinct operations with working examples.
+
 ## Contradictory guarantees could reach native execution
 
 Resolved in [Stage 34](stages/34-ownership-flow.md#guarantee). A fresh

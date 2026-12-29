@@ -455,6 +455,9 @@ impl Pass {
                     }
                 }
             }
+        } else if let Some(test) = value.downcast_ref::<ast::VariantTestExpression>() {
+            self.visit(test.value.as_component(), scope);
+            self.pattern(&test.pattern, scope, true);
         } else if let Some(name) = value.downcast_ref::<ast::NameExpression>() {
             self.name(name, scope);
         } else if let Some(ty) = value.downcast_ref::<ast::NamedType>() {
@@ -506,7 +509,7 @@ impl Pass {
             self.visit(&instruction.body, body_scope);
         } else if let Some(arm) = value.downcast_ref::<ast::MatchArm>() {
             let arm_scope = self.new_scope_for(id(arm), scope);
-            self.pattern(&arm.pattern, arm_scope);
+            self.pattern(&arm.pattern, arm_scope, false);
             self.visit(&arm.body, arm_scope);
         } else if let Some(extension) = value.downcast_ref::<ast::PrimitiveExtension>() {
             self.extension(extension, scope);
@@ -706,6 +709,16 @@ impl Pass {
                 self.visit(expression.as_component(), scope);
                 scope
             }
+            ast::Condition::Decompose(c) => {
+                self.mark(&**c, scope);
+                self.visit(c.value.as_component(), scope);
+                let selected = self.new_scope_for(id(&**c), scope);
+                self.pattern(&c.pattern, selected, true);
+                if let Some(guard) = &c.guard {
+                    self.visit(guard.as_component(), selected);
+                }
+                selected
+            }
             ast::Condition::Let(condition) => {
                 self.mark(condition, scope);
                 self.mark_only(&condition.operator, scope);
@@ -723,7 +736,7 @@ impl Pass {
         }
     }
 
-    fn pattern(&mut self, pattern: &ast::Pattern, scope: ScopeId) {
+    fn pattern(&mut self, pattern: &ast::Pattern, scope: ScopeId, inspection: bool) {
         self.mark_only(pattern.as_component(), scope);
         match pattern {
             ast::Pattern::Binding(binding) => {
@@ -744,9 +757,21 @@ impl Pass {
                             });
                         }
                     }
+                } else if inspection
+                    && let [segment] = variant.path.segments.as_slice()
+                    && let Some(symbol) = self.prelude_variant(&segment.name.text, scope)
+                {
+                    for node in [
+                        id(&segment.name),
+                        id(segment),
+                        id(&variant.path),
+                        id(variant),
+                    ] {
+                        self.resolutions.bind(node, symbol);
+                    }
                 }
                 for pattern in &variant.arguments {
-                    self.pattern(pattern, scope);
+                    self.pattern(pattern, scope, inspection);
                 }
             }
             _ => {}

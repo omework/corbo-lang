@@ -3,11 +3,20 @@
 use super::*;
 use crate::ownership::{MetadataMode, MetadataSelection};
 impl Lowerer<'_> {
-    fn stores_metadata(target: &Place) -> bool {
-        !target
-            .fields
-            .last()
-            .is_some_and(|field| field.sequence.as_ref().is_some_and(|s| s.raw))
+    fn stores_metadata(&self, target: &Place) -> bool {
+        let Some(field) = target.fields.last() else {
+            return true;
+        };
+        if field.sequence.as_ref().is_some_and(|s| s.raw) {
+            return false;
+        }
+        // A mutable call may change which variant is active. A leaf without
+        // finalization has no cleanup choice to transport across that call.
+        let effects = self.program.ownership().unwrap().effects();
+        !matches!(
+            self.program.types().get(field.ty),
+            Some(Type::Builtin(_) | Type::Unit)
+        ) || effects.cleanup(field.ty).is_some()
     }
     pub(super) fn metadata_mode(&self, mode: &MetadataMode) -> Result<Disposition, Error> {
         match mode {
@@ -41,7 +50,7 @@ impl Lowerer<'_> {
             let Ok((target, guards)) = self.guarded_place(&value.place, types) else {
                 continue;
             };
-            if !Self::stores_metadata(&target) {
+            if !self.stores_metadata(&target) {
                 continue;
             }
             let mode =
@@ -74,7 +83,7 @@ impl Lowerer<'_> {
             let Ok((target, guards)) = self.guarded_place(&resource.target, types) else {
                 continue;
             };
-            if !Self::stores_metadata(&target) {
+            if !self.stores_metadata(&target) {
                 continue;
             }
             let mode = match &resource.selection {

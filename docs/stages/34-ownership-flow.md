@@ -234,3 +234,45 @@ instruction state roots or create a second predicate domain in the kernel.
 Return annotations no longer carry conditional `when` clauses; this shared
 entry resource remains needed by call proof bindings. Stage 83 records the
 unfinished public-contract caller-enforcement boundary.
+
+## Enum conditions and temporary payloads
+
+The [language rules](../../specs/RULES.md#inspecting-and-decomposing-an-enum)
+distinguish a Boolean test, a positive decomposition and an existing
+`if let` or `while let` initializer.
+
+1. The grammar puts `is` and `is not` at comparison precedence. A
+   `VariantTestExpression` carries the evaluated expression, variant path
+   and polarity. A `DecompositionCondition` carries the expression, a
+   payload pattern and an optional guard. Postfix syntax builds an ordinary
+   `IfInstruction` containing the original action in a one-statement block.
+   Its condition dominates every effect of that action. The grammar excludes
+   a bare `if` at the head of a reference expression so `return if (x);`
+   has one CST.
+2. Package discovery includes short standard variant paths. Resolution
+   records the expected declaration identity. Typing checks the owner,
+   substitutes concrete payload types and requires the guard to be Boolean.
+   The short-name exception depends on the standard declaration identity.
+   User enums spelling a variant `Some` must still qualify it. The source
+   resolves before introducing bindings. Only the guard and success body
+   see those bindings.
+3. `variant_branch` uses the ordinary `TestAlternative` terminator.
+   Negation exchanges the two edges. When a value is needed,
+   `variant_boolean` joins two constant Boolean initializers for one slot.
+   The evolving state retains the reachable alternatives on each edge.
+   Exclusions accumulate until a write invalidates them. A Boolean test
+   of a temporary finalizes that temporary on both edges.
+4. `decomposition` opens a condition scope and evaluates its source once.
+   `test_pattern` checks the entire nested pattern before `bind_pattern`
+   emits a temporary acquisition for each named payload. This includes
+   scalar payloads. Wildcards introduce no owner. The guard sees an
+   additional read acquisition of each selected position. On success
+   these read acquisitions end in reverse order before the body runs.
+   The source's own read restrictions remain in force.
+5. Mismatch and guard failure leave the condition scope before the
+   alternative. A loop back edge re-enters the header with new bindings.
+   Ordinary scope exits handle return, break, continue, and cleanup.
+   Suspension preserves the selected owners and the current read phase.
+
+See [native lowering](57-enum-backend.md#enum-conditions) and the
+[verification report](../cycles/ENUM_CONDITIONS.md).

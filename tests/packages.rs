@@ -45,6 +45,33 @@ impl Drop for Temp {
 fn success(o: Output) {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
 }
+fn assert_timed_status(stderr: &str, prefix: &str) {
+    let line = stderr.lines().last().expect("expected compiler status");
+    let (status, elapsed) = line.rsplit_once(" (").expect(line);
+    assert!(status.starts_with(prefix), "{line}");
+    let value = elapsed
+        .strip_suffix(" ms)")
+        .or_else(|| elapsed.strip_suffix(" s)"))
+        .expect(line);
+    assert!(value.parse::<f64>().unwrap() >= 0.0, "{line}");
+}
+
+#[test]
+fn compilation_status_reports_time_after_success_and_early_failure() {
+    let t = Temp::new();
+    t.write("main.crb", "fn main(){}");
+    let checked = t.run(&["check", "main.crb"]);
+    assert_timed_status(&String::from_utf8_lossy(&checked.stderr), "Finished check:");
+    success(checked);
+    let json = t.run(&["check", "main.crb", "--error-format", "json"]);
+    assert_eq!(json.stderr, b"[]\n");
+    success(json);
+    t.write("file", "not a directory");
+    let failed = t.run(&["check", "main.crb", "--dump-stages", "file/stages"]);
+    assert!(!failed.status.success());
+    assert_timed_status(&String::from_utf8_lossy(&failed.stderr), "check failed");
+}
+
 fn timing_stages(stderr: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(stderr);
     let mut pending = std::collections::BTreeMap::new();
@@ -250,6 +277,10 @@ fn pipeline_timings_are_opt_in_and_preserve_emitted_cpp_and_failure_boundaries()
         .unwrap();
     assert!(plain.status.success());
     assert!(timing_stages(&plain.stderr).is_empty());
+    assert_timed_status(
+        &String::from_utf8_lossy(&plain.stderr),
+        "Emitted C++ to stdout",
+    );
     let details = |stderr: &[u8]| {
         String::from_utf8_lossy(stderr)
             .lines()
@@ -324,6 +355,7 @@ fn pipeline_timings_are_opt_in_and_preserve_emitted_cpp_and_failure_boundaries()
         .output()
         .unwrap();
     assert!(!bad.status.success());
+    assert_timed_status(&String::from_utf8_lossy(&bad.stderr), "build failed");
     let stages = timing_stages(&bad.stderr);
     assert!(stages.iter().any(|name| name == "symbols"));
     assert!(
@@ -356,6 +388,7 @@ fn pipeline_timings_cover_native_units_and_linking_without_changing_execution() 
         "{}",
         String::from_utf8_lossy(&built.stderr)
     );
+    assert_timed_status(&String::from_utf8_lossy(&built.stderr), "Built main");
     let stages = timing_stages(&built.stderr);
     for name in [
         "native",
@@ -613,8 +646,10 @@ fn standalone_watch_recovers_from_errors_atomic_saves_and_deletion() {
     let mut w = Watch::start(&t, &["check", "--watch", "single.crb"]);
     let initial = w.pass();
     assert!(initial.contains("syntax"), "{initial}");
+    assert_timed_status(initial.split_once("Watching ").unwrap().0, "check failed");
     t.write("single.crb", "fn main(){}");
-    assert!(w.pass().contains("Finished check"));
+    let fixed = w.pass();
+    assert_timed_status(fixed.split_once("Watching ").unwrap().0, "Finished check:");
     t.write("unrelated.crb", "bad syntax");
     w.quiet();
     t.write("replacement.tmp", "fn main()i64{return unknown;}");
@@ -4004,4 +4039,80 @@ mod lifecycle {
         );
         reject(&t, "only std");
     }
+}
+
+fn run_enum_conditions(source: &str) {
+    let t = Temp::new();
+    let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("stdlib/src");
+    t.write("package.toml", "[package]\nname='app'");
+    t.write("src/main.crb", source);
+    success(
+        t.command()
+            .env("CORBO_STDLIB_DIR", stdlib)
+            .args(["build", ".", "-o", "conditions"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        Command::new(t.0.join("conditions"))
+            .status()
+            .unwrap()
+            .code(),
+        Some(42)
+    );
+}
+
+#[test]
+fn std_conditions_match_nested_tags_before_guards_and_evaluate_loop_sources_once() {
+    run_enum_conditions(
+        r#"
+use std::{Option,Result};
+fn count(n:i64) bool { n+=1; return true; }
+fn score(e:Option<Result<i64,i64>>, n:i64) i64 {
+    if e is Some(Ok(x)); count(n) && x>10 { return x+0; }
+    return 0;
+}
+fn step(n:i64) Option<i64> {
+    n+=1;
+    return None if n>3;
+    return Some(n+0);
+}
+fn main() i64 {
+    let n=0;
+    let a:Option<Result<i64,i64>>=Some(Ok(41));
+    let b:Option<Result<i64,i64>>=Some(Err(10));
+    let c:Option<Result<i64,i64>>=None;
+    let r=score(a,n)+score(b,n)+score(c,n);
+    let i=0;
+    let sum=0;
+    while step(i) is Some(v); v<3 { sum+=v; }
+    guarantee(i==3 && sum==3);
+    return r+n;
+}
+"#,
+    );
+}
+
+#[test]
+fn std_conditions_suspend_during_a_guard_and_resume_before_mutable_access() {
+    run_enum_conditions(
+        r#"
+use std::babi;
+enum E { X(i64), Y }
+async fn enabled(v: read i64) bool {
+    yield if v > 1;
+    return v > 0;
+}
+async fn bump(v: i64) { v += 2; }
+async fn run() i64 {
+    let e = E::X(40);
+    if e is E::X(v); enabled(v).await {
+        bump(v).await if v == 40;
+    }
+    if e is E::X(v) { return v + 0; }
+    return 1;
+}
+fn main() i64 { let task = babi::spawn(run()); return task.join(); }
+"#,
+    );
 }

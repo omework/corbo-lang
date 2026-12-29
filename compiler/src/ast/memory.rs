@@ -159,6 +159,8 @@ inert!(
     LoopInstruction,
     MatchInstruction,
     MatchArm,
+    VariantTestExpression,
+    DecompositionCondition,
     RangeExpression,
     UncheckedInstruction,
     ConditionalSection,

@@ -238,6 +238,36 @@ fn main() i64 {
 }
 ```
 
+### Tester une variante avant d’acquérir son contenu
+
+`is not` vérifie la variante. Le `return` conditionnel quitte immédiatement `adjust` pour `Reset`. Pour `Add`, la garde après `;` peut lire `amount`. Seul le corps du bloc peut le modifier. À la fin du bloc, la commande récupère le montant mis à jour.
+
+<!-- corbo guarded-enum exit=42 -->
+```rust
+enum Command {
+    Add(i64),
+    Reset,
+}
+
+fn adjust(command: Command) {
+    return if command is not Command::Add;
+
+    if command is Command::Add(amount); amount > 0 {
+        amount += 2;
+    }
+}
+
+fn main() i64 {
+    let command = Command::Add(40);
+    adjust(command);
+
+    if command is Command::Add(amount) {
+        let result = amount;
+        return result;
+    }
+    return 0;
+}
+```
 ## Absence et erreurs
 
 ### Extraire une valeur facultative

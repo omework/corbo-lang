@@ -236,6 +236,36 @@ fn main() i64 {
 }
 ```
 
+### Test a variant before acquiring its payload
+
+`is not` checks the tag. The postfix `return` skips the rest of `adjust` for `Reset`. For `Add`, the guard after `;` can read `amount`. Only the body can change it. When the block ends, the command gets its updated payload back.
+
+<!-- corbo guarded-enum exit=42 -->
+```rust
+enum Command {
+    Add(i64),
+    Reset,
+}
+
+fn adjust(command: Command) {
+    return if command is not Command::Add;
+
+    if command is Command::Add(amount); amount > 0 {
+        amount += 2;
+    }
+}
+
+fn main() i64 {
+    let command = Command::Add(40);
+    adjust(command);
+
+    if command is Command::Add(amount) {
+        let result = amount;
+        return result;
+    }
+    return 0;
+}
+```
 ## Absence and errors
 
 ### Extract an optional value

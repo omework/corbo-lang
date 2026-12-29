@@ -389,6 +389,20 @@ impl Builder {
         let first = cursor.next()?;
         let mut span = first.span();
         let mut left = self.expression(first)?;
+        if cursor.take("IS_OPERATOR").is_some() {
+            let negated = cursor.take("NOT_WORD").is_some();
+            let pattern = self.pattern(cursor.expect("variant_path")?)?;
+            cursor.finish()?;
+            return Ok(Expression::VariantTest(Box::new(VariantTestExpression {
+                value: left,
+                pattern,
+                negated,
+                syntax: node.clone(),
+                node_id: None,
+                scope_id: None,
+                span: node.span(),
+            })));
+        }
         while let Some(operator) = cursor.peek() {
             cursor.next()?;
             let kind = match text(operator).as_str() {

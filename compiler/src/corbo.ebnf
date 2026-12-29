@@ -865,7 +865,7 @@ deref_expression
             | LEFT_PARENT, expression, RIGHT_PARENT );
 
 reference_expression
-    = ( ( (NAME - (RESERVED_NAME | "self")), [ method_type_arguments ] | SPECIALIZED_STRUCT
+    = ( ( (NAME - (RESERVED_NAME | "self" | "if")), [ method_type_arguments ] | SPECIALIZED_STRUCT
         | UNDERSCORED_CONST_NAME ),
         { DOUBLE_COLON, ( (NAME - RESERVED_NAME), [ method_type_arguments ] | NEW | SPECIALIZED_STRUCT
           | UNDERSCORED_CONST_NAME ) }
@@ -890,7 +890,7 @@ range_call
     = reference_expression, [ call_arguments ], range_access;
 
 range_instruction
-    = range_call, SEMICOLON;
+    = range_call, [ postfix_condition ], SEMICOLON;
 
 call_target
     = reference_expression | indexed_call_target;
@@ -991,9 +991,15 @@ bool_not_expression
     = EXCLAMATION, bool_not_expression
     | arithmetical_operation;
 
+IS_OPERATOR
+    = "is";
+
+NOT_WORD
+    = "not";
+
 relational_expression
     = bool_not_expression,
-      [ RELATIONAL_OPERATOR, bool_not_expression ];
+      [ ( RELATIONAL_OPERATOR, bool_not_expression | IS_OPERATOR, [ NOT_WORD ], variant_path ) ];
 
 equality_expression
     = relational_expression,
@@ -1070,7 +1076,7 @@ call
     = call_target, call_arguments;
 
 assignment
-    = assignment_target, ASSIGNMENT_OPERATOR, assignment_value, SEMICOLON;
+    = assignment_target, ASSIGNMENT_OPERATOR, assignment_value, [ postfix_condition ], SEMICOLON;
 
 with_instruction
     = WITH, LEFT_PARENT, WITH_PARAM, { COMMA, WITH_PARAM }, RIGHT_PARENT, bloc;
@@ -1081,12 +1087,22 @@ unchecked_instruction
 let_condition
     = LET, (NAME - RESERVED_NAME), INITIALIZATION_OPERATOR, ( call | range_call );
 
+decomposition_pattern
+    = variant_path, LEFT_PARENT, match_pattern, { COMMA, match_pattern }, RIGHT_PARENT;
+
+decomposition_condition
+    = bool_not_expression, IS_OPERATOR, decomposition_pattern, [ SEMICOLON, boolean_operation ];
+
 control_condition
     = boolean_operation
+    | decomposition_condition
     | let_condition;
 
+postfix_condition
+    = IF, boolean_operation;
+
 guarantee_instruction
-    = GUARANTEE, LEFT_PARENT, boolean_operation, RIGHT_PARENT, SEMICOLON;
+    = GUARANTEE, LEFT_PARENT, boolean_operation, RIGHT_PARENT, [ postfix_condition ], SEMICOLON;
 
 if_instruction
     = IF, control_condition, bloc,
@@ -1132,19 +1148,19 @@ variant_value
     = variant_path;
 
 break_instruction
-    = BREAK, SEMICOLON;
+    = BREAK, [ postfix_condition ], SEMICOLON;
 
 continue_instruction
-    = CONTINUE, SEMICOLON;
+    = CONTINUE, [ postfix_condition ], SEMICOLON;
 
 yield_instruction
-    = YIELD, SEMICOLON;
+    = YIELD, [ postfix_condition ], SEMICOLON;
 
 return_instruction
-    = RETURN, [ expression ], SEMICOLON;
+    = RETURN, [ expression ], [ postfix_condition ], SEMICOLON;
 
 question_instruction
-    = question_expression, SEMICOLON;
+    = question_expression, [ postfix_condition ], SEMICOLON;
 
 instruction
     = var_declaration
@@ -1165,9 +1181,9 @@ instruction
     | with_instruction
     | unchecked_instruction
     | native_instruction
-    | call, SEMICOLON
+    | call, [ postfix_condition ], SEMICOLON
     | range_instruction
-    | await_expression, SEMICOLON
+    | await_expression, [ postfix_condition ], SEMICOLON
     | struct_definition
     | enum_definition;
 

@@ -44,6 +44,18 @@ impl Diagnostic {
             let Some(node) = p.node(n) else { continue };
             let any = node.as_any();
             if matches!(code, E0301 | E0305)
+                && let Some(condition) = any.downcast_ref::<ast::DecompositionCondition>()
+                && condition.guard.as_ref().and_then(|expr| expr.node_id()) == Some(e.node_id)
+            {
+                d.message = "a pattern guard must have type bool".into();
+                d.help("Use a Boolean expression after the semicolon, for example value > 10.");
+                break;
+            }
+            if code == E0305 && any.is::<ast::VariantPattern>() {
+                d.help("Use Enum::Variant with the declared payloads. Only standard Option and Result allow short variant names in an is condition.");
+                break;
+            }
+            if matches!(code, E0301 | E0305)
                 && let Some(g) = any.downcast_ref::<ast::GuaranteeInstruction>()
                 && g.condition.node_id() == Some(e.node_id)
             {

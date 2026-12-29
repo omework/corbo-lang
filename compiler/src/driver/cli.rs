@@ -4,7 +4,7 @@ use std::{
     ffi::OsString,
     io::{IsTerminal, Write},
     num::NonZeroUsize,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const USAGE: &str = "usage: corboc new NAME\n       corboc lsp [--stdio] [--stdlib-dir DIR] [--target OS-ARCH]\n       corboc check [FILE|PACKAGE] [--watch] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc build [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--cxx COMPILER] [-j N | --jobs N] [--profile debug|release] [--cpu CPU] [--tune CPU] [--target OS-ARCH] [--dump-stages DIR]\n       corboc emit-cpp [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc explain CODE\n       Native build jobs default to available CPUs. Use --jobs 1 for serial builds.\n       Use --error-format json for structured diagnostics on stderr.";
@@ -184,23 +184,43 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
         eprint!("\x1b[H\x1b[2J");
         let _ = std::io::stderr().flush();
     }
-    let _timing = crate::timing::Span::new("compilation");
     let mut tracker = watch::Tracker::default();
-    let dumps = match options
+    let start = Instant::now();
+    let result = compile(options, &mut tracker);
+    let elapsed = start.elapsed();
+    let success = result.is_ok();
+    match result {
+        Ok(_) if options.json => diagnostics(vec![], true),
+        Ok(status) => eprintln!("{status} ({})", duration_label(elapsed)),
+        Err(errors) => {
+            diagnostics(ordered(errors), options.json);
+            if !options.json {
+                eprintln!("{} failed ({})", options.command, duration_label(elapsed));
+            }
+        }
+    }
+    (success, tracker)
+}
+
+fn duration_label(elapsed: Duration) -> String {
+    if elapsed < Duration::from_secs(1) {
+        format!("{:.2} ms", elapsed.as_secs_f64() * 1000.0)
+    } else {
+        format!("{:.2} s", elapsed.as_secs_f64())
+    }
+}
+
+// Return the success line only after all requested outputs are published.
+fn compile(options: &Options, tracker: &mut watch::Tracker) -> Result<String, Vec<Diagnostic>> {
+    let _timing = crate::timing::Span::new("compilation");
+    let dump_error =
+        |error| vec![PackageError::new(&options.input, format!("stage output: {error}")).into()];
+    let dumps = options
         .dump_stages
         .as_deref()
         .map(dump::Session::start)
         .transpose()
-    {
-        Ok(session) => session,
-        Err(error) => {
-            diagnostics(
-                vec![PackageError::new(&options.input, format!("stage output: {error}")).into()],
-                options.json,
-            );
-            return (false, tracker);
-        }
-    };
+        .map_err(dump_error)?;
     if let Some(session) = &dumps {
         tracker.exclude(session.root());
     }
@@ -233,10 +253,10 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
         }
         // Start the shared compilation pipeline: packages, CST/AST/Program,
         // symbols, types, ownership, memory planning and constant evaluation.
-        check_target_for(&target, &options.load, &mut tracker, compilation)
+        check_target_for(&target, &options.load, tracker, compilation)
     })();
     tracker.finish_selection();
-    let result = (|| -> Result<(), Vec<Diagnostic>> {
+    let result = (|| -> Result<String, Vec<Diagnostic>> {
         let mut checked = checked?;
         let scan_errors = tracker
             .before
@@ -247,10 +267,7 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
             return Err(scan_errors);
         }
         if options.command == "check" {
-            if !options.json {
-                eprintln!("Finished check: {}", options.input.display());
-            }
-            return Ok(());
+            return Ok(format!("Finished check: {}", options.input.display()));
         }
         // Continue the same pipeline with executable backend IR and C++ emission.
         let cpp = emit(&mut checked)?;
@@ -265,6 +282,10 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
                     .write_all(cpp.as_bytes())
                     .map_err(|e| vec![PackageError::io(Path::new("<stdout>"), e).into()])?;
             }
+            Ok(match &options.output {
+                Some(path) => format!("Emitted C++ to {}", path.display()),
+                None => "Emitted C++ to stdout".into(),
+            })
         } else {
             let output = options
                 .output
@@ -291,34 +312,15 @@ fn once(options: &Options) -> (bool, watch::Tracker) {
             dump::native(&output).map_err(|e| {
                 vec![PackageError::new(&output, format!("stage output: {e}")).into()]
             })?;
-            if !options.json {
-                eprintln!("Built {}", output.display());
-            }
+            Ok(format!("Built {}", output.display()))
         }
-        Ok(())
     })();
     if let Some(session) = &dumps {
-        if let Err(error) = session.finish(result.is_ok()) {
-            diagnostics(
-                vec![PackageError::new(&options.input, format!("stage output: {error}")).into()],
-                options.json,
-            );
-            return (false, tracker);
-        }
+        session.finish(result.is_ok()).map_err(dump_error)?;
     }
-    match result {
-        Ok(()) => {
-            if options.json {
-                diagnostics(vec![], true);
-            }
-            (true, tracker)
-        }
-        Err(errors) => {
-            diagnostics(ordered(errors), options.json);
-            (false, tracker)
-        }
-    }
+    result
 }
+
 /// CLI status only. Library stages remain explicit and transactional.
 
 pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
@@ -476,6 +478,13 @@ mod tests {
     use super::*;
     fn options(args: &[&str]) -> Result<Options, String> {
         parse(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn duration_labels_use_milliseconds_for_short_attempts() {
+        assert_eq!(duration_label(Duration::from_micros(1234)), "1.23 ms");
+        assert_eq!(duration_label(Duration::from_secs(1)), "1.00 s");
+        assert_eq!(duration_label(Duration::from_millis(2340)), "2.34 s");
     }
 
     #[test]

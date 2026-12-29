@@ -166,3 +166,27 @@ cannot be expanded into the existing finite graph.
 The cumulative Error representation is separate from ordinary enum propagation.
 Other existing frontend ambiguities and unproved physical escapes are not silently
 accepted. The constant ownership policy remains **provisional, to be challenged**.
+
+## Enum conditions
+
+[Guarded ownership flow](34-ownership-flow.md#enum-conditions-and-temporary-payloads)
+provides the evaluated place and the resolved variant identity. The memory
+planner applies existing scope, acquisition, binding and release mutations.
+The guard and body refer to the same payload storage. A failed match needs
+no payload binding. A failed guard unwinds its bindings before the next
+path reads the original enum.
+
+The executable backend uses the existing discriminant layout and branch
+terminator. Nested tests are reachable only through the matching parent
+edge. A test used as a value writes a Boolean on each predecessor.
+Postfix statements use ordinary control flow, including the original
+cleanup and suspension edges. No ownership checks are generated in C++.
+
+A call can make the active payload uncertain. A builtin or unit field
+with no cleanup does not need a cleanup disposition to select between
+incoming and newly produced storage. The evidence filter applies to both
+entry and instruction metadata. It leaves tag checks, ownership validation,
+bounded addressing and observable finalization intact.
+
+See the [verification report](../cycles/ENUM_CONDITIONS.md) and the
+[separate parameter replacement issue](../ISSUES.md#whole-parameter-replacement-of-a-payload-bearing-enum).
