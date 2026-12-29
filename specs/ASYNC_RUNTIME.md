@@ -181,13 +181,17 @@ act on the next occupant. The provider removes each queue entry before
 polling it. External notifications use revocable wake identities. Completion
 invalidates the old identity before storage can be reused.
 
-## Approved decision — local execution
+## Revised decision — waiting on a Future
 
-In synchronous code, `fetch().join()` consumes a fresh Future, drives it
-on the calling thread and returns its declared result. This works for
-non-send state. Arguments belong to the async call, as in
-`fetch(input).join()`. Local execution needs no Babi import or launch
-request. The existing result binding and restitution rules apply.
+An ordinary async call produces a lazy Future. Its caller must be async
+to wait for it with `.await`. Synchronous code can launch work through
+a provider and call `.join()` on the returned task handle. The previous
+local `fetch().join()` rule is superseded. Compiler enforcement is pending.
+
+In the [Batch example](../examples/ownership/batch/src/main.crb), Babi
+launches `process()`. That task owns the batch and awaits `fill(batch)`
+locally. Passing `fill(batch)` directly to `spawn` would violate the
+`retain send` contract because the vector must be restituted.
 
 ## Approved decision — fatal launch failure
 

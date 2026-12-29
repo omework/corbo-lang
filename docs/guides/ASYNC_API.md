@@ -4,7 +4,7 @@
 
 Calling an async function acquires its inputs immediately. Its body starts
 when first driven. A suspension keeps the live scopes intact. Use `.await`
-inside an async body or `.join()` from synchronous code. A consuming wait
+inside an async body. Synchronous code joins a spawned task using its handle. A consuming wait
 restores inputs except for any obligations the result still carries.
 
 ```corbo
@@ -23,7 +23,7 @@ fn main() i64 {
 
 | Intent | Operation |
 | --- | --- |
-| Drive a local Future | `task().join()` or `task().await` |
+| Drive a local Future in an async body | `task().await` |
 | Schedule transferable async work | `babi::spawn(task())` |
 | Offload a blocking operation | `babi::spawn_blocking(...)` |
 | Run a callable on a dedicated OS thread | `thread::spawn(work)` |

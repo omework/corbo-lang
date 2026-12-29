@@ -4,8 +4,9 @@
 
 L'appel d'une fonction asynchrone acquiert les arguments immédiatement.
 Le corps démarre quand l'exécution du Future est demandée. Une suspension
-préserve les portées actives. `.await` dans une fonction asynchrone et
-`.join()` en code synchrone consomment le Future. La restitution concerne
+préserve les portées actives. Dans une fonction asynchrone, `.await`
+consomme le Future. En code synchrone, appelez `.join()` sur le descripteur
+de la tâche lancée par Babi. La restitution concerne
 les acquisitions que le résultat ne transporte plus.
 
 Un Future local peut garder des données `!send`. Pour planifier un travail

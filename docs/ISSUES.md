@@ -4,6 +4,15 @@ Statuses distinguish verified fixes, open implementation gaps and deliberately
 deferred design. A passing frontend check is not a native execution claim. Each
 entry records the affected shared stage; no feature-specific compiler path is a fix.
 
+## Ordinary Future still accepts join
+
+**Open, call resolution.** The installed compiler accepts
+`async fn answer() i64 { return 42; } fn main() i64 { return answer().join(); }`.
+The [revised rule](../specs/ASYNC_RUNTIME.md#revised-decision--waiting-on-a-future)
+reserves synchronous joining for task handles. The Batch example and
+partial clients now launch the owner through Babi and await the acquisition
+inside it. Compiler enforcement and migration of other local joins remain open.
+
 ## Consolidation checks
 
 **Resolved in tests.** Optimized AST identity checks now compare concrete

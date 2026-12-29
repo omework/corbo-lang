@@ -1,12 +1,18 @@
 # Maintaining the installed library documentation
 
-The [English](../README.md) and [French](../README-fr.md) entry points
-share the [batch package](../examples/ownership/batch/src/main.crb), followed by
-[standalone examples](../examples) in the order declared in `scripts/stdlib_docs.py`.
-Use `rust` fences for GitHub highlighting. The source in each block is Corbo.
-Edit the runnable source first, then update both READMEs and run
-`python3 scripts/stdlib_docs.py --check`. Verify each exit status with the
-[example commands](COMPILER_REPOSITORY.md).
+The [English](../README.md) and [French](../README-fr.md) tours use identical
+standalone Corbo programs in `rust` fences for GitHub highlighting. Put a
+unique name and the expected outcome in an HTML comment directly above each
+fence. Use `<!-- corbo example exit=42 -->` for a runnable program or
+`<!-- corbo example error=E0402 -->` for an intentional diagnostic.
+A program with output can specify `stdout=2\n1\n` after its exit code.
+
+For programs mirrored under [examples](../examples), edit the source first.
+`python3 scripts/stdlib_docs.py --check` checks the four named mirrors and
+compares the two tours including their expectations. To exercise the content,
+run `python3 scripts/check_readme.py --compiler target/release/corboc`.
+It checks each rejection with `corboc check` and builds and runs each valid
+program in a fresh temporary directory. Review native examples before running.
 
 Use [specs](../specs) for language decisions and [stages](stages/README.md)
 for implementation details. Link directly to files in the tree. Update the

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use std::Vector;
+use std::babi;
 
 struct Batch {
     bytes: Vector<u8>;
@@ -9,9 +10,14 @@ struct Batch {
 
 async fn fill(batch: Batch{bytes}) { yield; batch.bytes.push(42); }
 
-fn main() {
+async fn process() {
     let batch = Batch::new();
     let pending = fill(batch);
     batch.bytes.push(3);
-    pending.join();
+    pending.await;
+}
+
+fn main() {
+    let task = babi::spawn(process());
+    task.join();
 }

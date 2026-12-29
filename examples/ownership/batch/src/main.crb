@@ -1,4 +1,5 @@
 use std::Vector;
+use std::babi;
 
 #(datastack: region_size = 1K)
 struct Batch {
@@ -16,12 +17,17 @@ async fn fill(batch: Batch{values}) {
     batch.values.push(40);
 }
 
-fn main() i64 {
+async fn process() i64 {
     let batch = Batch::new();
     let pending = fill(batch);
 
     batch.bias = 2;
-    pending.join();
+    pending.await;
 
     return batch.values[0] + batch.bias;
+}
+
+fn main() i64 {
+    let task = babi::spawn(process());
+    return task.join();
 }

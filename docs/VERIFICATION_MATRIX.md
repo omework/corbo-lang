@@ -2,6 +2,7 @@
 
 | Scope | Evidence |
 | --- | --- |
+| [Corbo by example](cycles/README_EXAMPLES.md) | 31 native executions and 6 expected diagnostics on macOS arm64. English and French programs match. |
 | [Scoped results and async mutex guards](stages/116-caller-scope.md#verification) | 2,100 Rust tests, 171 default std clients on macOS arm64 and 90 C++ emission checks for Linux and Windows passed. |
 | Single checkout, compiler, examples and std | [Consolidation](cycles/CONSOLIDATION.md) |
 | Pre-merge std baseline | [Checks at 62558b6](cycles/STDLIB_62558B6.md) |
