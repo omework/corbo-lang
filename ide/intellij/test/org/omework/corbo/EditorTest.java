@@ -32,6 +32,8 @@ public final class EditorTest implements ApplicationStarter {
             var sample = """
                 struct Item { x: i64; }
                 enum Mode { Ready }
+                if m is Mode::Ready { guarantee(true); }
+                return if m is not Mode::Ready;
                 fn index(self, i: read usize) T
                     leaves self - .data[i] { return self.data[i]; }
                 fn first(self) T from self.x { return self.x; }
@@ -51,6 +53,12 @@ public final class EditorTest implements ApplicationStarter {
                 "x", 0xBCBEC4, "get", 0x56A8F5, "new", 0x56A8F5, "Ready", 0xC77DBB,
                 "42", 0x2AACB8, "abc", 0x6AAB73, "// sample", 0x7A7E85));
             var light = new HashMap<>(Map.of("Item", 0x36383D, "i64", 0x95451D));
+            for (var word : List.of("is", "is not")) {
+                dark.put(word, 0xF5CE78);
+                light.put(word, 0x895C00);
+            }
+            dark.put("guarantee", 0x80D7C6);
+            light.put("guarantee", 0x80D7C6);
             for (var keyword : CONTRACTS) {
                 dark.put(keyword, 0xF07178);
                 light.put(keyword, 0xB33240);
@@ -61,6 +69,7 @@ public final class EditorTest implements ApplicationStarter {
                 highlight(name, sample, colors.getScheme("Default"), light);
                 ReadAction.run(() -> checkFolding(name));
             }
+            com.intellij.openapi.application.ApplicationManager.getApplication().invokeAndWait(EditorTest::checkBadge);
             for (var arg : args.subList(1, args.size())) {
                 var path = Path.of(arg);
                 highlight(path.getFileName().toString(), Files.readString(path), islands, Map.of());
@@ -70,6 +79,33 @@ public final class EditorTest implements ApplicationStarter {
         } catch (Throwable failure) {
             failure.printStackTrace();
             System.exit(1);
+        }
+    }
+
+    private static void checkBadge() {
+        var type = FileTypeManager.getInstance().getFileTypeByFileName("test.crb");
+        var file = new LightVirtualFile("test.crb", type, "guarantee(ok); // guarantee");
+        var doc = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getDocument(file);
+        var factory = com.intellij.openapi.editor.EditorFactory.getInstance();
+        var editor = factory.createEditor(doc, null, file, false);
+        try {
+            var image = new java.awt.image.BufferedImage(600, 80, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            var graphics = image.createGraphics();
+            graphics.setClip(0, 0, image.getWidth(), image.getHeight());
+            for (var marker : editor.getMarkupModel().getAllHighlighters()) {
+                var renderer = marker.getCustomRenderer();
+                if (renderer != null) renderer.paint(editor, marker, graphics);
+            }
+            graphics.dispose();
+            var end = editor.offsetToXY("guarantee".length());
+            int mid = end.y + editor.getLineHeight() / 2;
+            if (image.getRGB(end.x / 2, mid) != 0xFF20473E || image.getRGB(end.x, mid) != 0 ||
+                    image.getRGB(editor.offsetToXY(20).x, mid) != 0) {
+                throw new AssertionError("Expected rounded fill only on the guarantee token");
+            }
+            System.out.println("Corbo guarantee renderer passed.");
+        } finally {
+            factory.releaseEditor(editor);
         }
     }
 
@@ -124,6 +160,10 @@ public final class EditorTest implements ApplicationStarter {
             var color = token.getTextAttributes().getForegroundColor();
             end = token.getEnd();
             var word = text.substring(token.getStart(), end);
+            if (word.equals("guarantee") && (token.getTextAttributesKeys() == null ||
+                    !token.getTextAttributesKeys()[0].getExternalName().equals("CORBO_GUARANTEE"))) {
+                throw new AssertionError("Missing keyword background key");
+            }
             int rgb = color == null ? -1 : color.getRGB() & 0xFFFFFF;
             // The lexer may include the closing quote with the string content.
             if (expected.containsKey("abc") && word.contains("abc")) word = "abc";

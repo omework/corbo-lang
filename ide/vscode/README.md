@@ -34,23 +34,30 @@ keep highlighting and themes with no compiler process.
 
 ## What the colors mean
 
-Corbo Night uses a charcoal editor with mint keywords and contracts, pale blue
+Corbo Night uses a charcoal editor with mint keywords, italic coral contracts, pale blue
 types, gold functions, lilac fields and constants, pink strings and green
 annotations. Struct declarations and uses keep the same pale blue in
 Corbo Night whether the server is running or the grammar is working alone.
+The extension colors `is` and `is not` gold (`#F5CE78` in dark themes and
+`#895C00` in light themes). Only the word `guarantee` gets mint text
+(`#80D7C6`) on a dark green background (`#20473E`) with a 4 px radius and
+no extra padding. Both decorations use the shared TextMate grammar and work
+with the language server disabled.
+
 Try the [batch example](../../examples/ownership/batch/src/main.crb)
 or [Vector](../../stdlib/src/collections.crb).
 
 ```corbo
 pub fn index(self, i: read usize) T
-#(return: partial self.data in scope(i: unique)) {
+    leaves self - .data[i] {
+    guarantee(i < self.data.len());
     return self.data[i];
 }
 ```
 
 - Declarations include `new`, `extend`, `storage<T>`, `system fn` and `alias`.
 - Contracts include `retain read send`, `scope`, `!send`, partial parameters
-  and nested `#(type: …)` and `#(return: …)` annotations.
+  and result clauses such as `from`, `leaves` and `inherits`.
 - Expressions include `:=`, ranges, `.await`, `?`, layout constants,
   `narrow`, `addrof` and `valueof`.
 - Inside `unchecked`, the editor uses VS Code's C and C++ grammars for
@@ -79,7 +86,7 @@ cd ide/vscode
 npm ci
 npm test
 npx --yes --package @vscode/vsce vsce package --out ../../build/corbo.vsix
-code --install-extension ../../build/corbo.vsix
+code --install-extension ../../build/corbo.vsix --force
 ```
 
 Alternatively use **Extensions → … → Install from VSIX…**. After an update,

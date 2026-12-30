@@ -70,6 +70,8 @@ RustRover. The lexer also colors built-ins when the server omits them.
 | Corbo elements | Islands Dark and Darcula | Default light |
 | --- | --- | --- |
 | Structs, named types and identifiers | `#BCBEC4` | `#36383D` |
+| `is` and `is not` | `#F5CE78` | `#895C00` |
+| `guarantee` | `#80D7C6` on `#20473E` | `#80D7C6` on `#20473E` |
 | Keywords and built-in types | `#CF8E6D` | `#95451D` |
 | Result clauses and method properties, italic | `#F07178` | `#B33240` |
 | Functions, methods and constructors | `#56A8F5` | `#155BA9` |
@@ -78,7 +80,10 @@ RustRover. The lexer also colors built-ins when the server omits them.
 | Strings | `#6AAB73` | `#39702B` |
 | Comments | `#7A7E85` | `#666C75` |
 
-The plugin leaves the IDE background and native-language themes alone.
+The editor paints a 4 px radius background behind the `guarantee` keyword
+alone, using the existing TextMate tokens in the visible lines. The parentheses
+and condition keep their own colors. The highlight adds no space to the line
+and works even with the language server disabled.
 
 Custom schemes may override these values.
 

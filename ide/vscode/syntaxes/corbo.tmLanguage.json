@@ -103,8 +103,12 @@
           "match": "\\b(?:partial|unique|scope)\\b"
         },
         {
+          "name": "keyword.operator.variant.corbo",
+          "match": "\\bis\\b"
+        },
+        {
           "name": "keyword.operator.constraint.corbo",
-          "match": "\\b(?:is|with|in)\\b"
+          "match": "\\b(?:with|in)\\b"
         },
         {
           "name": "variable.language.target.corbo",
@@ -259,11 +263,15 @@
         },
         {
           "name": "keyword.operator.variant.corbo",
-          "match": "\\bis(?:\\s+not)?\\b(?=\\s+[A-Z])"
+          "match": "\\bis(?:\\s+not)?\\b(?=\\s+(?:[a-z][a-zA-Z0-9_]*::)*[A-Z])"
+        },
+        {
+          "name": "keyword.control.guarantee.corbo",
+          "match": "\\bguarantee\\b"
         },
         {
           "name": "keyword.control.corbo",
-          "match": "\\b(?:if|else|match|loop|while|for|in|break|continue|return|guarantee|yield|await|with|unchecked)\\b"
+          "match": "\\b(?:if|else|match|loop|while|for|in|break|continue|return|yield|await|with|unchecked)\\b"
         }
       ]
     },

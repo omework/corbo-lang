@@ -2,10 +2,10 @@ const { test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const load = require('./load.cjs');
+const load = require('../grammar.cjs');
 
 let grammar, colors;
-before(async () => { ({ grammar, colors } = await load()); });
+before(async () => { ({ grammar, colors } = await load(undefined, process.env.VSCODE_CPP_EXTENSION)); });
 
 function scan(source, file = 'snippet') {
     let state = null;
@@ -62,7 +62,7 @@ test('contracts, feature signatures and contextual names', () => {
             channel.send(item).await?;
         }
         extend u32 | u64 { pub fn hash(self: read) usize { return 0; } }`);
-    has('is', 'keyword.operator.constraint.corbo');
+    has('is', 'keyword.operator.variant.corbo');
     has('with', 'keyword.operator.constraint.corbo');
     has('eq', 'entity.name.function.corbo');
     has('extend', 'storage.type.corbo');
@@ -92,7 +92,7 @@ test('literals, ranges, annotations and native boundaries', () => {
         unchecked { const p = addrof(n); let x = valueof<f64>(p); }
         #(endif)
         match r { Result::Ok(v) => { return v; }, _ => {} }`);
-    has('guarantee', 'keyword.control.corbo');
+    has('guarantee', 'keyword.control.guarantee.corbo');
     has('64K', 'constant.numeric.size.corbo');
     has('os', 'variable.other.property.corbo');
     has('Err', 'constant.other.enum.corbo');
@@ -187,4 +187,45 @@ test('discriminant tests in guarded and postfix conditions', () => {
     const has = scan('if event is Event::Ready(n); n > 10 { return if event is not Event::Ready; }');
     has('is', 'keyword.operator.variant.corbo');
     has('is not', 'keyword.operator.variant.corbo');
+});
+
+test('gold tests and mint guarantee use exact token ranges and survive edits', () => {
+    const { decorate } = require('../decorations.cjs');
+    const lines = [
+        '#(type:T is i64 with {})',
+        'if event is not Event::Ready { guarantee(ok); }',
+        'if e is Some(x) { guarantee (x > 0); }',
+        'let s = "guarantee is not Some"; // guarantee(true)',
+        'unchecked { @c++ { guarantee(false); } }',
+        'let guarantee_count = 1;'
+    ];
+    const document = { languageId: 'corbo', lineCount: lines.length, lineAt: i => ({ text: lines[i] }) };
+    const seen = new Map();
+    const editor = { document, setDecorations(style, ranges) {
+        seen.set(style.color, ranges.map(r => lines[r.line].slice(r.start, r.end)));
+    }};
+    let change;
+    const context = { subscriptions: [] };
+    decorate({
+        Range: class { constructor(line, start, _, end) { Object.assign(this, { line, start, end }); } },
+        DecorationRangeBehavior: { ClosedClosed: 1 },
+        window: { visibleTextEditors: [editor], createTextEditorDecorationType: x => x,
+            onDidChangeVisibleTextEditors() {} },
+        workspace: { onDidChangeTextDocument(cb) { change = cb; } }
+    }, context, grammar);
+    assert.deepEqual(seen.get('#F5CE78'), ['is', 'is not', 'is']);
+    assert.deepEqual(seen.get('#80D7C6'), ['guarantee', 'guarantee']);
+    assert.equal(context.subscriptions[1].backgroundColor, '#20473E');
+    assert.equal(context.subscriptions[1].borderRadius, '4px');
+    const { tokens } = grammar.tokenizeLine2(lines[1], null);
+    for (const [word, color] of [['is not', '#F5CE78'], ['guarantee', '#80D7C6']]) {
+        const at = lines[1].indexOf(word);
+        const index = tokens.findIndex((value, i) => i % 2 === 0 && value === at);
+        assert.equal(colors[(tokens[index + 1] >>> 15) & 511], color);
+    }
+    lines[1] = 'unchecked { @c++ {';
+    lines[3] = '} }';
+    change({ document });
+    assert.deepEqual(seen.get('#80D7C6'), []);
+    assert.deepEqual(seen.get('#F5CE78'), ['is']);
 });

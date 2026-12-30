@@ -44,6 +44,14 @@ public final class PluginTest {
         }
 
         assert colored == 7;
+        var image = new java.awt.image.BufferedImage(84, 24, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var graphics = image.createGraphics();
+        GuaranteeBackground.fill(graphics, 2, 2, 80, 20);
+        graphics.dispose();
+        assert image.getRGB(42, 12) == 0xFF20473E;
+        assert image.getRGB(2, 2) == 0 && image.getRGB(81, 21) == 0;
+        assert image.getRGB(1, 12) == 0 && image.getRGB(82, 12) == 0;
+
         lexer.start("""
             fn get(self) T from self.x {}
             fn index(self, i: usize) T

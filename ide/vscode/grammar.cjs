@@ -2,9 +2,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const onig = require('vscode-oniguruma');
 const tm = require('vscode-textmate');
-const manifest = require('../package.json');
+const manifest = require('./package.json');
 
-async function load(themeFile) {
+async function load(themeFile, cpp) {
     await onig.loadWASM(fs.readFileSync(require.resolve('vscode-oniguruma/release/onig.wasm')));
     const grammars = new Map();
     function add(dir, pkg) {
@@ -12,10 +12,9 @@ async function load(themeFile) {
             grammars.set(entry.scopeName, path.resolve(dir, entry.path));
         }
     }
-    add(path.resolve(__dirname, '..'), manifest);
-    const cpp = process.env.VSCODE_CPP_EXTENSION;
+    add(__dirname, manifest);
     if (cpp) add(cpp, require(path.resolve(cpp, 'package.json')));
-    const theme = JSON.parse(fs.readFileSync(themeFile || path.resolve(__dirname, '..', manifest.contributes.themes[0].path)));
+    const theme = JSON.parse(fs.readFileSync(themeFile || path.resolve(__dirname, manifest.contributes.themes[0].path)));
     const registry = new tm.Registry({
         theme: { settings: theme.tokenColors },
         onigLib: Promise.resolve({
@@ -28,6 +27,6 @@ async function load(themeFile) {
         },
     });
     const grammar = await registry.loadGrammar('source.corbo');
-    return { grammar, colors: registry.getColorMap() };
+    return { grammar, colors: registry.getColorMap(), dispose: () => registry.dispose() };
 }
 module.exports = load;

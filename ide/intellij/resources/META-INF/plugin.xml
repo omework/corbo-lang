@@ -20,6 +20,7 @@
          the scopes themselves so the editor can read each token back. -->
     <editorHighlighterProvider filetype="Corbo"
         implementationClass="org.jetbrains.plugins.textmate.language.syntax.highlighting.TextMateEditorHighlighterProvider"/>
+    <editorFactoryListener implementation="org.omework.corbo.GuaranteeBackground"/>
     <textmate.bundleProvider implementation="org.omework.corbo.CorboBundleProvider"/>
     <additionalTextAttributes scheme="Default" file="colors/CorboLight.xml"/>
     <additionalTextAttributes scheme="Darcula" file="colors/CorboDark.xml"/>

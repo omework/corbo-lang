@@ -6,6 +6,11 @@ const { serverOptions } = require('./server.cjs');
 let client;
 
 async function activate(context) {
+    try {
+        await require('./decorations.cjs').install(vscode, context);
+    } catch (error) {
+        console.warn('Corbo keyword decorations unavailable', error);
+    }
     if (!vscode.workspace.isTrusted) return;
     const config = vscode.workspace.getConfiguration('corbo');
     if (!config.get('server.enabled', true)) return;

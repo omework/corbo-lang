@@ -54,6 +54,8 @@
     { "scope": "comment", "settings": { "foreground": "#8C919E" } },
     { "scope": "comment.line.documentation", "settings": { "foreground": "#96A6B6" } },
     { "scope": ["keyword", "storage", "variable.language", "constant.language"], "settings": { "foreground": "#80D7C6" } },
+    { "scope": "keyword.operator.variant.corbo", "settings": { "foreground": "#F5CE78" } },
+    { "scope": "keyword.control.guarantee.corbo", "settings": { "foreground": "#80D7C6" } },
     { "scope": "keyword.other.contract.corbo", "settings": { "foreground": "#F07178", "fontStyle": "italic" } },
     { "scope": ["keyword.operator", "punctuation"], "settings": { "foreground": "#BBBFCC" } },
     { "scope": ["entity.name.type", "entity.name.class", "support.type"], "settings": { "foreground": "#A7C9FA" } },
