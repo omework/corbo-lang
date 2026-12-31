@@ -1023,6 +1023,9 @@ fn main() i64 {
 }
 ```
 
+C++ can also [append to a live Corbo vector or create a local vector](docs/stages/131-native-scopes.md#vectors).
+See the [round trip](tests/support/native_vector.crb) for an example that reads the updated items back in Corbo.
+
 ### Watch cleanup happen
 
 `clean` runs when each report is destroyed. The inner block ends first, so this program prints `2` and then `1` on separate lines.

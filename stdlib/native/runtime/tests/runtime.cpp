@@ -1,4 +1,4 @@
-#include "corbo/runtime.hpp"
+#include "corbo/vector.hpp"
 #include "corbo/sync.hpp"
 #define CHECK(condition)                                                       \
   do {                                                                         \
@@ -194,6 +194,117 @@ struct LocalPair {
     ++finalized;
   }
 };
+
+// A user-defined item with one inline u64 and observable typed cleanup.
+struct Counted {};
+template<> struct corbo::VectorItem<Counted> {
+  static constexpr uint64_t stride = 8, alignment = 8;
+  static inline uint64_t destroyed = 0;
+  static auto map(CorboBinding slot) noexcept {
+    return corbo::VectorItem<uint64_t>::map(slot);
+  }
+  static void construct(CorboBinding slot, uint64_t a, uint64_t b) noexcept {
+    map(slot).store(a + b);
+  }
+  static void destroy(CorboBinding slot) noexcept {
+    destroyed = destroyed * 10 + map(slot).load();
+  }
+};
+
+template<class T>
+static void scalar_vector(corbo::Runtime& runtime, T value) {
+  auto owner = runtime.create<corbo::Vector<T>>(64);
+  owner.push(value);
+  auto attached = corbo::Vector<T>::attach(owner.binding());
+  CHECK(attached.len() == 1 && attached.index(0).load() == value);
+  attached.index(0).store(T{});
+  CHECK(owner.index(0).load() == T{});
+}
+
+static void vectors() {
+  corbo::Runtime runtime(1u << 20);
+  auto* s = runtime.stack();
+  const auto baseline = corbo_memory_stats().occupied;
+  static_assert(!std::is_copy_constructible_v<corbo::Vector<uint64_t>>);
+  static_assert(sizeof(corbo::VectorAccess<uint64_t>) == sizeof(CorboBinding));
+  scalar_vector(runtime, true);
+  scalar_vector(runtime, int8_t{-1});
+  scalar_vector(runtime, uint8_t{255});
+  scalar_vector(runtime, int16_t{-42});
+  scalar_vector(runtime, uint16_t{65000});
+  scalar_vector(runtime, int32_t{-123456});
+  scalar_vector(runtime, uint32_t{123456});
+  scalar_vector(runtime, int64_t{-123456789});
+  scalar_vector(runtime, uint64_t{UINT64_MAX});
+  scalar_vector(runtime, 0.125f);
+  scalar_vector(runtime, -0.5);
+  {
+    auto owner = runtime.create<corbo::Vector<Counted>>(25);
+    CHECK(owner.capacity() == 3 && owner.is_empty());
+    CHECK(corbo_stack_info(s).cursor == 16 + 32 + 8);
+    CHECK(corbo_memory_stats().occupied == baseline + 16);
+    owner.push(0, 1);
+    auto first = owner.index(0).slot;
+    {
+      auto attached = corbo::Vector<Counted>::attach(owner.binding());
+      CHECK(attached.len() == 1 && attached.index(0).load() == 1);
+      attached.push(1, 1);
+      owner.push(1, 2);
+      CHECK(attached.len() == 3 && attached.capacity() == 3);
+      CHECK(corbo_memory_stats().occupied == baseline + 16 + 24);
+      const auto last = attached.index(2).slot;
+      CHECK(attached.drop_last() == 2);
+      CHECK(corbo::VectorItem<Counted>::destroyed == 3);
+      attached.push(2, 2);
+      auto reused = owner.index(2).slot;
+      CHECK(reused.address.slot == last.address.slot && reused.address.start == last.address.start);
+    }
+    CHECK(corbo::VectorItem<Counted>::destroyed == 3);
+    CHECK(owner.len() == 3 && owner.index(2).load() == 4);
+    CHECK(first.address.start == owner.index(0).slot.address.start);
+  }
+  CHECK(corbo::VectorItem<Counted>::destroyed == 3421);
+  CHECK(corbo_stack_info(s).cursor == 0 && corbo_stack_info(s).live_slots == 0);
+  {
+    auto words = runtime.create<corbo::Vector<corbo::String>>(64);
+    char source[] = "text";
+    words.push(source, 128);
+    source[0] = 'x';
+    words.push("", 32);
+    CHECK(words.index(0) == "text" && words.index(1).empty());
+    CHECK(corbo_stack_info(s).live_slots == 4);
+    words.clear();
+    CHECK(words.is_empty() && corbo_stack_info(s).live_slots == 2);
+    words.push(std::string_view("a\0b", 3), 3);
+    CHECK(words.index(0) == std::string_view("a\0b", 3));
+  }
+  CHECK(corbo_stack_info(s).cursor == 0 && corbo_memory_stats().occupied == baseline);
+
+  // The actual data field can be embedded and can designate another stack.
+  corbo::Runtime other(1u << 20);
+  auto holder = runtime.current().reserve(32, 8);
+  auto region = other.current().reserve(16, 8, 8);
+  CorboBinding field{s, corbo_address_derive(s, holder.binding().address, 8, 16, 8)};
+  corbo::detail::Sequence(field).initialize(region.binding());
+  auto view = corbo::Vector<uint64_t>::attach(field);
+  view.push(10);
+  view.index(0).store(42);
+  CHECK(view.index(0).slot.stack == other.stack() && view.index(0).load() == 42);
+  CHECK(view.capacity() == 2);
+  {
+    // A narrowed descriptor has only the current prefix, no growth grant.
+    auto slice = runtime.current().reserve(16, 8);
+    auto b = slice.binding();
+    auto current = corbo_position_binding(s, field.address, 0).current;
+    auto word = corbo_address_export(current.stack, current.address);
+    uint64_t words[] = {word, 1};
+    std::memcpy(corbo_address_access(s, b.address, 0, 16, 8), words, 16);
+    corbo_component_binding_set(s, b.address, 0, current);
+    auto part = corbo::Vector<uint64_t>::attach(b);
+    CHECK(part.capacity() == 1 && part.index(0).load() == 42);
+  }
+  view.clear();
+}
 
 static void native_scopes() {
   corbo::Runtime first(1 << 20, 1), second(1 << 20, 1);
@@ -1133,6 +1244,26 @@ static void trace() {
   corbo_stack_close(s);
 }
 static void fatal(const char *which) {
+  if (!std::strncmp(which, "vector-", 7)) {
+    corbo::Runtime runtime(1u << 20);
+    if (!std::strcmp(which, "vector-config"))
+      (void)runtime.create<corbo::Vector<uint64_t>>();
+    auto v = runtime.create<corbo::Vector<uint64_t>>(8);
+    if (!std::strcmp(which, "vector-empty")) v.drop_last();
+    v.push(1);
+    if (!std::strcmp(which, "vector-no-growth") || !std::strcmp(which, "vector-no-shrink")) {
+      auto b = v.binding();
+      auto current = corbo_position_binding(b.stack, b.address, 0).current;
+      corbo_component_binding_set(b.stack, b.address, 0, current);
+      auto part = corbo::Vector<uint64_t>::attach(b);
+      if (!std::strcmp(which, "vector-no-growth")) part.push(2);
+      else part.drop_last();
+      std::exit(2);
+    }
+    if (!std::strcmp(which, "vector-index")) (void)v.index(1);
+    if (!std::strcmp(which, "vector-capacity")) v.push(2);
+    std::exit(2);
+  }
   if (!std::strcmp(which, "reject-provider")) {
     auto r = corbo_runtime_open(config());
     auto stack = corbo_stack_open(1u << 20);
@@ -1334,6 +1465,7 @@ int main(int argc, char **argv) {
   run("component-operands",component_operands);
   run("positions",positions);
   run("native-scopes",native_scopes);
+  run("vectors", vectors);
   run("local-cleanup", local_cleanup);
   run("physical-reclamation", physical_reclamation);
   run("surviving-item-region",surviving_item_region);

@@ -9,15 +9,13 @@ value in storage that survives the native block, and can Corbo then
 use and destroy that value? These are independent tests. Receiving a
 non-null address alone does not count as reading an input.
 
-The C++17 header probe also checks the public surface. It includes
-`corbo/runtime.hpp` and `corbo/sync.hpp`, checks that `Runtime`,
-`Reservation` and `Attachment` resolve, and tries both flat and
-module-qualified names under `corbo::` for every public struct and enum
-in the std source index. A resolving name would need further checks
-for its constructors, representation and semantics. No such name
-resolved in this run. For example, the SDK cannot yet compile
-`runtime.create<corbo::Vector<uint8_t>>()`. A `corbo_sync::Channel`
-is an implementation resource used by the Corbo channel descriptor.
+The C++17 name probe includes `corbo/runtime.hpp`, `corbo/sync.hpp`
+and `corbo/vector.hpp`. It checks flat and module-qualified names for the
+public std declarations. `corbo::Vector` is an installed template.
+`corbo::String` is a tag for its item adapter. Name resolution alone
+does not establish a callable API. See the [Vector integration tests](../stages/131-native-scopes.md#vectors)
+for public wrapper coverage. The matrix below measures internal ABI
+operations independently.
 
 ## Reproduce
 
@@ -49,7 +47,7 @@ an input and an empty destination `Vector<T>`. Under `unchecked`, the
 C++ block reads the input supplied by `addrof`, prepares the next slot,
 writes the new value and publishes the initialized extent last.
 The internal helpers are available inside generated translation units.
-There is no standalone C++ implementation of the std type here.
+These fixtures exercise the ABI even for types without public C++ wrappers.
 
 For growing components the test attaches a distinct child reservation
 to the new slot. Strings copy bytes. Streaming workspaces receive

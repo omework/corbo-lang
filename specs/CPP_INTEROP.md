@@ -196,7 +196,7 @@ A `Reservation` is a noncopyable owner of one physical root. A typed
 C++ owner can use it for storage and perform typed finalization before
 its members are destroyed. The `create<T>` factory forwards the current
 attachment and the supplied arguments to that type's constructor.
-No Corbo payload is moved. Public C++ container wrappers remain proposals.
+No Corbo payload is moved. The [Vector wrapper](#a-vector-attached-to-an-existing-region) uses this factory.
 
 Declare the runtime before the objects using it. End all outstanding host
 uses, including execution handles and external wakers, before shutdown.
@@ -341,8 +341,8 @@ header and the mapping definition below when compiling examples.
 | `Mapped<T>` | `data` 0, `storage` 8 | Drop the immediate form for stored objects. Keep the existing pointer and its matching binding. `T` identifies the interface at compile time. |
 
 **Measured.** On the tested 64-bit macOS C++17 target the pointer size is
-8. `CorboAddress` is 56 bytes. The prototype `Vector<Sample>` holds
-one `Ref` and occupies 88 bytes. The actual Corbo descriptor remains 16
+8. `CorboAddress` is 56 bytes. The earlier prototype `Vector<Sample>` held
+one `Ref` and occupied 88 bytes. The current `VectorAccess<T>` holds a single 64-byte `CorboBinding` on that target. The actual Corbo descriptor remains 16
 bytes, and each `Sample` occupies 12 bytes. A thousand samples occupy
 12,000 bytes of initialized element storage. No mapping record is inserted
 between items. There is no 72-byte fee for every element.
@@ -436,10 +436,9 @@ growth limit, count and initialized bytes consistent. An overflow guard
 can catch a page fault, but a forbidden tail can share a page with
 usable bytes. Preserve the runtime's exact bounds and capacity checks.
 
-**Existing prototype.** The `Vector` implementation below uses the full
-binding even for reads. It demonstrates ABI 5 operations. Direct access
-to prepared bytes is a proposed simplification. The exact interface
-for supplying the binding when an operation needs it remains open.
+**Implemented.** `Vector<T>::attach(CorboBinding)` accepts the descriptor
+binding by value. It works without a runtime object and uses the binding's
+home for native ABI calls. The raw pointer overload above remains a proposal.
 
 ### Compact vector candidate
 
@@ -450,7 +449,7 @@ The length can change between calls, including calls made by Corbo.
 
 ```cpp
 // Proposed only. Both fields designate storage supplied by the caller.
-struct VectorAccess {
+struct CompactVectorCandidate {
     unsigned char* descriptor;
     const CorboBinding* binding;
 };
@@ -462,7 +461,7 @@ items. Obtain the latest backing bounds through that descriptor when the
 operation needs them. Never cache a second mutable length or growth limit.
 
 **Lifetime constraint.** This form works only when someone already holds
-a stable, correctly scoped binding. The prototype takes `CorboBinding`
+a stable, correctly scoped binding. The implemented attachment takes `CorboBinding`
 **by value**. Saving the address of that parameter, a local `Ref`, a
 temporary import result or a record in a movable container would leave a
 dangling pointer. A `Ref` is not layout-compatible with a `CorboBinding`.
@@ -804,178 +803,120 @@ by the element stride, rounded down. C++ must not cache a separate length
 or calculate capacity from a default region setting. Resolving a backing
 address grants no additional growth authority.
 
-**Proposed implementation.** This C++17 sketch uses the existing
-[native support helpers](../stdlib/native/compiler-support.hpp) and
-[runtime ABI](../stdlib/native/runtime/include/corbo/runtime.h).
-It implements the std operations directly in C++. It never invokes a
-compiled Corbo vector method. The private helper namespace is used here
-to demonstrate the behavior, with no commitment to expose it as a public
-ABI. The example uses `usize` and `Mapped<T>` from above.
+### C++17 interface
+
+**Implemented in [vector.hpp](../stdlib/native/runtime/include/corbo/vector.hpp).**
+The same operations are available in `@c++` blocks and in standalone native
+code that includes `<corbo/vector.hpp>` and links `corbo_runtime`.
 
 ```cpp
-#include <type_traits>
-#include <utility>
-#include <new>
-#include <cstddef>
+#include <corbo/vector.hpp>
 
-namespace corbo {
-namespace abi = ::corbo_generated;
+void append(CorboBinding field) noexcept {
+    auto values = corbo::Vector<int64_t>::attach(field);
+    values.push(40);
+    auto last = values.index(values.len() - 1);
+    last.store(last.load() + 2);
+}
 
-template<class T> struct VectorItem;
-
-template<class T>
-class Vector {
-    using Item = VectorItem<T>;
-    static constexpr usize stride = Item::stride;
-    static_assert(stride == sizeof(T) && Item::alignment == alignof(T));
-    static_assert(std::is_standard_layout_v<T> &&
-                  std::is_trivially_copyable_v<T> &&
-                  std::is_trivially_destructible_v<T>);
-
-    abi::Ref descriptor;
-    CorboStack* home() const noexcept { return descriptor.home; }
-
-public:
-    explicit Vector(CorboBinding data_field) noexcept
-        : descriptor(abi::binding_ref(data_field)) {}
-
-    usize len() const noexcept {
-        return abi::sequence_query(home(), descriptor, stride, false);
-    }
-
-    bool is_empty() const noexcept { return len() == 0; }
-
-    usize capacity() const noexcept {
-        return abi::sequence_query(home(), descriptor, stride, true);
-    }
-
-    Mapped<T> index(usize i) const noexcept {
-        auto slot = abi::sequence_cell(home(), descriptor, i, stride, alignof(T));
-        return {slot.data, {slot.home, slot.address}};
-    }
-
-    template<class... Args>
-    void push(Args&&... args) noexcept {
-        const usize n = len();
-        if (n >= UINT64_MAX / stride) abi::fail("sequence extent overflow");
-        auto slot = corbo_position_prepare(
-            home(), descriptor.address, 0, stride, alignof(T));
-        void* dst = corbo_address_access(
-            slot.stack, slot.address, 0, stride, alignof(T));
-        Item::construct(dst, std::forward<Args>(args)...);
-        abi::commit_backing(home(), descriptor, slot, n + 1, stride);
-    }
-
-    usize drop_last() noexcept {
-        const usize n = len();
-        if (!n || n > UINT64_MAX / stride)
-            abi::fail("drop_last on empty or invalid sequence");
-        auto current = corbo_position_binding(home(), descriptor.address, 0).current;
-        if (corbo_address_info(current.stack, current.address).size != n * stride)
-            abi::fail("sequence initialized bounds mismatch");
-
-        // This subset has no item finalizer.
-        corbo_position_shrink(home(), descriptor.address, 0, stride);
-        abi::store(home(), abi::view(home(), descriptor, 8, 8, 8),
-                   abi::K{64, 0}, n - 1);
-        return n - 1;
-    }
-
-    void clear() noexcept {
-        while (!is_empty()) drop_last();
-    }
-};
+void standalone() {
+    corbo::Runtime runtime(1 << 20);
+    auto values = runtime.create<corbo::Vector<int64_t>>(1024);
+    append(values.binding());
+    // len() == 1, index(0).load() == 42, capacity() == 128.
 }
 ```
 
-The only stored member describes the **live descriptor**. Its native
-address and bounds are call metadata. The attached vector does not own
-the descriptor or region. Destroying the C++ access object leaves the
-vector intact. A call to `clear()` explicitly removes the items.
+`attach` returns a `VectorAccess<T>` containing one `CorboBinding`. It
+does not extend the lifetime of the descriptor or own the items. The
+binding may be copied, including when a descriptor is embedded or its
+backing lives on another stack. Always supply the actual `data` field.
+For a whole Vector explicitly exported by `addrof` on a known stack,
+the [Corbo example](../tests/support/native_vector.crb) imports that
+16-byte, 8-aligned field at offset zero. An arbitrary pointer or the
+current workspace alone cannot identify a foreign descriptor.
 
-- `push` follows the [storage protocol](STORAGE.md). For Vector the
-  append offset is the initialized prefix's byte length. Prepare the next
-  aligned slot in the existing region, make that span accessible, construct
-  there, then publish the bounds and count. The backing stack may differ
-  from the descriptor stack. The host supplies exclusive access throughout.
-  Publication is ordered and has no concurrency guarantee.
-- `index` uses the descriptor's backing word and the actual component
-  binding. The bounded result designates one item and has no owning
-  destructor. A C++17 cast alone cannot start the lifetime of a C++ object
-  in bytes initialized by Corbo. Use byte access for those fields until a
-  typed access contract is established.
-- `drop_last` shortens the initialized span and stores the reduced count.
-  This example admits only elements with **no cleanup on either side**.
-  Nontrivial support must run the agreed finalizer exactly once before
-  shrinking the span, including any nested resources. The host must end
-  outstanding accesses before removal.
-- A zero-sized Corbo item has a one-byte storage stride for identity.
-  Matching the size of an empty C++ class by coincidence does not
-  establish that contract. This example covers ordinary inline items only.
+`runtime.create<corbo::Vector<T>>()` uses the active native block's
+region byte budget. The explicit argument in the standalone example
+sets the region budget in bytes, excluding the guard. Supplying no
+budget when there is no configured region size is fatal. The owning
+wrapper reserves the descriptor first and the region second, with
+one cell of forbidden tail plus end alignment padding. It cannot be
+copied. Its destructor calls `clear()` before the reservation destructors
+retire the region and then the descriptor. Only the owner performs this
+automatic cleanup. Destroying a temporary attachment leaves all items live.
+
+### Operations and lifetime
+
+Generated sequence operations and C++ vectors share
+[the descriptor operations](../stdlib/native/runtime/include/corbo/sequence.hpp).
+
+- `len()` and `is_empty()` read the live count. `capacity()` reads the
+  actual growth limit or the narrowed extent if there is no growth grant.
+  A scope's default region budget never changes an existing capacity.
+- `index(i)` checks the initialized prefix and maps one bounded slot.
+  Fixed-width integers, `bool`, `float` and `double` use `load()` and
+  `store(value)` on bytes. This avoids claiming a native C++ object was
+  constructed in storage initialized by Corbo.
+- `push(args...)` prepares the adjacent slot, invokes the typed constructor
+  there and publishes bounds and count only after construction. A failed
+  capacity check is fatal. No reallocation moves earlier elements.
+- `drop_last()` requires a nonempty growable vector. It runs typed cleanup
+  before shrinking the initialized bounds and writing the new length, which
+  it returns. Shrink retires the item's nested regions. `clear()` repeats
+  this operation in reverse order. Outstanding accesses must end before
+  removal. Publication assumes exclusive access and provides no synchronization.
+
+For `Vector<corbo::String>` the element adapter takes UTF-8 bytes and
+an explicit capacity in bytes for that item's region. Use a sized
+`std::string_view` for data containing zeroes. A C string argument must
+be terminated. The unchecked caller supplies valid UTF-8. Each push
+copies bytes into a fresh slot-owned region on the backing stack.
+Indexing returns a `std::string_view` valid until the item is modified
+or removed. `corbo::String` here identifies the std layout for this
+adapter. It does not expose a standalone String constructor.
+
+```cpp
+auto words = runtime.create<corbo::Vector<corbo::String>>(4096);
+words.push(std::string_view("a\0b", 3), 1024);
+auto size = words.index(0).size(); // 3
+```
 
 ### Matching a user-defined element
 
-Here a sample records three sensor readings. The developer provides the
-C++ equivalent and its supported constructors.
-The compiler should supply the layout facts for compile-time assertions.
-Here the constants are taken from the concrete test layout. A missing
-specialization prevents accidental use of an unrelated C++ type.
-
-```corbo
-struct Sample {
-    x: f32;
-    y: f32;
-    z: f32;
-```
+Provide `VectorItem<T>` only for a verified concrete layout. The
+constructor accepts the arguments of the supported Corbo constructor
+and initializes the final slot. A mapping may expose selected fields.
+The following type represents a single inline u64 field.
 
 ```cpp
-struct Sample {
-    float x, y, z;
+struct Counter {};
 
-    Sample(float x, float y, float z) noexcept : x(x), y(y), z(z) {}
-};
+template<> struct corbo::VectorItem<Counter> {
+    static constexpr uint64_t stride = 8, alignment = 8;
 
-template<> struct corbo::VectorItem<Sample> {
-    static constexpr corbo::usize stride = 12;
-    static constexpr corbo::usize alignment = 4;
-    static_assert(sizeof(float) == 4 && offsetof(Sample, x) == 0 &&
-                  offsetof(Sample, y) == 4 && offsetof(Sample, z) == 8);
-
-    static void construct(void* slot, float x, float y, float z) noexcept {
-        ::new (slot) Sample(x, y, z);
+    static auto map(CorboBinding slot) noexcept {
+        return corbo::VectorItem<uint64_t>::map(slot);
     }
+
+    static void construct(CorboBinding slot, uint64_t initial) noexcept {
+        map(slot).store(initial);
+    }
+
+    static void destroy(CorboBinding) noexcept {} // No cleanup for this type.
 };
 ```
 
-The specialization matches the Corbo constructor's arguments. Placement
-construction uses the destination slot directly. The `VectorItem` contract
-also requires compatible field encodings, valid inputs to both constructors
-and no Corbo cleanup obligations. C++ type traits cannot prove those facts.
-A reporting type with converted units or extra fields does not qualify as
-a shared element merely because it describes the same sample.
-
-```cpp
-// data_field is the supplied binding of the live [Sample] descriptor.
-corbo::Vector<Sample> samples(data_field);
-samples.push(10.f, 20.f, 30.f);
-auto count = samples.len();
-```
-
-**Prototype evidence.** A temporary macOS C++17 experiment used the
-installed `corboc emit-cpp`, a native block and the existing runtime.
-Corbo created the vector, configured 1,024 backing bytes and inserted
-`(1, 2, 3)`. The test explicitly exported the vector via `addrof` and used
-the existing import operation for its 16-byte, 8-aligned descriptor at
-offset zero. This test arrangement uses the generated function's internal
-stack and is not a public attachment API.
-
-C++ observed capacity 85, edited the first x reading to 4, then appended
-`(10, 20, 30)` at byte offset 12. The two items occupied 24 bytes.
-Corbo observed the updated sample, new item and new count, then removed
-the last item successfully. Further runs verified C++ removal, clearing,
-reuse of both slot addresses and fatal failures on insertion 86 and empty
-removal. These checks cover one inline layout. No public vector header,
-automatic ABI generation or general nontrivial item support was added.
+Use the concrete Corbo `T::ALIGN` and `max(1, T::SIZE)` stride including
+padding. The C++ tag's size has no bearing on the stored representation.
+Each adapter must preserve the constructor, required effects, cleanup and
+storage layout of the type it implements. Run nontrivial cleanup in
+`destroy` exactly once, while the slot and its children are still live.
+Never install an independent local destructor for a published item.
+The [runtime tests](../stdlib/native/runtime/tests/runtime.cpp) use a
+two-argument constructor, check that cleanup sees the live value and
+verify the order after removal, reuse and scope exit. Automatic adapter
+generation for arbitrary Corbo types remains outside this interface.
 
 ## Calling compiled Corbo functions
 
@@ -1418,7 +1359,7 @@ static_assert(sizeof(CorboBinding) == 64);
 static_assert(sizeof(corbo_generated::Ref) == 88);
 static_assert(offsetof(corbo_generated::Ref, data) == 72);
 static_assert(sizeof(corbo::Mapped<Sample>) == 72);
-static_assert(sizeof(corbo::Vector<Sample>) == 88);
+static_assert(sizeof(corbo::VectorAccess<uint64_t>) == sizeof(CorboBinding));
 static_assert(sizeof(Sample) == 12);
 ```
 
@@ -1431,14 +1372,18 @@ size is not a permanent public compatibility promise.
 | --- | --- | --- |
 | Two standalone instances | Distinct stacks and executors, lazy executor reuse, reserve, release and shutdown | Temporary native fixture |
 | Attachment with receiver on another stack | Original executor reused, mapped pointer retained distinct field bounds, mapping alone committed no payload pages, pending count changed from 100 to 90 | Handwritten callback, no generated application export |
-| [Vector round trip](#matching-a-user-defined-element) | Corbo created storage, C++ updated and appended, Corbo observed both, drop and reuse preserved addresses, capacity and empty removal failed fatally | Temporary native block, one simple inline type, internal helpers |
+| [Vector round trip](#matching-a-user-defined-element) | Corbo created storage, C++ updated and appended, Corbo observed both, drop and reuse preserved addresses, capacity and empty removal failed fatally | Historical prototype for one simple inline type |
 | Nested native scopes | Two successive inner scopes each released one 64-byte reservation containing two derived spans. The cursor returned to 16 after each, then 8 after outer release. The caller's value changed from 10 to 13. Reset with live storage failed as expected. | Temporary C++17 fixture on macOS arm64 using the existing ABI 5 runtime. No compiler lowering tested. |
 | Earlier strict-reset prototype | A temporary C++17 harness attached to one workspace. Two calls each reached 1,488 bytes across six reservations and returned to 112 bytes across two. Outer exit left zero live reservations at cursor zero. Closing early failed with `reset across live storage`. | macOS arm64, ABI 5. C++ destructors released simulated descriptor and region reservations. No compiler lowering, actual container construction or single-rewind optimization tested. |
-| [Generated native scopes](../docs/cycles/NATIVE_SCOPES.md) | Repeated and nested calls, live workspace, lazy executor, delayed release and copied String bytes surviving native exit | Existing Corbo Vector and String layouts through internal descriptor helpers. No public container wrapper. |
+| [Generated native scopes](../docs/cycles/NATIVE_SCOPES.md) | Repeated and nested calls, live workspace, lazy executor, delayed release and copied String bytes surviving native exit | The public Vector API supports the String item layout. Application methods still need bindings. |
 | Compact access candidates | Field budgets by construction only | No demonstrated throughput, cache or binary-size improvement |
 
-The examples form a design record. The temporary fixtures have not been
-installed as a public library or a permanent regression suite.
+The [native vector tests](../stdlib/native/runtime/tests/runtime.cpp)
+and Corbo clients for [integers](../tests/support/native_vector.crb)
+and [Strings](../tests/support/native_scope.crb) are permanent regressions.
+The [CMake adapter test](../tests/packages/cmake.rs) verifies a user-defined
+inline item, including cleanup by both languages. Earlier prototype
+measurements describe their original fixtures only.
 
 ### Acceptance criteria for implementation
 

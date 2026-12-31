@@ -16,6 +16,8 @@ Use the runtime built from the same revision as the compiler.
 | Source clients use the same workspace | `native_local_cleanup_precedes_reclamation_on_the_current_workspace` verifies two finalizer effects, cursor restoration and commitment before shutdown in both build profiles. |
 | The item owns its region until removal | `surviving_item_region` exercises retired intervals above and below a surviving child across two nested scopes. It checks slot identity, byte contents, live reservations, occupied bytes and suffix reclamation. |
 | Copying survives mutation and destruction of the source | `native_scope_preserves_copied_string_in_older_vector` builds a Corbo client against std. C++ copies three bytes, zeroes the source and exits. A second block uses fresh storage. Corbo verifies the String length, bytes and 1 KiB region override and removes the item. |
+| Attachments share the live descriptor | `native_vector_shares_the_live_descriptor_and_cleans_local_storage` exercises two region sizes, scalar loads and stores, append from local storage and Corbo reuse. |
+| Exactly one finalizer runs for each item | `vector_adapter_constructs_inline_items_for_corbo_cleanup` checks output `ACB` across C++ removal, local owner destruction and Corbo removal. |
 | Invalid nesting cannot close another scope | Isolated fatal tests cover foreign and out-of-order native marks. Existing strict reset, pinned storage, bounds and order tests remain in force. |
 
 ## Reproduction
@@ -23,7 +25,7 @@ Use the runtime built from the same revision as the compiler.
 ```sh
 cargo test --locked --test runtime
 cargo test --locked --test backend -- native_scopes_use native_local_cleanup generated_future_callbacks
-cargo test --locked --test packages native_scope
+cargo test --locked --test packages -- native_scope native_vector vector_adapter
 python3 scripts/stdlib_docs.py --check
 ```
 
@@ -66,6 +68,5 @@ AddressSanitizer result is claimed.
 The numeric model comparison covers established allocator operations.
 The native leave operation was tested directly. No new reference model,
 mutation testing, proof of arbitrary C++ behavior or execution on other
-platforms is claimed. The String fixture depends on current internal
-descriptor helpers. The compiler does not generate public C++ wrappers
+platforms is claimed. The String fixture now uses the public [Vector adapter](../stages/131-native-scopes.md#vectors). The compiler does not generate public C++ wrappers
 for arbitrary Corbo types.

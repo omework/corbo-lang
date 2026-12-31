@@ -23,14 +23,10 @@ fn main() i64 {
                 // Vector.data and String.buffer.bytes are inline descriptors.
                 const auto descriptor = corbo_address_import(ctx.workspace,
                     reinterpret_cast<uintptr_t>(${p}), 16, 8);
-                auto item = corbo_position_prepare(ctx.workspace, descriptor, 0, 16, 8);
-                auto text = binding_ref(item);
-                auto child = reserve_item_region(text, ctx.region_size, 1, 1);
-                initialize_bytes(item.stack, text, child);
-                auto dst = corbo_position_prepare(item.stack, item.address, 0, 3, 1);
-                std::memcpy(corbo_address_access(dst.stack, dst.address, 0, 3, 1), bytes, 3);
-                commit_backing(item.stack, text, dst, 3, 1);
-                commit_backing(ctx.workspace, binding_ref({ctx.workspace, descriptor}), item, 1, 16);
+                auto words = corbo::Vector<corbo::String>::attach({ctx.workspace, descriptor});
+                if (words.capacity() != 256) std::abort();
+                words.push(std::string_view(static_cast<const char*>(bytes), 3), ctx.region_size);
+                if (words.index(0) != "abc") std::abort();
             }
             @c++ {
                 auto other = runtime.reserve(128, 8);

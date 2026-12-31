@@ -88,6 +88,7 @@ also require rebuilding the matching compiler with those sources.
 | Platform memory operations | [platform.cpp](../stdlib/native/runtime/src/platform.cpp) |
 | Workers, waits and wakeups | [async.cpp](../stdlib/native/runtime/src/async.cpp) |
 | C++ attachment and [native scopes](stages/131-native-scopes.md) | [runtime.hpp](../stdlib/native/runtime/include/corbo/runtime.hpp) |
+| C++ [attached and local vectors](stages/131-native-scopes.md#vectors) | [vector.hpp](../stdlib/native/runtime/include/corbo/vector.hpp) and [sequence.hpp](../stdlib/native/runtime/include/corbo/sequence.hpp) |
 | Synchronization | [sync.hpp](../stdlib/native/runtime/include/corbo/sync.hpp) |
 | Compiler-generated bindings | [compiler-support.hpp](../stdlib/native/compiler-support.hpp) |
 

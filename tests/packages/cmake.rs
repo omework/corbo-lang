@@ -305,3 +305,80 @@ fn missing_cmake_is_only_an_error_at_native_build_time() {
     assert!(String::from_utf8_lossy(&failure.stderr).contains("cannot run cmake"));
     assert!(!t.0.join("app/build/app").exists());
 }
+
+#[test]
+fn vector_adapter_constructs_inline_items_for_corbo_cleanup() {
+    let t = Temp::new();
+    manifest(&t, "kit={path='../kit',build='cmake'}");
+    t.write(
+        "kit/CMakeLists.txt",
+        r#"cmake_minimum_required(VERSION 3.21)
+project(Kit LANGUAGES CXX)
+add_library(kit INTERFACE)
+target_include_directories(kit INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")"#,
+    );
+    t.write(
+        "kit/item.hpp",
+        r#"#include <corbo/vector.hpp>
+#include <cstdio>
+struct Item {};
+template<> struct corbo::VectorItem<Item> {
+    static constexpr uint64_t stride = 8, alignment = 8;
+    static auto map(CorboBinding slot) noexcept {
+        return corbo::VectorItem<int64_t>::map(slot);
+    }
+    static void construct(CorboBinding slot, int64_t n) noexcept { map(slot).store(n); }
+    static void destroy(CorboBinding slot) noexcept { std::putchar(int(map(slot).load())); }
+};"#,
+    );
+    t.write(
+        "app/src/main.crb",
+        r#"use std::Vector;
+#(datastack:region_size=1K)
+struct Item {
+    value: i64;
+    new(n: read i64) { self.value = n; }
+    fn clean(self) {
+        let n = self.value;
+        unchecked { @c++(includes={"stdio.h"}) { putchar(int(${n})); } }
+    }
+}
+fn main() i64 {
+    if Item::SIZE != 8 { return 1; }
+    if Item::ALIGN != 8 { return 2; }
+    let items = Vector<Item>::new();
+    items.push(65);
+    unchecked {
+        let p = addrof(items);
+        @c++(includes={"item.hpp"}) {
+            auto* s = runtime.context.workspace;
+            auto field = corbo_address_import(s, reinterpret_cast<uintptr_t>(${p}), 16, 8);
+            auto v = corbo::Vector<::Item>::attach({s, field});
+            v.drop_last();
+            v.push(66);
+            auto local = runtime.create<corbo::Vector<::Item>>();
+            local.push(67);
+        }
+    }
+    if items.len() != 1 { return 3; }
+    items.drop_last();
+    return 42;
+}"#,
+    );
+    success(
+        t.command()
+            .env(
+                "CORBO_STDLIB_DIR",
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("stdlib/src"),
+            )
+            .args(["build", "app"])
+            .output()
+            .unwrap(),
+    );
+    let result = Command::new(t.0.join(format!("app/build/app{}", std::env::consts::EXE_SUFFIX)))
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(42));
+    // C++ drops A, local C++ cleanup drops C, Corbo then drops B.
+    assert_eq!(result.stdout, b"ACB");
+}

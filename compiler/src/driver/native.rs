@@ -69,6 +69,14 @@ pub(super) fn build(
             include_str!("../../../stdlib/native/runtime/include/corbo/sync.hpp"),
         ),
         (
+            "include/corbo/sequence.hpp",
+            include_str!("../../../stdlib/native/runtime/include/corbo/sequence.hpp"),
+        ),
+        (
+            "include/corbo/vector.hpp",
+            include_str!("../../../stdlib/native/runtime/include/corbo/vector.hpp"),
+        ),
+        (
             "src/internal.hpp",
             include_str!("../../../stdlib/native/runtime/src/internal.hpp"),
         ),

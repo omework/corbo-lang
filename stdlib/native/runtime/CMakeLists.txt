@@ -16,4 +16,5 @@ add_test(NAME corbo_runtime_c_abi COMMAND corbo_runtime_c_abi)
 set_tests_properties(corbo_runtime corbo_runtime_c_abi PROPERTIES TIMEOUT 30)
 include(GNUInstallDirs)
 install(TARGETS corbo_runtime ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES include/corbo/runtime.h include/corbo/runtime.hpp include/corbo/sync.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/corbo)
+install(FILES include/corbo/runtime.h include/corbo/runtime.hpp include/corbo/sync.hpp
+    include/corbo/sequence.hpp include/corbo/vector.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/corbo)

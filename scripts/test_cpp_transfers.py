@@ -452,6 +452,7 @@ def inventory():
 def sdk_probe(names, work, env):
     """Probe flat and module-qualified names. One failure must not mask another."""
     lines = ["#include <corbo/runtime.hpp>", "#include <corbo/sync.hpp>",
+             "#include <corbo/vector.hpp>",
              "using corbo::Runtime; using corbo::Attachment; using corbo::Reservation;"]
     probes = {}
     for symbol in names:

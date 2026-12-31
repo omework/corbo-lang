@@ -9,7 +9,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #endif
-#include <corbo/runtime.h>
+#include <corbo/sequence.hpp>
 #include <cmath>
 #include <new>
 #include <cstdint>
@@ -206,32 +206,15 @@ inline void bind_backing(CorboStack* s,Ref descriptor,Ref data,uint64_t length) 
   store(s,view(s,descriptor,8,8,8),K{64,0},length);
   corbo_component_binding_set(descriptor.home?descriptor.home:s,descriptor.address,0,CorboBinding{home,data.address});
 }
-// [u8] has packed byte elements; its compiler ABI descriptor is two words:
-// exported bounded initialized-data address and initialized byte count.
-inline void initialize_bytes(CorboStack* s,Ref descriptor,Ref backing) noexcept {
-  auto* home=backing.home?backing.home:s;auto alignment=corbo_address_info(home,backing.address).alignment;
-  auto current=view(s,backing,0,0,alignment);
-  bind_backing(s,descriptor,current,0);
-  corbo_position_binding_set(descriptor.home?descriptor.home:s,descriptor.address,0,
-      CorboPositionBinding{{current.home,current.address},{home,backing.address}});
+inline corbo::detail::Sequence sequence(CorboStack* s,Ref descriptor) noexcept {
+  return corbo::detail::Sequence({descriptor.home?descriptor.home:s,descriptor.address});
 }
-// ABI publication after caller-proved construction. This updates initialized
-// bounds and count together without clearing the original growth authority.
+inline void initialize_bytes(CorboStack* s,Ref descriptor,Ref backing) noexcept {
+  sequence(s,descriptor).initialize({backing.home?backing.home:s,backing.address});
+}
 inline void commit_backing(CorboStack* s,Ref descriptor,CorboBinding prepared,
     uint64_t count,uint64_t stride) noexcept {
-  if(!stride || count>UINT64_MAX/stride)fail("sequence extent overflow");
-  auto* home=descriptor.home?descriptor.home:s;
-  auto position=corbo_position_binding(home,descriptor.address,0);
-  auto current=corbo_address_info(position.current.stack,position.current.address);
-  auto cell=corbo_address_info(prepared.stack,prepared.address);
-  auto previous=load(s,view(s,descriptor,8,8,8),K{64,0});
-  if(previous>UINT64_MAX/stride || previous*stride!=current.size ||
-      cell.size>UINT64_MAX-current.size || count*stride!=current.size+cell.size)
-    fail("sequence initialized bounds mismatch");
-  // Extending a prefix never changes the backing pointer. Publish the new
-  // bounds in its binding without exporting a separate link for every length.
-  corbo_position_commit(home,descriptor.address,0,prepared);
-  store(s,view(s,descriptor,8,8,8),K{64,0},count);
+  sequence(s,descriptor).commit(prepared,count,stride);
 }
 // A saved runtime binding becomes an ordinary checked Ref without touching its payload.
 inline Ref binding_ref(CorboBinding binding) noexcept {
@@ -240,14 +223,8 @@ inline Ref binding_ref(CorboBinding binding) noexcept {
   value.home=binding.stack;return value;
 }
 inline uint64_t sequence_query(CorboStack* s,Ref descriptor,uint64_t stride,bool capacity) noexcept {
-  auto length=load(s,view(s,descriptor,8,8,8),K{64,0});
-  if(!capacity)return length;
-  if(!stride)fail("invalid sequence stride");
-  auto* home=descriptor.home?descriptor.home:s;
-  auto position=corbo_position_binding(home,descriptor.address,0);
-  auto permitted=position.growth_limit.stack?position.growth_limit:position.current;
-  if(!permitted.stack)fail("missing sequence position binding");
-  return corbo_address_info(permitted.stack,permitted.address).size/stride;
+  auto data=sequence(s,descriptor);
+  return capacity?data.capacity(stride):data.len();
 }
 inline Ref array_cell(CorboStack* s,Ref parent,uint64_t index,uint64_t length,Cell cell) noexcept {
   if(index>=length)fail("array index out of bounds");
@@ -256,10 +233,7 @@ inline Ref array_cell(CorboStack* s,Ref parent,uint64_t index,uint64_t length,Ce
   return component(s,parent,cell);
 }
 inline Ref sequence_cell(CorboStack* s,Ref descriptor,uint64_t index,uint64_t stride,uint64_t alignment) noexcept {
-  auto length=load(s,view(s,descriptor,8,8,8),K{64,0});
-  if(index>=length)fail("sequence index out of bounds");
-  if(!stride || length>UINT64_MAX/stride)fail("sequence extent overflow");
-  return view(s,backing(s,descriptor,length*stride,alignment),index*stride,stride,alignment);
+  return binding_ref(sequence(s,descriptor).element(index,stride,alignment));
 }
 inline uint64_t byte_index(CorboStack* s,Ref value,K k) noexcept {
   auto n=integer(k,load(s,value,k)); if(n<0)fail("negative byte range bound");return static_cast<uint64_t>(n);

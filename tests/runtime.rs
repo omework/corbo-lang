@@ -117,6 +117,24 @@ fn native_memory_and_async_contracts() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("native runtime tests passed"));
 }
 #[test]
+fn vector_operations_respect_initialized_bounds_and_region_configuration() {
+    use std::os::unix::process::ExitStatusExt;
+    for (scenario, reason) in [
+        ("vector-config", "vector requires a region size"),
+        ("vector-empty", "drop_last on empty"),
+        ("vector-index", "sequence index out of bounds"),
+        ("vector-capacity", "region capacity exceeded"),
+        ("vector-no-growth", "position has no growth authority"),
+        ("vector-no-shrink", "position has no growth authority"),
+    ] {
+        let output = run(&["--fatal", scenario]);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.signal().is_some(), "{scenario}: {error}");
+        assert!(error.contains(reason), "{scenario}: {error}");
+    }
+}
+
+#[test]
 fn invalid_memory_and_task_operations_fail_in_isolated_processes() {
     use std::os::unix::process::ExitStatusExt;
     for scenario in [

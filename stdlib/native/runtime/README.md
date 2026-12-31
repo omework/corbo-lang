@@ -133,6 +133,26 @@ physical page backing only. Object destruction and cursor retreat
 proceed independently. `corbo_stack_reclaim(stack)` forces a flush.
 Keep attachments and owners on live stacks until cleanup finishes.
 
+## C++ vectors
+
+Include [`<corbo/vector.hpp>`](include/corbo/vector.hpp) and link `corbo_runtime`.
+An independent C++17 client supplies the region size in bytes.
+
+```cpp
+corbo::Runtime runtime(1 << 20);
+auto values = runtime.create<corbo::Vector<uint64_t>>(1024);
+values.push(42);
+auto attached = corbo::Vector<uint64_t>::attach(values.binding());
+attached.index(0).store(7);
+// values.index(0).load() now returns 7.
+```
+
+In `@c++` the supplied attachment can use the configured region size when
+the argument is omitted. An existing vector retains its own capacity. Its
+attachment copies only the descriptor binding, never releases the region
+and must stay within the owner's lifetime. See [Stage 131](../../../docs/stages/131-native-scopes.md#vectors)
+for native examples, cleanup order and typed item support.
+
 ## Standard library integration
 
 [Stage 115](../../../docs/stages/115-stdlib-completion.md) documents the

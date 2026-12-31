@@ -171,6 +171,53 @@ with two touched pages can supply at most two pages towards a threshold.
 Retiring a local may expose zero pages. A decommit never invokes a
 destructor. The compiled main closes the stack directly at shutdown.
 
+## Vectors
+
+`@c++` blocks receive the [vector header](../../stdlib/native/runtime/include/corbo/vector.hpp)
+from the compiler. External C++17 clients include `<corbo/vector.hpp>` and link
+`corbo_runtime`. The driver embeds both headers in native and CMake builds.
+No new Corbo syntax, type rule or runtime ABI record is needed.
+
+```cpp
+// field is the CorboBinding of the existing data descriptor.
+auto values = corbo::Vector<int64_t>::attach(field);
+values.push(10);
+values.index(0).store(21);
+
+auto local = runtime.create<corbo::Vector<int64_t>>();
+local.push(21);
+values.push(local.index(0).load());
+```
+
+An attachment points to the same descriptor through a binding stored by
+value. Its destruction leaves the vector untouched. `local` owns two
+reservations. Its region uses the current allocation context. For a
+standalone runtime, pass a nonzero region size in bytes as the factory
+argument. The explicit size overrides only that new region. Capacity
+excludes the forbidden tail and padding. No executor is needed.
+
+[Sequence](../../stdlib/native/runtime/include/corbo/sequence.hpp)
+implements initialization, item lookup, queries, publication and removal
+for both generated code and the SDK. It preserves ABI 5's two descriptor
+words and uses the position's actual backing stack. The element adapter
+constructs in the prepared slot. Only successful completion publishes
+the count. Arithmetic overflow, capacity exhaustion, invalid indices,
+missing growth authority and empty removal are fatal.
+
+Each removal calls the typed finalizer while all item storage is valid,
+then shrinks the position and updates the count. Owner destruction
+removes remaining items in reverse order before the two reservation
+destructors run. A String item has a separate slot-owned region.
+The nested bytes outlive the native temporary that supplied them.
+See [the interface and specialization contract](../../specs/CPP_INTEROP.md#a-vector-attached-to-an-existing-region).
+
+| Regression | Evidence |
+| --- | --- |
+| [Scalar round trip](../../tests/support/native_vector.crb) | Corbo creates a 4 KiB vector. The native block creates a 1 KiB vector and updates the original in place. Corbo observes the values, appends, and clears. |
+| [String round trip](../../tests/support/native_scope.crb) | C++ copies bytes into an older vector and destroys the source. Corbo reads and drops the String. |
+| [CMake user adapter](../../tests/packages/cmake.rs) | A header specializes `VectorItem`. C++ drops a Corbo-created item, constructs its replacement, and destroys its own local item. Corbo cleans the replacement once. |
+| [Runtime tests](../../stdlib/native/runtime/tests/runtime.cpp) | Cross-stack backing, embedded descriptor, byte capacity, occupied memory, reverse cleanup, slot reuse and isolated fatal failures. |
+
 ## Verification and limits
 
 [The std transfer matrix](../cycles/CPP_STD_TRANSFERS.md) records which types
@@ -180,8 +227,7 @@ the block exited. It separates public header support from internal ABI tests.
 [The verification record](../cycles/NATIVE_SCOPES.md) covers nested
 scopes, foreign and out-of-order marks, typed cleanup, repeated execution,
 task workspaces and a [Corbo Vector of Strings](../../tests/support/native_scope.crb).
-The fixture uses the existing internal descriptor helpers. Public C++ std
-container wrappers and generated exports for application methods remain
-separate work. Arbitrary raw C++ allocations must be paired with their
+The SDK supports explicit item adapters. Automatic application type bindings
+and generated exports for application methods remain separate work. Arbitrary raw C++ allocations must be paired with their
 own cleanup. A forgotten raw reservation can keep storage live. The
 boundary provides no recovery for invalid unchecked code.

@@ -1,0 +1,42 @@
+use std::Vector;
+
+#(datastack:region_size=4K)
+fn main() i64 {
+    let numbers = Vector<i64>::new();
+    numbers.push(10);
+    #(stack_region:max_size=1K) {
+        unchecked {
+            let p = addrof(numbers);
+            @c++ {
+                auto* home = runtime.context.workspace;
+                auto field = corbo_address_import(home, reinterpret_cast<uintptr_t>(${p}), 16, 8);
+                const auto before = corbo_stack_info(home);
+                {
+                    auto v = corbo::Vector<int64_t>::attach({home, field});
+                    if (v.capacity() != 512 || v.len() != 1) std::abort();
+                    auto first = v.index(0);
+                    if (first.load() != 10) std::abort();
+
+                    auto local = runtime.create<corbo::Vector<int64_t>>();
+                    if (!local.is_empty() || local.capacity() != 128) std::abort();
+                    local.push(20);
+                    v.push(11);
+                    if (v.drop_last() != 1) std::abort();
+                    v.push(local.index(0).load());
+                    first.store(21);
+                }
+                const auto after = corbo_stack_info(home);
+                if (before.cursor != after.cursor || before.live_slots != after.live_slots)
+                    std::abort();
+            }
+        }
+    }
+    if numbers.len() != 2 { return 1; }
+    if numbers.index(0) != 21 { return 2; }
+    if numbers.index(1) != 20 { return 3; }
+    numbers.push(1);
+    if numbers.index(2) != 1 { return 4; }
+    numbers.clear();
+    if !numbers.is_empty() { return 5; }
+    return 42;
+}

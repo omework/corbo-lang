@@ -108,7 +108,7 @@ pub(super) fn emit(info: &BackendInfo) -> String {
         }
     }
     if uses_runtime(info) {
-        out.push_str("\n#include <corbo/runtime.hpp>\n");
+        out.push_str("\n#include <corbo/runtime.hpp>\n#include <corbo/vector.hpp>\n");
     }
     for header in native_headers {
         writeln!(out, "\n#include \"{header}\"").unwrap();
@@ -812,22 +812,19 @@ fn emit_instruction(
             if let crate::types::SequenceQueryKind::DropLast(element) = query {
                 let destroy = if info.finalizers.iter().any(|f| f.ty == *element) {
                     format!(
-                        "auto last=sequence_cell(stack,descriptor,count-1,{stride}ULL,{alignment}ULL);finalize_{}(stack,last,{});",
+                        "auto last=sequence_cell(stack,descriptor,index,{stride}ULL,{alignment}ULL);finalize_{}(stack,last,{});",
                         element.index(),
                         allocation_context(region_capacity)
                     )
                 } else {
                     String::new()
                 };
-                writeln!(out,r#"  {{Ref descriptor={};auto count=sequence_query(stack,descriptor,{stride}ULL,false);
-    if(!count || count>UINT64_MAX/{stride}ULL)fail("drop_last on empty or invalid sequence");
-    auto* home=descriptor.home?descriptor.home:stack;
-    auto bounds=corbo_position_binding(home,descriptor.address,0);
-    if(corbo_address_info(bounds.current.stack,bounds.current.address).size!=count*{stride}ULL)fail("sequence initialized bounds mismatch");
-    {destroy}
-    corbo_position_shrink(home,descriptor.address,0,{stride}ULL);
-    store(stack,view(stack,descriptor,8,8,8),K{{64,0}},count-1);
-  }}"#,place(source)).unwrap();
+                writeln!(
+                    out,
+                    "  {{Ref descriptor={};sequence(stack,descriptor).drop_last({stride}ULL,[&]([[maybe_unused]] uint64_t index) noexcept {{{destroy}}});}}",
+                    place(source)
+                )
+                .unwrap();
             }
             if let Some(length) = fixed_length {
                 writeln!(
