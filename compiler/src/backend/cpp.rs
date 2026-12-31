@@ -1,7 +1,10 @@
 use super::*;
 use crate::ast::{BinaryOperatorKind as B, UnaryOperatorKind as U};
 use std::{collections::HashMap, fmt::Write};
+mod exports;
 mod native;
+pub(super) use exports::header;
+
 fn kind(k: ValueKind) -> String {
     match k {
         ValueKind::Unit => "K{0,0}".into(),
@@ -408,6 +411,10 @@ pub(super) fn emit(info: &BackendInfo) -> String {
         }
         out.push_str(");}\n");
     }
+    if let Some(library) = &info.library {
+        exports::emit(&mut out, info, library);
+        return out;
+    }
     let f = &info.functions[info.entry];
     writeln!(
         out,
@@ -419,22 +426,7 @@ extern "C" uint64_t corbo_entry(CorboStack* stack) noexcept {{
         f.return_layout.size, f.return_layout.align
     )
     .unwrap();
-    if !f.requirements.is_empty() {
-        writeln!(out, "  Ref attached[{}]{{}};", f.requirements.len()).unwrap();
-        for r in &f.requirement_resources {
-            let size = match r.size {
-                CallbackSize::Fixed(n) => format!("{n}ULL"),
-                CallbackSize::CallerCapacity { fallback: Some(n) } => format!("{n}ULL"),
-                CallbackSize::CallerCapacity { fallback: None } => "callback_capacity(0,0)".into(),
-            };
-            writeln!(
-                out,
-                "  reserve(stack,attached[{}],{size},{}ULL,{}ULL);",
-                r.id, r.alignment, r.tail
-            )
-            .unwrap();
-        }
-    }
+    reserve_attached(&mut out, f);
     writeln!(
         out,
         "  Ref returned=f{}(stack,result{});\n  uint64_t bits=load(stack,returned,{});",
@@ -447,12 +439,9 @@ extern "C" uint64_t corbo_entry(CorboStack* stack) noexcept {{
         kind(f.return_kind)
     )
     .unwrap();
-    for r in f.requirement_resources.iter().rev() {
-        writeln!(out, "  release(stack,attached[{}]);", r.id).unwrap();
-    }
+    release_call(&mut out, f);
     out.push_str(
-        r#"  release(stack,result);
-  return bits;
+        r#"  return bits;
 }
 #ifndef CORBO_NO_MAIN
 int main(int argc, char** argv) noexcept {
@@ -829,6 +818,18 @@ fn emit_instruction(
             site,
         } => {
             writeln!(out,"  {{const auto hit=corbo_static_resolve(static_key(stack,{}));v[{}]={};store(stack,v[{}],K{{8,0}},hit.stack!=nullptr);if(hit.stack)v[{}]=binding_ref(hit);}}",place(descriptor),target.0,allocation(f,*site),target.0,prepared.0).unwrap();
+        }
+        Instruction::TransferStaticKey {
+            descriptor,
+            destination,
+        } => {
+            writeln!(
+                out,
+                "  store_static_key(stack,{},static_key(stack,{}));",
+                place(destination),
+                place(descriptor)
+            )
+            .unwrap();
         }
         Instruction::FreeStatic { descriptor } => {
             writeln!(
@@ -1656,4 +1657,30 @@ fn emit_deferred_callbacks(out: &mut String, info: &BackendInfo, indices: &[Emis
         }
         out.push_str("}\n");
     }
+}
+
+fn reserve_attached(out: &mut String, f: &Function) {
+    if !f.requirements.is_empty() {
+        writeln!(out, "  Ref attached[{}]{{}};", f.requirements.len()).unwrap();
+        for r in &f.requirement_resources {
+            let size = match r.size {
+                CallbackSize::Fixed(n) => format!("{n}ULL"),
+                CallbackSize::CallerCapacity { fallback: Some(n) } => format!("{n}ULL"),
+                CallbackSize::CallerCapacity { fallback: None } => "callback_capacity(0,0)".into(),
+            };
+            writeln!(
+                out,
+                "  reserve(stack,attached[{}],{size},{}ULL,{}ULL);",
+                r.id, r.alignment, r.tail
+            )
+            .unwrap();
+        }
+    }
+}
+
+fn release_call(out: &mut String, f: &Function) {
+    for r in f.requirement_resources.iter().rev() {
+        writeln!(out, "  release(stack,attached[{}]);", r.id).unwrap();
+    }
+    out.push_str("  release(stack,result);\n");
 }

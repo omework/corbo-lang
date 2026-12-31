@@ -53,7 +53,7 @@ Defining `CORBO_NO_MAIN` suppresses that bootstrap. A C++ host boots once,
 calls `corbo_entry(CorboStack*)` with a live workspace as often as needed,
 then shuts down. Each call runs the program entry function. Its return is
 the existing full scalar bits. The host can keep a different stack active
-outside the call. Named application exports and source markers remain separate work.
+outside the call. Use [synchronous exports](134-extern.md) to call individual functions or methods.
 
 ## Workspaces and cleanup
 

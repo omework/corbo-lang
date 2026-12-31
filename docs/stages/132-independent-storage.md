@@ -56,6 +56,21 @@ checks are separate from that choice of syntax.
    in the guarded return proof. A fresh `Some` would violate the protocol.
    An outstanding acquisition prevents checked reuse or release of its owner.
 
+## Handing off the allocation
+
+`WeakHandler<T>.into_static()` uses the ordinary `drops` method contract.
+The call requires `unchecked` because the resulting `StaticAddress<T>`
+can cross into native code. An acquisition through `deref_opt` must already
+have ended. The caller loses the handler once the method returns.
+
+The resolver restricts `runtime::into_static` to std. Call typing checks
+that its argument is the consuming method's receiver and derives `T` from
+the provider. The `TransferStaticKey` instruction reads the descriptor
+field and writes the two identity words into the ordinary result slot.
+Only the descriptor needs result storage. The existing segment, cleanup
+and generation remain registered until explicit release. See the
+[host example](134-extern.md#creating-an-object-in-corbo-for-a-c-caller).
+
 ## Placement and emission
 
 The Corbo descriptor has two 64-bit words on the supported ABI. The logical

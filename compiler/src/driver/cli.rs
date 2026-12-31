@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "usage: corboc new NAME\n       corboc lsp [--stdio] [--stdlib-dir DIR] [--target OS-ARCH]\n       corboc check [FILE|PACKAGE] [--watch] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc build [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--cxx COMPILER] [-j N | --jobs N] [--profile debug|release] [--cpu CPU] [--tune CPU] [--target OS-ARCH] [--dump-stages DIR]\n       corboc emit-cpp [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc explain CODE\n       Native build jobs default to available CPUs. Use --jobs 1 for serial builds.\n       Use --error-format json for structured diagnostics on stderr.";
+const USAGE: &str = "usage: corboc new NAME\n       corboc lsp [--stdio] [--stdlib-dir DIR] [--target OS-ARCH]\n       corboc check [FILE|PACKAGE] [--watch] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc build [FILE|PACKAGE] [--lib] [-o OUTPUT] [--stdlib-dir DIR] [--cxx COMPILER] [-j N | --jobs N] [--profile debug|release] [--cpu CPU] [--tune CPU] [--target OS-ARCH] [--dump-stages DIR]\n       corboc emit-cpp [FILE|PACKAGE] [-o OUTPUT] [--stdlib-dir DIR] [--target OS-ARCH] [--dump-stages DIR]\n       corboc explain CODE\n       Native build jobs default to available CPUs. Use --jobs 1 for serial builds.\n       Use --error-format json for structured diagnostics on stderr.";
 
 #[derive(Debug)]
 struct Options {
@@ -16,6 +16,7 @@ struct Options {
     output: Option<PathBuf>,
     dump_stages: Option<PathBuf>,
     watch: bool,
+    library: bool,
     json: bool,
     target: Option<package::Target>,
     load: LoadOptions,
@@ -47,6 +48,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
         output: None,
         dump_stages: None,
         watch: false,
+        library: false,
         json: false,
         target: None,
         load: LoadOptions::default(),
@@ -78,6 +80,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                     }
                     result.json = true;
                 }
+                "--lib" if result.command == "build" && !result.library => result.library = true,
                 "--watch" if result.command == "check" && !result.watch => result.watch = true,
                 "-o" if matches!(result.command.as_str(), "build" | "emit-cpp")
                     && result.output.is_none() =>
@@ -270,7 +273,15 @@ fn compile(options: &Options, tracker: &mut watch::Tracker) -> Result<String, Ve
             return Ok(format!("Finished check: {}", options.input.display()));
         }
         // Continue the same pipeline with executable backend IR and C++ emission.
-        let cpp = emit(&mut checked)?;
+        let namespace = options.library.then(|| {
+            if let Some(file) = &checked.target.file {
+                file.file_stem().unwrap().to_string_lossy().into_owned()
+            } else {
+                checked.graph.root_name.clone()
+            }
+        });
+        let cpp = emit_module(&mut checked, namespace.as_deref())?;
+        let header = checked.loaded.program.backend().unwrap().library_header();
         dump::text("cpp", None, &cpp).map_err(|e| {
             vec![PackageError::new(&options.input, format!("stage output: {e}")).into()]
         })?;
@@ -287,10 +298,14 @@ fn compile(options: &Options, tracker: &mut watch::Tracker) -> Result<String, Ve
                 None => "Emitted C++ to stdout".into(),
             })
         } else {
-            let output = options
-                .output
-                .clone()
-                .unwrap_or_else(|| default_output(&checked));
+            let output = options.output.clone().unwrap_or_else(|| {
+                let output = default_output(&checked);
+                if let Some(name) = &namespace {
+                    output.with_file_name(format!("lib{name}.a"))
+                } else {
+                    output
+                }
+            });
             if options.output.is_none() {
                 std::fs::create_dir_all(output.parent().unwrap())
                     .map_err(|e| vec![PackageError::io(&output, e).into()])?;
@@ -300,6 +315,7 @@ fn compile(options: &Options, tracker: &mut watch::Tracker) -> Result<String, Ve
                 native::build(
                     &output,
                     &cpp,
+                    namespace.as_deref().zip(header.as_deref()),
                     &checked.graph,
                     &options.load.cache,
                     options.cxx.as_deref(),

@@ -144,7 +144,8 @@ Independent storage. A shared caller must serialize access and free.
 - [`pub struct WeakHandler: storage<T>(data)`](../stdlib/src/weak_handler.crb#L4)
 - [`alias new = !auto new`](../stdlib/src/weak_handler.crb#L9) — Construct T directly in independent storage. Dropping this descriptor leaves the target allocated until Corbo or C++ explicitly frees it.
 - [`pub fn deref_opt(self) Option<T> from self`](../stdlib/src/weak_handler.crb#L12) — Temporarily acquire the existing value, or return None for a stale identity.
-- [`pub fn free(self): drops`](../stdlib/src/weak_handler.crb#L19) — Consume the descriptor. Only the first successful release runs cleanup.
+- [`pub fn into_static(self) StaticAddress<T>: drops`](../stdlib/src/weak_handler.crb#L20) — Hand off the existing allocation identity without freeing T. Only unchecked code may use the result. Its recipient must arrange release.
+- [`pub fn free(self): drops`](../stdlib/src/weak_handler.crb#L27) — Consume the descriptor. Only the first successful release runs cleanup.
 
 <a id="module-std-array"></a>
 

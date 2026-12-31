@@ -107,6 +107,8 @@ pub struct FunctionSignature {
     /// None preserves source omission, which semantically denotes Unit.
     pub return_type: Option<TypeId>,
     pub is_async: bool,
+    /// True only for an explicitly exported native entry.
+    pub is_extern: bool,
     pub return_clauses: Option<NodeId>,
     pub return_contract: ReturnContract,
 }

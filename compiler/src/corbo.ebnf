@@ -201,6 +201,9 @@ CONTINUE
 RETURN
     = "return";
 
+EXTERN
+    = "extern";
+
 PUB
     = "pub";
 
@@ -759,7 +762,7 @@ function_definition
 
 
 function_header_definition
-    = { function_annotation }, [ PUB ], [ ASYNC ], FN, (NAME - RESERVED_NAME), LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, FUNCTION_RETURN_TYPE, [ return_clauses ];
+    = { function_annotation }, [ EXTERN ], [ PUB ], [ ASYNC ], FN, (NAME - RESERVED_NAME), LEFT_PARENT, FUNCTION_PARAMS, RIGHT_PARENT, FUNCTION_RETURN_TYPE, [ return_clauses ];
 
 method_annotation
     = TYPE_ANNOTATION
@@ -767,7 +770,7 @@ method_annotation
     | LOCK_ON_ANNOTATION;
 
 method_header_definition
-    = { method_annotation }, [ PUB ], [ ASYNC ], FN, (NAME - RESERVED_NAME), LEFT_PARENT, METHOD_PARAMS, RIGHT_PARENT, FUNCTION_RETURN_TYPE, [ return_clauses ], [ method_properties ];
+    = { method_annotation }, [ EXTERN ], [ PUB ], [ ASYNC ], FN, (NAME - RESERVED_NAME), LEFT_PARENT, METHOD_PARAMS, RIGHT_PARENT, FUNCTION_RETURN_TYPE, [ return_clauses ], [ method_properties ];
 
 DROPS = "drops";
 REQUIRED = "required";

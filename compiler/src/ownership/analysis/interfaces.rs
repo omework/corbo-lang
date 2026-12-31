@@ -71,6 +71,11 @@ pub(super) fn address_paths(
     shape: &ValueShape,
     types: &TypeTable,
 ) -> Vec<(Vec<Component>, TypeId)> {
+    // A standalone Address has the same source obligation as a stored
+    // address, with the empty path identifying the descriptor itself.
+    if let Some(Type::Address(target)) = types.get(shape.ty) {
+        return vec![(Vec::new(), *target)];
+    }
     let mut addresses = vec![];
     inline_fields(shape, types, |path, ty| {
         if let Some(Type::Address(target) | Type::UnsafeAddress(target)) = types.get(ty) {

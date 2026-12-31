@@ -15,6 +15,14 @@ pub struct WeakHandler: storage<T>(data) {
         }
     }
 
+    /// Hand off the existing allocation identity without freeing T. Only
+    /// unchecked code may use the result. Its recipient must arrange release.
+    pub fn into_static(self) StaticAddress<T>: drops {
+        unchecked {
+            return runtime::into_static(self);
+        }
+    }
+
     /// Consume the descriptor. Only the first successful release runs cleanup.
     pub fn free(self): drops {
         unchecked {

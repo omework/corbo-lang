@@ -15,6 +15,21 @@ public:
     CorboStack* stack() const noexcept { return current().context.workspace; }
     CorboRuntime* execution() const noexcept;
 
+    // Independent scalar storage follows exactly the same publication and
+    // release path as a Corbo !auto constructor. create() stays scope-local.
+    template<class T, std::enable_if_t<detail::scalar_v<T>, int> = 0>
+    [[nodiscard]] StaticAddress<T> allocate(T value) const noexcept {
+        using Layout = detail::ScalarLayout<T>;
+        const auto context = current().context;
+        CorboAddress root{};
+        auto* home = corbo_static_reserve(context.workspace, Layout::stride,
+                                          Layout::alignment, 0, &root);
+        const CorboBinding binding{home, root};
+        Layout::construct(binding, value);
+        const auto key = corbo_static_publish(binding, nullptr, context.region_size);
+        return StaticAddress<T>::load(&key);
+    }
+
     template<class T, class... Args>
     [[nodiscard]] auto create(Args&&... args) const noexcept {
         return current().create<T>(std::forward<Args>(args)...);

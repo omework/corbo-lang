@@ -622,7 +622,7 @@ impl Pass<'_> {
                 continue;
             }
             for parameter in signature.receiver.iter().chain(&signature.parameters) {
-                if parameter.contract.send {
+                if signature.is_extern || parameter.contract.send {
                     if let Some(ty) = parameter.ty.type_id() {
                         self.require(parameter.declaration, None, ty);
                     } else if !crate::type_analysis::template(self.program, parameter.declaration) {

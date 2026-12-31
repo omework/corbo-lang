@@ -186,6 +186,8 @@ pub struct FunctionHeaderDefinition {
     pub visibility: Visibility,
     /// Requests lazy future/state-machine semantics; it does not by itself require send.
     pub is_async: bool,
+    /// Explicit opt-in to a generated native entry point, independent of visibility.
+    pub is_extern: bool,
     /// Prefix generic/feature/configuration syntax attached to this header.
     pub annotations: Vec<Annotation>,
     /// Explicit arguments in declaration order, with their own type and ownership contracts.
@@ -285,6 +287,8 @@ pub struct MethodHeaderDefinition {
     pub visibility: Visibility,
     /// Marks an async method whose arguments and receiver are acquired at future creation.
     pub is_async: bool,
+    /// Explicit opt-in to a generated native entry point, independent of visibility.
+    pub is_extern: bool,
     /// Prefix declarations such as method generic constraints.
     pub annotations: Vec<Annotation>,
     /// Explicit whole or partial self parameter; None identifies a receiver-free associated method.

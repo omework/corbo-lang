@@ -2,6 +2,7 @@ mod asynchronous;
 mod callbacks;
 mod enums;
 mod evidence;
+mod exports;
 mod native;
 mod ownership;
 mod places;
@@ -45,6 +46,24 @@ impl Backend {
     }
     /// Publish only a complete reachable synchronous module.
     pub fn lower(&self, program: &mut Program) -> Result<(), Vec<BackendError>> {
+        self.lower_module(program, None)
+    }
+
+    /// The entry set changes for a library. Reachability, storage plans,
+    /// cleanup dependencies and instruction lowering are identical.
+    pub fn lower_library(
+        &self,
+        program: &mut Program,
+        namespace: &str,
+    ) -> Result<(), Vec<BackendError>> {
+        self.lower_module(program, Some(namespace))
+    }
+
+    fn lower_module(
+        &self,
+        program: &mut Program,
+        namespace: Option<&str>,
+    ) -> Result<(), Vec<BackendError>> {
         let error = |node, body, kind| BackendError {
             node,
             span: program.node(node).map(|n| n.span()).unwrap_or_default(),
@@ -59,38 +78,70 @@ impl Backend {
             )]
         })?;
         let memory = program.memory().unwrap();
-        let symbol = program
-            .symbols()
-            .lookup(
-                program.entry_scope().unwrap_or(program.root_scope()),
-                "main",
-            )
-            .ok_or_else(|| {
-                vec![error(
-                    program.root_node(),
-                    None,
-                    BackendErrorKind::EntryRequired,
-                )]
-            })?;
-        let declaration = program.symbols().symbol(symbol).unwrap().declaration;
         let ownership = &super::operands::BackendOperands::prepare(program);
-        let entry = ownership
-            .bodies()
-            .find(|b| {
-                b.effects.key.declaration == declaration && b.effects.key.arguments.is_empty()
-            })
-            .ok_or_else(|| vec![error(declaration, None, BackendErrorKind::InvalidEntry)])?;
-        if !entry.effects.parameters.is_empty() || entry.effects.is_async {
-            return Err(vec![error(
-                declaration,
-                None,
-                BackendErrorKind::InvalidEntry,
-            )]);
-        }
         let mut finalizer_types = BTreeSet::new();
         let mut keys = Functions::default();
         let mut queue = VecDeque::new();
-        keys.schedule(entry.effects.key.clone(), &mut queue);
+        let mut library = None;
+        let declaration;
+        if let Some(namespace) = namespace {
+            declaration = program.root_node();
+            let exports = exports::collect(program, namespace).map_err(|(node, reason)| {
+                vec![error(node, None, BackendErrorKind::Unsupported(reason))]
+            })?;
+            let mut entries = Vec::new();
+            for (node, mut export) in exports {
+                let key = BodyKey {
+                    declaration: node,
+                    arguments: vec![],
+                };
+                if ownership.body(&key).is_none() {
+                    return Err(vec![error(
+                        node,
+                        None,
+                        BackendErrorKind::Unsupported(
+                            "extern needs a concrete compiled body".into(),
+                        ),
+                    )]);
+                }
+                keys.schedule(key.clone(), &mut queue);
+                export.function = keys.ids[&key];
+                entries.push(export);
+            }
+            library = Some(Library {
+                namespace: namespace.into(),
+                exports: entries,
+            });
+        } else {
+            let symbol = program
+                .symbols()
+                .lookup(
+                    program.entry_scope().unwrap_or(program.root_scope()),
+                    "main",
+                )
+                .ok_or_else(|| {
+                    vec![error(
+                        program.root_node(),
+                        None,
+                        BackendErrorKind::EntryRequired,
+                    )]
+                })?;
+            declaration = program.symbols().symbol(symbol).unwrap().declaration;
+            let entry = ownership
+                .bodies()
+                .find(|b| {
+                    b.effects.key.declaration == declaration && b.effects.key.arguments.is_empty()
+                })
+                .ok_or_else(|| vec![error(declaration, None, BackendErrorKind::InvalidEntry)])?;
+            if !entry.effects.parameters.is_empty() || entry.effects.is_async {
+                return Err(vec![error(
+                    declaration,
+                    None,
+                    BackendErrorKind::InvalidEntry,
+                )]);
+            }
+            keys.schedule(entry.effects.key.clone(), &mut queue);
+        }
         while let Some(index) = queue.pop_front() {
             let effects = ownership.effects().get(&keys.order[index]).unwrap();
             if effects.is_async {
@@ -230,10 +281,12 @@ impl Backend {
             .map_err(|(node, kind)| vec![error(node, Some(key.clone()), kind)])?;
             functions.push(lowered);
         }
-        if !matches!(
-            functions[0].return_kind,
-            ValueKind::Unit | ValueKind::Integer { .. }
-        ) {
+        if library.is_none()
+            && !matches!(
+                functions[0].return_kind,
+                ValueKind::Unit | ValueKind::Integer { .. }
+            )
+        {
             return Err(vec![error(
                 declaration,
                 None,
@@ -265,6 +318,7 @@ impl Backend {
             )]
         })?;
         program.install_backend(BackendInfo {
+            library,
             constants,
             target: memory.target,
             runtime,
@@ -915,6 +969,13 @@ impl Lowerer<'_> {
                         prepared: self.sequence_slots.borrow()[&n].1,
                         target: *output,
                         site: required(AllocationKind::Create)?,
+                    }),
+                    F::TransferStaticKey {
+                        descriptor,
+                        destination,
+                    } => push(Instruction::TransferStaticKey {
+                        descriptor: self.place(descriptor, &types)?,
+                        destination: self.place(destination, &types)?,
                     }),
                     F::FreeStatic { descriptor } => push(Instruction::FreeStatic {
                         descriptor: self.place(descriptor, &types)?,

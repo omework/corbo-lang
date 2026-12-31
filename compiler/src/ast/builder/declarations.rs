@@ -155,6 +155,7 @@ impl Builder {
         while let Some(annotation) = cursor.take("function_annotation") {
             annotations.push(self.annotation(annotation)?);
         }
+        let is_extern = cursor.take("EXTERN").is_some();
         let visibility = visibility(&mut cursor);
         let is_async = cursor.take("ASYNC").is_some();
         cursor.expect("FN")?;
@@ -172,6 +173,7 @@ impl Builder {
         Ok(FunctionHeaderDefinition {
             name,
             visibility,
+            is_extern,
             is_async,
             annotations,
             parameters,
@@ -194,6 +196,7 @@ impl Builder {
         while let Some(annotation) = cursor.take("method_annotation") {
             annotations.push(self.annotation(annotation)?);
         }
+        let is_extern = cursor.take("EXTERN").is_some();
         let visibility = visibility(&mut cursor);
         let is_async = cursor.take("ASYNC").is_some();
         cursor.expect("FN")?;
@@ -242,6 +245,7 @@ impl Builder {
             properties,
             name,
             visibility,
+            is_extern,
             is_async,
             annotations,
             receiver,

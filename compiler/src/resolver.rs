@@ -657,6 +657,13 @@ impl Pass {
             let op = match member.name.text.as_str() {
                 "resolve" => Some(Access::Resolve),
                 "free" => Some(Access::Free),
+                "into_static"
+                    if self.std_package.is_some_and(|std| {
+                        self.module_packages.get(&self.current_module) == Some(&std)
+                    }) =>
+                {
+                    Some(Access::IntoStatic)
+                }
                 _ => None,
             };
             if let Some(op) = op {

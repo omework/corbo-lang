@@ -939,6 +939,7 @@ impl<'a> FlowRunner<'a> {
             }
             FlowInstruction::RuntimeExtent(_)
             | FlowInstruction::StaticDestination { .. }
+            | FlowInstruction::TransferStaticKey { .. }
             | FlowInstruction::FreeStatic { .. }
             | FlowInstruction::ResolveStatic { .. }
             | FlowInstruction::PublishStatic { .. }

@@ -65,7 +65,8 @@ It includes the [standard library](stdlib/src), [native runtime](stdlib/native/r
 
 Use stable Rust with Cargo and a C++17 toolchain. On macOS, install the
 Xcode Command Line Tools. The [compiler guide](compiler/README.md#how-to-install)
-covers Linux dependencies, std discovery and CMake packages.
+covers Linux dependencies, std discovery and CMake packages. A C++ host can
+[call exported Corbo functions and methods](docs/stages/134-extern.md).
 
 ```sh
 git clone https://github.com/omework/corbo-lang.git

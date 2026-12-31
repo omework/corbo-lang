@@ -238,9 +238,17 @@ impl Draft {
     }
 }
 pub fn emit(checked: &mut Checked) -> Result<String, Vec<Diagnostic>> {
+    emit_module(checked, None)
+}
+
+fn emit_module(checked: &mut Checked, namespace: Option<&str>) -> Result<String, Vec<Diagnostic>> {
     let loaded = &mut checked.loaded;
     crate::timing::measure("backend_ir", || {
-        crate::backend::Backend::new().lower(&mut loaded.program)
+        let backend = crate::backend::Backend::new();
+        match namespace {
+            Some(name) => backend.lower_library(&mut loaded.program, name),
+            None => backend.lower(&mut loaded.program),
+        }
     })
     .map_err(|errors| {
         ordered(

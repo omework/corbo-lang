@@ -2346,3 +2346,28 @@ fn enum_conditions_preserve_tests_and_reuse_if_for_postfix() {
     ));
     assert!(postfix.otherwise.is_none());
 }
+
+#[test]
+fn explicit_native_linkage_is_distinct_from_public_visibility_and_async() {
+    let builder = Builder::new();
+    let function = builder
+        .function_header(&cst(
+            "function_header_definition",
+            "extern pub fn step(a:i64)",
+        ))
+        .unwrap();
+    assert!(function.is_extern);
+    assert_eq!(function.visibility, Visibility::Public);
+    assert!(!function.is_async);
+    let ordinary = builder
+        .function_header(&cst("function_header_definition", "pub fn external()"))
+        .unwrap();
+    assert!(!ordinary.is_extern);
+    let method = builder
+        .method_header(&cst(
+            "method_header_definition",
+            "extern pub async fn wait(self)",
+        ))
+        .unwrap();
+    assert!(method.is_extern && method.is_async);
+}

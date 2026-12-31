@@ -269,6 +269,11 @@ pub enum Instruction {
         target: SlotId,
         site: SiteId,
     },
+    /// Forward an existing independent identity, leaving the target untouched.
+    TransferStaticKey {
+        descriptor: Place,
+        destination: Place,
+    },
     FreeStatic {
         descriptor: Place,
     },
@@ -604,7 +609,36 @@ pub struct Finalizer {
     pub sequence: Option<SequenceFinalizer>,
 }
 #[derive(Clone, Debug)]
+pub(crate) struct Export {
+    pub function: usize,
+    pub name: String,
+    pub owner: Option<String>,
+    pub inputs: Vec<ExportType>,
+    pub output: ExportResult,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ExportType {
+    Scalar(ast::BuiltinTypeKind),
+    Nominal(String),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ExportResult {
+    Unit,
+    Static(ExportType),
+    Address(ExportType, Layout),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Library {
+    pub namespace: String,
+    pub exports: Vec<Export>,
+}
+
+#[derive(Clone, Debug)]
 pub struct BackendInfo {
+    pub(crate) library: Option<Library>,
     pub(crate) constants: Arc<ConstantInfo>,
     pub target: Target,
     pub runtime: crate::runtime::RuntimeConfig,
@@ -622,6 +656,7 @@ impl BackendInfo {
                     .field("upstream", &"constants output")
                     .field("target", &x.target)
                     .field("runtime", &x.runtime)
+                    .field("library", &x.library)
                     .field("entry", &x.entry)
                     .field("functions", &x.functions)
                     .field("finalizers", &x.finalizers)
@@ -631,6 +666,9 @@ impl BackendInfo {
         View(self)
     }
     /// Self-contained emission from saved IR, without requesting AST/type/memory work.
+    pub fn library_header(&self) -> Option<String> {
+        self.library.as_ref().map(cpp::header)
+    }
     pub fn emit_cpp(&self) -> String {
         cpp::emit(self)
     }

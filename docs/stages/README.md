@@ -8,6 +8,7 @@ failure behavior, and relevant tests. Planned work is identified explicitly.
 
 | Component | Input | Output | Documentation |
 | --- | --- | --- | --- |
+| Synchronous exports | Explicit callable contracts and planned bodies | C++17 header, static archive and calls through typed keys | [134 — Callable bindings](134-extern.md) |
 | Shared runtime | Saved startup configuration and active workspace | One process environment, thread-local selection and host shutdown | [133 — Shared runtime](133-shared-runtime.md) |
 | Independent storage | Storage alias, target constructor and conditional acquisition | Immutable allocation identity and explicit typed release | [132 — Independent storage](132-independent-storage.md) |
 | Native scopes | Typed native operands, memory boundary and allocation context | Attached workspace and automatic scope exit | [131 — Native scopes](131-native-scopes.md) |

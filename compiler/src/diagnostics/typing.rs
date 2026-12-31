@@ -287,6 +287,7 @@ explain!(
             "duplicate constructor with the same parameter types"
         ),
         InvalidStorage(s) => msg(E0302, prose(s, "invalid storage declaration")),
+        InvalidExtern(reason) => msg(E0302, *reason),
         InvalidLifecycle(reason) => msg(E0417, *reason),
         InvalidInheritance(reason) => msg(E0407, *reason),
         InvalidReturnRelationship => msg(

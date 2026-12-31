@@ -114,6 +114,15 @@ if let value := *handle {
 handle.free();
 ```
 
+### Handing off an independent key
+
+`WeakHandler<T>.into_static()` consumes the handler and returns its
+`StaticAddress<T>` inside `unchecked`. The operation transfers the existing
+slot and generation to the result. It never copies T, changes its address,
+republishes the allocation or runs its finalizer. A live acquisition must
+end before the consuming call. The old handler is unavailable afterwards.
+The recipient must arrange explicit release through the shared runtime.
+
 ### Shared allocator and allocation identity
 
 The [shared runtime](CPP_INTEROP.md#independent-allocation-identities)

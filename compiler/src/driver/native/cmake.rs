@@ -17,6 +17,7 @@ use std::{
 
 pub(super) struct Consumer<'a> {
     pub projects: &'a NativeProjects,
+    pub archive: bool,
     pub root: &'a Path,
     pub compiler: &'a OsStr,
     pub compiler_version: &'a str,
@@ -117,6 +118,11 @@ impl Consumer<'_> {
         for (key, value) in &self.projects.variables {
             configure.arg(define(key, OsStr::new(value)));
         }
+        configure.arg(if self.archive {
+            "-DCORBO_LIBRARY_BUILD=ON"
+        } else {
+            "-DCORBO_LIBRARY_BUILD=OFF"
+        });
         let os = match self.target.os {
             OperatingSystem::Macos => "Darwin",
             OperatingSystem::Linux => "Linux",

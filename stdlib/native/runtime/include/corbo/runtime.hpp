@@ -123,6 +123,25 @@ template<class T> struct ScalarLayout {
 
 } // namespace detail
 
+// Scoped native result. Preserve the selected stack and bounds, never a
+// pointer to the callee's descriptor. There is no release or ownership hook.
+template<class T> class Address final {
+    const CorboBinding value_;
+public:
+    explicit Address(CorboBinding value) noexcept : value_(value) {}
+
+    template<class U = T, std::enable_if_t<detail::scalar_v<U> &&
+                                           std::is_same_v<U, T>, int> = 0>
+    T load() const noexcept {
+        return detail::ScalarLayout<T>::map(value_).load();
+    }
+
+    const void* data() const noexcept {
+        const auto info = corbo_address_info(value_.stack, value_.address);
+        return corbo_address_read(value_.stack, value_.address, 0, info.size, info.alignment);
+    }
+};
+
 template<class T> class Scalar final {
     using Layout = detail::ScalarLayout<T>;
     Reservation storage_;

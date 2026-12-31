@@ -447,6 +447,15 @@ impl Engine<'_> {
                     }
                     state.set_reachable(when).map_err(invalid)?;
                 }
+                FlowInstruction::TransferStaticKey { descriptor, destination } => {
+                    for (place, write) in [(descriptor, false), (destination, true)] {
+                        result.actions.extend(
+                            engine.operand_operations_evolving(state, place, |_, source| {
+                                Ok(Operation::AccessOperand { source: source.clone(), write })
+                            })?.actions,
+                        );
+                    }
+                }
                 FlowInstruction::StaticDestination { scalar: None, .. } => {}
                 FlowInstruction::StaticDestination {
                     scalar: Some(descriptor),

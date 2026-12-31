@@ -932,7 +932,7 @@ impl<'a> Lowerer<'a> {
                         receipt: receipt.place,
                     },
                 );
-                self.emit(n, FlowInstruction::Limit(binding.place.clone()));
+                self.limit_received_result(n, binding.place.clone());
                 Ok(binding)
             }
             ast::Expression::ValueOf(value) => {

@@ -245,6 +245,7 @@ fn initializer(
 pub(crate) enum Access {
     Construct,
     Resolve,
+    IntoStatic,
     Free,
 }
 
@@ -358,6 +359,25 @@ pub(super) fn allocation(
                         arguments: vec![element],
                     })
                     .unwrap()
+            } else if op == Access::IntoStatic {
+                // Only the provider's consuming method can export its private
+                // key. A temporary acquisition would leave another live handler.
+                let arg = call.arguments[0].value.node_id().unwrap();
+                let method = std::iter::successors(program.parent(node), |&n| program.parent(n))
+                    .find_map(|n| program.signatures().function_at(n));
+                if !explicit.is_empty()
+                    || !method.is_some_and(|m| {
+                        m.drops
+                            && m.receiver
+                                .as_ref()
+                                .is_some_and(|r| Some(r.symbol) == program.symbol_of(arg))
+                    })
+                {
+                    return Err("a static handoff requires the receiver of a consuming method".into());
+                }
+                s.types
+                    .intern(Type::StaticAddress(element))
+                    .map_err(|e| e.to_string())?
             } else {
                 if !explicit.is_empty() {
                     return Err("free takes no type arguments".into());

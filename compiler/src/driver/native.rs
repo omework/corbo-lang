@@ -45,6 +45,7 @@ pub(super) fn write_atomic(path: &Path, data: impl AsRef<[u8]>) -> Result<(), Pa
 pub(super) fn build(
     path: &Path,
     cpp: &str,
+    library: Option<(&str, &str)>,
     graph: &Graph,
     cache: &Path,
     cxx: Option<&std::ffi::OsStr>,
@@ -52,6 +53,14 @@ pub(super) fn build(
     optimization: &super::profile::OptimizationOptions,
     target: crate::program::Target,
 ) -> Result<(), PackageError> {
+    if let Some((name, _)) = library {
+        if path.extension().is_none_or(|ext| ext != "a") {
+            return Err(PackageError::new(
+                path,
+                format!("use -o lib{name}.a for a static library"),
+            ));
+        }
+    }
     let setup_timing = crate::timing::Span::new("native.setup");
     let work = workspace(parent(path))?;
     let src = work.0.join("src");
@@ -110,7 +119,13 @@ pub(super) fn build(
         }
     }
     let windows = target.os == crate::program::OperatingSystem::Windows;
-    let executable = work.0.join(if windows { "program.exe" } else { "program" });
+    let executable = work.0.join(if library.is_some() {
+        "program.a"
+    } else if windows {
+        "program.exe"
+    } else {
+        "program"
+    });
     let compiler = cxx
         .map(|s| s.to_owned())
         .or_else(|| std::env::var_os("CXX"))
@@ -156,6 +171,7 @@ pub(super) fn build(
         let root = &graph.packages[&graph.root_name].root;
         Some(cmake::Consumer {
             projects: &graph.native,
+            archive: library.is_some(),
             root,
             compiler: &compiler,
             compiler_version: &version,
@@ -264,21 +280,33 @@ pub(super) fn build(
                 }
             }
         }
-        let mut command = Command::new(&compiler);
-        command
-            .args(&flags.link)
-            .args(&objects)
-            .arg("-o")
-            .arg(&executable);
-        if windows {
-            // Import libraries must follow their consumers for MinGW.
-            command.args(["-lws2_32", "-lbcrypt", "-ladvapi32"]);
-        }
-        if let Some(sdk) = sdk {
-            command.arg("-isysroot").arg(sdk);
-        }
-        let output = crate::timing::measure("native.link", || command.output())
-            .map_err(|e| PackageError::new(path, format!("C++ linker {:?}: {e}", compiler)))?;
+        let output = if library.is_some() {
+            let ar = std::env::var_os("AR").unwrap_or("ar".into());
+            crate::timing::measure("native.archive", || {
+                Command::new(ar)
+                    .arg("rcs")
+                    .arg(&executable)
+                    .args(&objects)
+                    .output()
+            })
+            .map_err(|e| PackageError::new(path, format!("native archiver: {e}")))?
+        } else {
+            let mut command = Command::new(&compiler);
+            command
+                .args(&flags.link)
+                .args(&objects)
+                .arg("-o")
+                .arg(&executable);
+            if windows {
+                // Import libraries must follow their consumers for MinGW.
+                command.args(["-lws2_32", "-lbcrypt", "-ladvapi32"]);
+            }
+            if let Some(sdk) = sdk {
+                command.arg("-isysroot").arg(sdk);
+            }
+            crate::timing::measure("native.link", || command.output())
+                .map_err(|e| PackageError::new(path, format!("C++ linker {:?}: {e}", compiler)))?
+        };
         if output.status.success() {
             for (entry, object) in pending {
                 runtime::save(&entry, &object);
@@ -314,6 +342,17 @@ pub(super) fn build(
                 String::from_utf8_lossy(&output.stderr)
             ),
         ));
+    }
+    if let Some((name, header)) = library {
+        let include = parent(path).join("include");
+        std::fs::create_dir_all(include.join("corbo"))
+            .map_err(|e| PackageError::io(&include, e))?;
+        for (file, contents) in runtime {
+            if let Some(file) = file.strip_prefix("include/") {
+                write_atomic(&include.join(file), contents)?;
+            }
+        }
+        write_atomic(&include.join(format!("{name}.hpp")), header)?;
     }
     std::fs::rename(executable, path).map_err(|e| PackageError::io(path, e))
 }

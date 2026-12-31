@@ -19,6 +19,7 @@ pub enum TypeResolutionErrorKind {
     DuplicateConstructor(SymbolId),
     MissingNameBinding,
     InvalidReturnRelationship,
+    InvalidExtern(&'static str),
     InvalidLifecycle(&'static str),
     InvalidInheritance(&'static str),
     ReturnField(crate::types::selection::PartialFieldErrorKind),
@@ -52,7 +53,8 @@ impl fmt::Display for TypeResolutionError {
             TypeResolutionErrorKind::NameResolutionRequired => {
                 write!(out, "declaration types require completed name resolution")
             }
-            TypeResolutionErrorKind::InvalidLifecycle(reason)
+            TypeResolutionErrorKind::InvalidExtern(reason)
+            | TypeResolutionErrorKind::InvalidLifecycle(reason)
             | TypeResolutionErrorKind::InvalidInheritance(reason) => out.write_str(reason),
             TypeResolutionErrorKind::InvalidReturnRelationship => write!(
                 out,
@@ -1170,8 +1172,62 @@ impl<'a> Pass<'a> {
                 self.signatures.insert_parameter(input.clone());
             }
         }
+        let export = header
+            .as_any()
+            .downcast_ref::<ast::FunctionHeaderDefinition>()
+            .filter(|h| h.is_extern)
+            .map(|h| h.visibility)
+            .or_else(|| {
+                header
+                    .as_any()
+                    .downcast_ref::<ast::MethodHeaderDefinition>()
+                    .filter(|h| h.is_extern)
+                    .map(|h| h.visibility)
+            });
+        if let Some(visibility) = export {
+            let inputs = receiver.iter().chain(&parameters);
+            let invalid = if !node.as_any().is::<ast::MethodDefinition>()
+                && !node.as_any().is::<ast::FunctionDefinition>()
+            {
+                Some("extern needs a function or method body")
+            } else if visibility != ast::Visibility::Public {
+                Some("an extern declaration must be public (extern pub fn)")
+            } else if is_async {
+                Some("extern functions and methods must be synchronous")
+            } else if !generic_parameters.is_empty()
+                || inputs
+                    .clone()
+                    .filter_map(|p| p.ty.type_id())
+                    .chain([semantic_return])
+                    .any(|t| crate::types::inference::dependent(&self.types, t))
+            {
+                Some("export a concrete function or method instead of a generic declaration")
+            } else if inputs
+                .clone()
+                .any(|p| p.contract.retain || p.ty.type_id().is_none())
+            {
+                Some("extern inputs must acquire a complete value temporarily from static storage")
+            } else {
+                match self.types.get(semantic_return) {
+                    Some(Type::Unit | Type::StaticAddress(_)) => None,
+                    Some(Type::Address(_)) if !return_contract.alternatives.is_empty() => {
+                        return_contract.caller_scoped = true;
+                        None
+                    }
+                    Some(Type::Address(_)) => {
+                        Some("an extern Address result needs a from clause naming its source")
+                    }
+                    _ => Some("an extern result must be StaticAddress<T>, Address<T> or unit"),
+                }
+            };
+            if let Some(reason) = invalid {
+                self.error(header, TypeResolutionErrorKind::InvalidExtern(reason));
+                return;
+            }
+        }
         self.signatures.insert_function(
             FunctionSignature {
+                is_extern: export.is_some(),
                 drops,
                 required,
                 declaration,
@@ -1511,6 +1567,7 @@ impl<'a> Pass<'a> {
         };
         self.signatures.insert_function(
             FunctionSignature {
+                is_extern: false,
                 drops: false,
                 required: false,
                 declaration: id(constructor),

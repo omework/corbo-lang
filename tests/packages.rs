@@ -1905,6 +1905,37 @@ mod scoped_handles {
     }
 
     #[test]
+    fn into_static_requires_exclusive_consumption_and_unchecked_access() {
+        for (body, code) in [
+            (
+                "unchecked { let key = h.into_static(); h.free(); }",
+                "E0401",
+            ),
+            ("let key = h.into_static();", "E0305"),
+            (
+                "let temp := h; unchecked { let key = temp.into_static(); }",
+                "E0404",
+            ),
+            (
+                "if let value := *h { unchecked { let key = h.into_static(); } }",
+                "E0402",
+            ),
+            ("unchecked { let key = runtime::into_static(h); }", "E0201"),
+            (
+                "unchecked { let key = h.into_static(); let key2 = h.into_static(); }",
+                "E0401",
+            ),
+        ] {
+            reject(
+                &format!(
+                    "use std::WeakHandler; fn main() {{ let h = WeakHandler<i64>::new(7); {body} }}"
+                ),
+                code,
+            );
+        }
+    }
+
+    #[test]
     fn weak_handler_shares_a_const_identity_across_realms() {
         execute(include_str!("../stdlib/tests/weak_handler.crb"), &[42, 43]);
     }
@@ -4575,4 +4606,327 @@ async fn run() i64 {
 fn main() i64 { let task = babi::spawn(run()); return task.join(); }
 "#,
     );
+}
+
+mod extern_bindings {
+    use super::*;
+
+    #[test]
+    fn rejects_invalid_export_contracts_at_the_responsible_stage() {
+        let t = Temp::new();
+        for (src, expected) in [
+            ("extern fn secret(){}", "must be public"),
+            ("extern pub async fn wait(){}", "must be synchronous"),
+            (
+                "struct Worker { extern pub async fn wait(self){} }",
+                "must be synchronous",
+            ),
+            ("extern pub fn number() i64 {return 1;}", "StaticAddress<T>"),
+            (
+                "extern pub fn f(v:i64) Address<i64> {unchecked{return addrof(v);}}",
+                "needs a from clause",
+            ),
+            (
+                "extern pub fn f(v:i64) Address<i64> from v {let local=1; unchecked{return addrof(local);}}",
+                "E0411",
+            ),
+            (
+                "extern pub fn f(a:i64,b:i64) Address<i64> from a {unchecked{return addrof(b);}}",
+                "E0407",
+            ),
+            (
+                "extern pub fn f(a:i64) Address<i64> from a {unchecked{const p=addrof(a);return p;}}",
+                "E0403",
+            ),
+            (
+                "extern pub fn f(a:i64) Address<i64> from a {unchecked{return addrof(a);}} fn main(){let n=1;unchecked{let p=f(n); n=2;}}",
+                "E0402",
+            ),
+            (
+                "struct Local: !send {} extern pub fn f(a:Local){}",
+                "non-send",
+            ),
+            ("extern pub fn f(a:retain i64){}", "temporarily"),
+            ("#(type:T) extern pub fn f(a:T){}", "concrete"),
+        ] {
+            t.write("bridge.crb", src);
+            let output = t.run(&["check", "bridge.crb"]);
+            let message = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !output.status.success() && message.contains(expected),
+                "{src}\n{message}"
+            );
+        }
+        t.write("bridge.crb", "pub fn not_exported(){}");
+        let o = t.run(&["build", "--lib", "bridge.crb"]);
+        assert!(!o.status.success());
+        assert!(String::from_utf8_lossy(&o.stderr).contains("extern pub fn"));
+        assert!(!t.0.join("build/libbridge.a").exists());
+    }
+
+    fn host(t: &Temp, source: &str) -> PathBuf {
+        t.write("host.cpp", source);
+        let executable = t.0.join(format!("host{}", std::env::consts::EXE_SUFFIX));
+        let mut cxx = Command::new(std::env::var_os("CXX").unwrap_or("c++".into()));
+        cxx.current_dir(&t.0)
+            .args([
+                "-std=c++17",
+                "-pthread",
+                "-Ibuild/include",
+                "host.cpp",
+                "build/libbridge.a",
+                "-o",
+            ])
+            .arg(&executable);
+        if cfg!(windows) {
+            cxx.args(["-lws2_32", "-lbcrypt", "-ladvapi32"]);
+        }
+        success(cxx.output().unwrap());
+        executable
+    }
+
+    #[test]
+    fn package_archive_calls_an_exported_method_with_a_cmake_dependency() {
+        let t = Temp::new();
+        t.write(
+            "package.toml",
+            "[package]\nname='bridge'\n[dependencies]\nkit={path='kit',build='cmake'}",
+        );
+        t.write(
+            "kit/CMakeLists.txt",
+            r#"cmake_minimum_required(VERSION 3.21)
+project(kit LANGUAGES CXX)
+add_library(kit INTERFACE)
+target_include_directories(kit INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")"#,
+        );
+        t.write("kit/increment.hpp", "inline int increment_by(){return 1;}");
+        t.write(
+            "src/main.crb",
+            r#"
+pub struct Envelope {
+    key: StaticAddress<i64>;
+    extern pub fn take(self) StaticAddress<i64> from self {
+        unchecked { return self.key; }
+    }
+}
+pub struct Counter {
+    count:i64;
+    extern pub fn increment(self) {
+        let delta:i64=0;
+        unchecked { @c++(includes={"increment.hpp"}) { ${delta}=increment_by(); } }
+        self.count+=delta;
+    }
+    extern pub fn inspect(self:read) Address<i64> from self.count {
+        unchecked { return addrof(self.count); }
+    }
+}
+"#,
+        );
+        success(t.run(&["build", "--lib", "."]));
+        let executable = host(
+            &t,
+            r#"
+#include "bridge.hpp"
+#include <cassert>
+int main() {
+    corbo::runtime.boot();
+    CorboAddress root{};
+    auto* home=corbo_static_reserve(corbo::runtime.stack(),8,8,0,&root);
+    corbo::detail::ScalarLayout<int64_t>::construct({home,root},41);
+    const auto key=corbo_static_publish({home,root},nullptr,0);
+    const auto n=corbo::StaticAddress<bridge::Counter>::load(&key);
+    bridge::Counter::increment(n);
+    assert(bridge::Counter::inspect(n).load()==42);
+    assert(corbo::free(n));
+
+    // The returned identity must survive release of the containing descriptor.
+    const auto x=corbo::runtime.allocate<int64_t>(57);
+    auto* packet_home=corbo_static_reserve(corbo::runtime.stack(),sizeof x,8,0,&root);
+    std::memcpy(corbo_address_access(packet_home,root,0,sizeof x,8), &x, sizeof x);
+    const auto packet_key=corbo_static_publish({packet_home,root},nullptr,0);
+    const auto packet=corbo::StaticAddress<bridge::Envelope>::load(&packet_key);
+    const auto result=bridge::Envelope::take(packet);
+    assert(corbo::free(packet));
+    assert(corbo::resolve(result).stack==corbo::resolve(x).stack);
+    assert(corbo::free(result));
+    assert(!corbo::free(x));
+    corbo::runtime.shutdown();
+}
+"#,
+        );
+        success(Command::new(executable).current_dir(&t.0).output().unwrap());
+    }
+
+    #[test]
+    fn into_static_preserves_the_original_target_and_finalizes_only_at_free() {
+        let t = Temp::new();
+        t.write(
+            "bridge.crb",
+            r#"
+use std::WeakHandler;
+
+pub struct Item {
+    value: i64;
+
+    pub new(n: i64) {
+        self.value = n;
+    }
+
+    extern pub fn view(self: read) Address<i64> from self.value {
+        unchecked { return addrof(self.value); }
+    }
+
+    fn clean(self) {
+        unchecked {
+            let p = addrof(self.value);
+            @c++(includes={"stdio.h"}) {
+                putchar(*static_cast<int64_t*>(${p}));
+            }
+        }
+    }
+}
+
+extern pub fn create() StaticAddress<Item> {
+    let h = WeakHandler<Item>::new(65);
+    unchecked {
+        const p = addrof(h);
+        @c++(includes={"stdio.h"}) {
+            struct Item;
+            const auto key = corbo::StaticAddress<Item>::load(${p});
+            const auto b = corbo::resolve(key);
+            printf("%p ", corbo_address_pointer(b.stack, b.address, 0, 8, 8));
+        }
+    }
+    unchecked { return h.into_static(); }
+}
+
+extern pub fn number() StaticAddress<i64> {
+    let h = WeakHandler<i64>::new(41);
+    if let value := *h {
+        value += 1;
+    }
+    unchecked { return h.into_static(); }
+}
+"#);
+        let built = t.command()
+            .args(["build", "--lib", "bridge.crb", "--stdlib-dir"])
+            .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("stdlib/src"))
+            .output().unwrap();
+        success(built);
+        let executable = host(&t, r#"
+#include "bridge.hpp"
+#include <cassert>
+#include <cstdio>
+
+int main() {
+    corbo::runtime.boot();
+    const auto number = bridge::number();
+    const auto binding = corbo::resolve(number);
+    int64_t n;
+    std::memcpy(&n, corbo_address_read(binding.stack, binding.address, 0, 8, 8), sizeof n);
+    assert(n == 42);
+    assert(corbo::free(number));
+    const auto item = bridge::create();
+    assert(bridge::Item::view(item).load() == 65);
+    std::printf("%p X", bridge::Item::view(item).data());
+    assert(corbo::free(item));
+    assert(!corbo::free(item));
+    assert(!corbo::resolve(item).stack);
+    const auto second = bridge::create();
+    assert(!corbo::resolve(item).stack);
+    assert(!corbo::free(item));
+    assert(bridge::Item::view(second).load() == 65);
+    std::printf("%p Y", bridge::Item::view(second).data());
+    assert(corbo::free(second));
+    corbo::runtime.shutdown();
+}
+"#);
+        let output = Command::new(executable).current_dir(&t.0).output().unwrap();
+        let trace = String::from_utf8(output.stdout.clone()).unwrap();
+        success(output);
+        // Each construction prints its target before handoff. Compare it to
+        // the exported view, then observe one clean ('A') at each free.
+        let (first, rest) = trace.split_once(" XA").expect(&trace);
+        let second = rest.strip_suffix(" YA").expect(&trace);
+        for pair in [first, second] {
+            let (before, after) = pair.split_once(' ').expect(&trace);
+            assert_eq!(before, after, "{trace}");
+        }
+    }
+
+    #[test]
+    fn cpp_host_uses_static_arguments_and_original_bounded_result() {
+        let t = Temp::new();
+        t.write(
+            "bridge.crb",
+            r#"
+pub fn hidden(n:i64) { n += 1; }
+extern pub fn increment(n:i64) { hidden(n); }
+extern pub fn inspect(n:read i64) Address<i64> from n {
+    unchecked { return addrof(n); }
+}
+extern pub fn select(flag:read bool, a:i64, b:i64) Address<i64> from a | b {
+    if flag { unchecked { return addrof(a); } }
+    unchecked { return addrof(b); }
+}
+
+fn main() i64 { return 73; }
+"#,
+        );
+        success(t.run(&["build", "--lib", "bridge.crb", "--dump-stages", "stages"]));
+        let header = std::fs::read_to_string(t.0.join("build/include/bridge.hpp")).unwrap();
+        assert!(!header.contains("hidden") && !header.contains("main"));
+        let executable = host(
+            &t,
+            r#"
+#include "bridge.hpp"
+#include <cassert>
+#include <type_traits>
+int main(int argc,char**) {
+    using Key=corbo::StaticAddress<int64_t>;
+    using View=corbo::Address<int64_t>;
+    static_assert(!std::is_assignable_v<Key&,Key>);
+    static_assert(!std::is_assignable_v<View&,View>);
+    static_assert(!std::is_invocable_v<decltype(bridge::increment),int64_t>);
+    static_assert(!std::is_invocable_v<decltype(bridge::increment),View>);
+    static_assert(!std::is_invocable_v<decltype(bridge::increment),corbo::StaticAddress<bool>>);
+    corbo::runtime.boot();
+    auto& rt=corbo::runtime;
+    const auto x=rt.allocate<int64_t>(41);
+    const auto y=rt.allocate<int64_t>(7);
+    const auto yes=rt.allocate<bool>(true);
+    const auto no=rt.allocate<bool>(false);
+    const auto before=corbo_stack_info(rt.stack());
+    bridge::increment(x);
+    for(int i=0;i<1000;++i){
+        assert(bridge::inspect(x).load()==42);
+        assert(bridge::select(yes,x,y).load()==42);
+        assert(bridge::select(no,x,y).load()==7);
+    }
+    const auto storage=corbo::resolve(x);
+    assert(bridge::inspect(x).data()==corbo_address_read(storage.stack,storage.address,0,8,8));
+    assert(corbo_stack_info(rt.stack()).cursor==before.cursor);
+    assert(corbo::free(x) && !corbo::free(x));
+    const auto fresh=rt.allocate<int64_t>(88);
+    if(argc>1) bridge::increment(x);
+    assert(bridge::inspect(fresh).load()==88);
+    assert(corbo::free(fresh) && corbo::free(y) && corbo::free(yes) && corbo::free(no));
+    rt.shutdown();
+}
+"#,
+        );
+        success(
+            Command::new(&executable)
+                .current_dir(&t.0)
+                .output()
+                .unwrap(),
+        );
+        let stale = Command::new(executable)
+            .current_dir(&t.0)
+            .arg("stale")
+            .output()
+            .unwrap();
+        assert!(!stale.status.success());
+        assert!(String::from_utf8_lossy(&stale.stderr).contains("expired extern input"));
+    }
 }

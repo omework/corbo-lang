@@ -124,6 +124,11 @@ pub enum FlowInstruction {
         origin: LabelOrigin,
         element: TypeId,
     },
+    /// Forward an existing independent identity, leaving the target untouched.
+    TransferStaticKey {
+        descriptor: Place,
+        destination: Place,
+    },
     FreeStatic {
         descriptor: Place,
     },

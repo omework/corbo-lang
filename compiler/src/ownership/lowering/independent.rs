@@ -80,6 +80,19 @@ impl Lowerer<'_> {
         }
         let source = self.expr(&c.arguments[0].value)?;
         let descriptor = source.place.component(Component::Field(a.field));
+        if a.op == Access::IntoStatic {
+            // Reserve only the returned descriptor. Ordinary drops processing
+            // consumes the receiver after this operation finishes.
+            let result = self.fresh(n, ty)?;
+            self.emit(
+                n,
+                FlowInstruction::TransferStaticKey {
+                    descriptor,
+                    destination: result.place.clone(),
+                },
+            );
+            return Ok(result);
+        }
         if a.op == Access::Free {
             self.emit(n, FlowInstruction::FreeStatic { descriptor });
             if source.owned {

@@ -450,3 +450,47 @@ fn composite_ir_reuses_layouts_and_keeps_cleanup_invocation_provenance() {
             && attachment.alignment == site.layout.align
     }));
 }
+
+#[test]
+fn extern_library_emits_from_saved_contracts_without_main_or_frontend_replay() {
+    let mut p = ready(
+        r#"
+        pub fn ordinary() {}
+        extern pub fn ping() { ordinary(); }
+        extern pub fn view(n:read i64) Address<i64> from n {
+            unchecked {return addrof(n);}
+        }
+    "#,
+    );
+    let memory = p.memory_resource().unwrap();
+    assert_eq!(
+        p.signatures().functions().filter(|s| s.is_extern).count(),
+        2
+    );
+    Backend::new().lower_library(&mut p, "bridge").unwrap();
+    assert!(std::ptr::eq(p.memory().unwrap(), memory.as_ref()));
+    let saved = p.backend().unwrap().clone();
+    drop(p);
+    let header = saved.library_header().unwrap();
+    let cpp = saved.emit_cpp();
+    assert_eq!(saved.functions.len(), 3);
+    assert!(header.contains("void ping() noexcept"));
+    assert!(header.contains("Address<int64_t> view(const ::corbo::StaticAddress<int64_t>&"));
+    assert!(!header.contains("ordinary"));
+    assert!(!cpp.contains("int main("));
+    assert!(!cpp.contains("corbo_entry("));
+    assert!(!cpp.contains("runtime.boot("));
+    assert!(cpp.contains("::corbo::resolve(key0)"));
+    assert_eq!(cpp, saved.emit_cpp());
+    assert_eq!(header, saved.library_header().unwrap());
+}
+
+#[test]
+fn extern_library_declines_unknown_mappings_before_publication() {
+    let mut p = ready("extern pub fn size(s:read str){}");
+    let errors = Backend::new().lower_library(&mut p, "bridge").unwrap_err();
+    assert!(
+        matches!(&errors[0].kind, BackendErrorKind::Unsupported(msg) if msg.contains("mapping"))
+    );
+    assert!(p.backend().is_none());
+}

@@ -185,18 +185,18 @@ The executable and participating modules must resolve the same instance.
 Compiling a private runtime into each shared library could give a callback
 a different workspace and storage registry from the code that invoked it.
 
-Boot is explicit for a C++ host. The following example also illustrates the
-planned import processing and exported symbols.
+Boot is explicit for a C++ host. For a library built from `bridge.crb`
+the generated header includes the boot API. Here `increment` takes an
+ordinary `i64` parameter in Corbo.
 
 ```cpp
-#include <corbo/boot.hpp>
-
-CORBO_IMPORT("simulation")
+#include "bridge.hpp"
 
 int main() {
-    corbo::runtime.boot(config);  // Configuration supplied by the host.
-    simulation::initialize();
-    simulation::update(0.016);
+    corbo::runtime.boot();
+    const auto n = corbo::runtime.allocate<int64_t>(41);
+    bridge::increment(n);
+    corbo::free(n);
     corbo::runtime.shutdown();
 }
 ```
@@ -219,7 +219,7 @@ from the lifetime of the runtime.
   within the shared environment.
 - Only the startup owner shuts down the environment, after its dependent
   values and calls have finished. Follow the [shutdown rules](#concurrency-suspension-and-shutdown).
-  Direct async application exports remain open.
+  Direct async application exports are excluded.
 
 The process has one startup owner. A second boot, including after shutdown,
 is fatal. A foreign thread gets a private datastack on its first workspace
@@ -606,6 +606,11 @@ if (binding.stack) {
 // When all accesses have ended, either side can release this allocation.
 const bool released = corbo::free(id);
 ```
+
+A Corbo factory can transfer a fresh handler's existing identity with
+`unchecked { return h.into_static(); }`. The consuming method ends the
+handler. The C++ caller receives the same `StaticAddress<T>` and may use
+it with other synchronous exports until explicitly freeing the target.
 
 On release, the runtime makes the identity unavailable, runs the target's
 generated cleanup and reclaims its segment. A later allocation can reuse the
@@ -1182,17 +1187,37 @@ and link the transformed C++ with the matching runtime. An invocation in
 a loop executes on each visit. It never interprets or recompiles the
 string at runtime. Errors in imported files point to their own sources.
 
-The current SDK supports [typed vectors](#a-vector-attached-to-an-existing-region).
-The singleton and typed scalar creation are available in the
-[boot API](../docs/stages/133-shared-runtime.md). The two markers and
-generated application bindings remain planned.
+The SDK supports [typed vectors](#a-vector-attached-to-an-existing-region)
+and [synchronous callable bindings](../docs/stages/134-extern.md).
+`CORBO_IMPORT` and `CORBO_INVOKE` remain proposed source processing.
+The callable API below governs which declarations they may expose.
 
-**Open decision before implementation**
+## Explicit synchronous exports
 
-- **Initial callable boundary.** Identify the supported results and call
-  modes for the first implementation. Diagnose unsupported exports before
-  publishing native output. The [conditional return](#one-return-type-two-different-continuations)
-  and [async entry](#concurrency-suspension-and-shutdown) decisions remain open.
+**Approved.** This section supersedes earlier examples of application bindings,
+including implicit public exports, scalar arguments and scalar snapshots.
+The only exposed declarations are synchronous `extern pub fn` functions and
+methods. A method takes its receiver first. Visibility alone never opts a
+callable into native linkage. Constructors and asynchronous functions stay
+behind ordinary synchronous Corbo functions.
+
+* Every C++ input, including a receiver or a scalar, comes from `!auto`
+  storage. Pass a typed `StaticAddress<T>`. The binding resolves the allocation
+  identity and generation before calling the compiled body with its original
+  storage. The signature in Corbo describes T and its ordinary access contract.
+  Host pointers, raw integers and scoped addresses cannot substitute for a key.
+* A procedure returns nothing. A value result must explicitly be
+  `StaticAddress<T>` or `Address<T>`. There is no implicit allocation of a
+  result. An independent key hands off responsibility for freeing the target.
+  Either realm can free it through the same runtime.
+* An ordinary address exports temporary access to an existing value with a
+  declared source. Its storage must outlive the invocation. The host cannot
+  free it, change its address, retain it beyond the permitted interval or
+  mutate through a read contract. The host respects exclusivity and lifetime
+  by convention. There is no foreign restitution callback or runtime owner
+  tracking. Returning an address of call-local storage remains invalid.
+* The host and the generated functions use the same booted runtime. Source
+  embedding and import markers are separate from compiled callable exports.
 
 ## Calling compiled Corbo functions
 
@@ -1206,34 +1231,26 @@ logic. The integration translates host types and events. The binding
 selects a concrete compiled callable. Neither layer reruns Corbo analysis.
 A plain C++ executable must be able to use the same binding as a library.
 
-**Proposed call sequence.**
+**Implemented call sequence.**
 
-1. The host supplies the invocation context and native arguments, including
-   the actual receiver location when required. An ordinary value conversion
-   is explicit at this boundary.
-2. The generated entry uses the saved formal positions, concrete types and
-   call contract to prepare native operands. If a location was already
-   resolved, forward its address and matching storage metadata. Never infer
-   ownership from a numeric pointer or recover a larger region.
-3. Reserve the planned result and any attached storage that must outlive
-   the invocation before entering it. A result derived from an input may
-   select its existing binding. A unit return needs no payload buffer.
-4. Execute the compiled body once. Follow the selected return continuation,
-   including any cleanup and restitution it prescribes. End call-local
-   storage only after the surviving result is independent of it.
-5. Present the declared result to the host. A snapshot, temporary access
-   and independently owned result have different end-of-use obligations.
-   Do not let a host destructor guess which operation must run.
+1. The host boots once and supplies typed keys to a generated C++17
+   function. Methods are static entries on opaque type tags. An instance
+   method takes the receiver key first.
+2. Resolve each generation in the shared registry. A stale input is fatal
+   before user code executes. Keep every argument's own stack and bounds.
+3. Select the active workspace, reserve result and required attached storage
+   according to the saved execution plan and call the existing invocation
+   adapter once. There is no generated application `main` in a library.
+4. For a temporary result, recover the original bounded binding while the
+   returned descriptor still exists. For an independent result, copy the
+   two immutable identity words. Neither operation copies the payload.
+5. Release call reservations in reverse order and restore the interrupted
+   workspace. Corbo runs its ordinary planned cleanup. C++ must stop using
+   a view before any conflicting access or release of its source.
 
-In the [job callback](#example-integration), the number of completed
-items can cross as an independent scalar. The receiver must identify
-the original job. Passing a snapshot would update a different object.
-
-**Open.** The source markers establish public function access and named
-invocations. Select link-level visibility, symbol naming, calling convention
-and the transport for nontrivial results. The C ABI of the runtime does
-not by itself select the ABI of all exported application functions.
-A C-compatible entry plus an inline C++ interface is one candidate.
+See the [build example and supported signatures](../docs/stages/134-extern.md).
+The caller may read a scalar through `Address<T>::load()`. Its `data()`
+returns a const pointer. Neither operation grants release authority.
 
 ## Ownership and cleanup
 
@@ -1562,7 +1579,7 @@ creation may become invalid before the first poll.
 **Implemented.** Foreign threads acquire private workspaces lazily. Task
 callbacks and nested native calls restore their previous workspace on exit.
 
-**Open.** Define asynchronous application exports, result ownership,
+**Deferred.** Direct async exports are excluded. Future work covers result ownership,
 cancellation and module unloading before claiming those capabilities.
 Test separate stacks, an outstanding callback during shutdown and a result
 surviving completion. Never infer thread safety from an attachment pointer.
@@ -1618,10 +1635,12 @@ one coherent runtime instance for each attached environment. Linking
 independent runtime copies into separate modules can separate static
 storage, link registries and service state even within one process.
 
-**Open.** Library output format, build command, export visibility, naming,
-header versioning and compatibility across compiler releases are undecided.
-Keep host-specific behavior outside the compiler. First demonstrate the
-interface with a plain C++ executable.
+**Implemented.** `corboc build --lib` builds a static archive and its
+matching C++17 headers from the entry module. Use the same target and a
+compatible C++ toolchain for the application. The archive includes the runtime
+objects. Link one runtime per process. Regenerate the header and relink when
+changing the Corbo program or compiler. A stable application ABI across
+compiler releases and shared-library distribution remain open.
 
 ## Verification and evidence
 
@@ -1650,12 +1669,13 @@ size is not a permanent public compatibility promise.
 
 | Evidence | Observed result | Limit |
 | --- | --- | --- |
+| [Generated host bindings](../docs/stages/134-extern.md) | C++ called Corbo functions and methods, selected either original allocation, read a field, retained an independent key across container release and rejected a stale generation. Repeated calls restored the cursor. | Static C++17 archives. Tests cover forwarding an existing key and consuming a fresh handler while preserving its target address and cleanup. |
 | Two standalone instances | Distinct stacks and executors, lazy executor reuse, reserve, release and shutdown | Temporary native fixture |
 | Attachment with receiver on another stack | Original executor reused, mapped pointer retained distinct field bounds, mapping alone committed no payload pages, pending count changed from 100 to 90 | Handwritten callback, no generated application export |
 | [Vector round trip](#matching-a-user-defined-element) | Corbo created storage, C++ updated and appended, Corbo observed both, drop and reuse preserved addresses, capacity and empty removal failed fatally | Historical prototype for one simple inline type |
 | Nested native scopes | Two successive inner scopes each released one 64-byte reservation containing two derived spans. The cursor returned to 16 after each, then 8 after outer release. The caller's value changed from 10 to 13. Reset with live storage failed as expected. | Temporary C++17 fixture on macOS arm64 using the existing ABI 5 runtime. No compiler lowering tested. |
 | Earlier strict-reset prototype | A temporary C++17 harness attached to one workspace. Two calls each reached 1,488 bytes across six reservations and returned to 112 bytes across two. Outer exit left zero live reservations at cursor zero. Closing early failed with `reset across live storage`. | macOS arm64, ABI 5. C++ destructors released simulated descriptor and region reservations. No compiler lowering, actual container construction or single-rewind optimization tested. |
-| [Generated native scopes](../docs/cycles/NATIVE_SCOPES.md) | Repeated and nested calls, live workspace, lazy executor, delayed release and copied String bytes surviving native exit | The public Vector API supports the String item layout. Application methods still need bindings. |
+| [Generated native scopes](../docs/cycles/NATIVE_SCOPES.md) | Repeated and nested calls, live workspace, lazy executor, delayed release and copied String bytes surviving native exit | The public Vector API supports the String item layout. See the separate callable tests for application methods. |
 | Compact access candidates | Field budgets by construction only | No demonstrated throughput, cache or binary-size improvement |
 
 The [native vector tests](../stdlib/native/runtime/tests/runtime.cpp)
@@ -1689,9 +1709,9 @@ measurements describe their original fixtures only.
    authority. Verify nested regions and exactly-once cleanup before
    supporting nontrivial items.
 5. **Bindings.** Build an independent C++ host against actual generated
-   exports. Exercise a scalar, a receiver, a temporary result, a fresh
-   result, a conditional source, an error and a consuming call. Check
-   selected storage identity and observable cleanup on every exit.
+   exports. Exercise a scalar key, a receiver, a scoped address, an
+   independent key, conditional sources and a stale generation. Verify
+   storage identity and cleanup. Reject unsupported signatures at compile time.
 6. **Async and failure.** Test supported scheduling, shutdown, exception
    containment and isolated fatal cases. Check that results do not depend
    on a released future frame. Explicitly diagnose unsupported entry forms.
