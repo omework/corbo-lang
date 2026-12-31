@@ -100,6 +100,11 @@ fn native_scopes_use_the_planned_workspace_per_visit() {
                     let p = addrof(n);
                     @c++ {
                         auto attached = corbo::Runtime::attach(&runtime.context);
+                        auto shared = corbo::runtime.current();
+                        if (shared.context.workspace != stack || shared.context.region_size != 4096 ||
+                            shared.context.config != runtime.context.config) std::abort();
+                        auto v = corbo::runtime.create<corbo::Vector<int64_t>>();
+                        if (v.capacity() != 512 || v.binding().stack != stack) std::abort();
                         if (attached.context.execution || attached.context.region_size != 4096 ||
                             attached.context.workspace != stack) std::abort();
                         auto a = attached.reserve(64, 8);
@@ -175,5 +180,52 @@ fn native_local_cleanup_precedes_reclamation_on_the_current_workspace() {
         assert!(!cpp.contains("corbo_stack_reclaim(stack);"));
         let output = run_program(program, optimized);
         assert_eq!(output.status.code(), Some(42), "{output:?}");
+    }
+}
+
+#[test]
+fn host_boot_preserves_the_supplied_entry_workspace_across_repeated_calls() {
+    let source = r#"
+        #(datastack:region_size=4K)
+        fn main() i64 {
+            let n = 0;
+            unchecked {
+                let p = addrof(n);
+                @c++ {
+                    auto value = corbo::runtime.create<int64_t>(41);
+                    if (value.binding().stack != stack || corbo::runtime.stack() != stack ||
+                        runtime.context.config->worker_count != 3 ||
+                        runtime.context.region_size != 4096 || runtime.context.execution)
+                        std::abort();
+                    value.store(value.load() + 1);
+                    *static_cast<int64_t*>(${p}) = value.load();
+                }
+            }
+            return n;
+        }
+    "#;
+    let cpp = ready(source).backend().unwrap().emit_cpp();
+    let host = format!(
+        r#"
+#define CORBO_NO_MAIN
+{cpp}
+#include <cassert>
+int main() {{
+    corbo::runtime.boot({{CORBO_RUNTIME_ABI_VERSION, 3, 1 << 20}}, 1024);
+    auto* home = corbo::runtime.stack();
+    auto* other = corbo_stack_open(1 << 20);
+    for (int i = 0; i < 2; ++i) {{
+        assert(corbo_entry(other) == 42);
+        assert(corbo_stack_info(other).cursor == 0);
+        assert(corbo::runtime.stack() == home);
+        assert(corbo::runtime.current().context.region_size == 1024);
+    }}
+    corbo_stack_close(other);
+    corbo::runtime.shutdown();
+}}
+"#
+    );
+    for output in native_runs(&host, &["host"]) {
+        assert!(output.status.success(), "{output:?}");
     }
 }

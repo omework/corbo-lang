@@ -65,6 +65,10 @@ pub(super) fn build(
             include_str!("../../../stdlib/native/runtime/include/corbo/runtime.hpp"),
         ),
         (
+            "include/corbo/boot.hpp",
+            include_str!("../../../stdlib/native/runtime/include/corbo/boot.hpp"),
+        ),
+        (
             "include/corbo/sync.hpp",
             include_str!("../../../stdlib/native/runtime/include/corbo/sync.hpp"),
         ),
@@ -91,6 +95,10 @@ pub(super) fn build(
         (
             "src/async.cpp",
             include_str!("../../../stdlib/native/runtime/src/async.cpp"),
+        ),
+        (
+            "src/boot.cpp",
+            include_str!("../../../stdlib/native/runtime/src/boot.cpp"),
         ),
     ];
     if graph.native.directories.is_empty() {
@@ -186,6 +194,7 @@ pub(super) fn build(
             src.join("platform.cpp"),
             src.join("memory.cpp"),
             src.join("async.cpp"),
+            src.join("boot.cpp"),
         ]
         .iter()
         .enumerate()
@@ -226,6 +235,7 @@ pub(super) fn build(
                 "native.runtime.platform",
                 "native.runtime.memory",
                 "native.runtime.async",
+                "native.runtime.boot",
             ][*index];
             crate::timing::measure(stage, || command.output())
                 .map_err(|e| PackageError::new(path, format!("C++ compiler {:?}: {e}", compiler)))

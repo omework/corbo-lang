@@ -85,6 +85,57 @@ public:
     CorboBinding binding() const noexcept { return storage_.binding(); }
 };
 
+// Standalone scalars and scalar vector elements share a single ABI codec.
+namespace detail {
+template<class T>
+inline constexpr bool scalar_v =
+    std::is_same_v<T, int8_t> || std::is_same_v<T, uint8_t> ||
+    std::is_same_v<T, int16_t> || std::is_same_v<T, uint16_t> ||
+    std::is_same_v<T, int32_t> || std::is_same_v<T, uint32_t> ||
+    std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t> ||
+    std::is_same_v<T, float> || std::is_same_v<T, double> || std::is_same_v<T, bool>;
+
+template<class T> struct ScalarLayout {
+    static_assert(scalar_v<T>);
+    static constexpr uint64_t stride = sizeof(T), alignment = stride;
+    static_assert(alignof(T) == alignment && sizeof(bool) == 1 &&
+                  sizeof(float) == 4 && sizeof(double) == 8);
+
+    // Bytes initialized by Corbo need not contain a live C++ T object.
+    struct Element {
+        CorboBinding slot;
+
+        T load() const noexcept {
+            T value;
+            std::memcpy(&value, corbo_address_read(slot.stack, slot.address, 0, stride, alignment), stride);
+            return value;
+        }
+
+        void store(T value) const noexcept {
+            std::memcpy(corbo_address_access(slot.stack, slot.address, 0, stride, alignment), &value, stride);
+        }
+    };
+
+    static Element map(CorboBinding slot) noexcept { return {slot}; }
+    static void construct(CorboBinding slot, T value) noexcept { map(slot).store(value); }
+    static void destroy(CorboBinding) noexcept {}
+};
+
+} // namespace detail
+
+template<class T> class Scalar final {
+    using Layout = detail::ScalarLayout<T>;
+    Reservation storage_;
+public:
+    Scalar(CorboStack* stack, T initial) noexcept
+        : storage_(stack, Layout::stride, Layout::alignment, 0) {
+        Layout::construct(binding(), initial);
+    }
+    CorboBinding binding() const noexcept { return storage_.binding(); }
+    T load() const noexcept { return Layout::map(binding()).load(); }
+    void store(T value) noexcept { Layout::map(binding()).store(value); }
+};
+
 class NativeScope;
 
 class Attachment final {
@@ -121,8 +172,11 @@ public:
 
     // C++17 constructs the typed owner directly in its final location.
     template<class T, class... Args>
-    [[nodiscard]] T create(Args&&... args) const noexcept {
-        return T(*this, std::forward<Args>(args)...);
+    [[nodiscard]] auto create(Args&&... args) const noexcept {
+        if constexpr (detail::scalar_v<T>)
+            return Scalar<T>(context.workspace, std::forward<Args>(args)...);
+        else
+            return T(*this, std::forward<Args>(args)...);
     }
 };
 
@@ -188,7 +242,7 @@ public:
     }
 
     template<class T, class... Args>
-    [[nodiscard]] T create(Args&&... args) const noexcept {
+    [[nodiscard]] auto create(Args&&... args) const noexcept {
         return current().create<T>(std::forward<Args>(args)...);
     }
 };

@@ -107,8 +107,9 @@ pub(super) fn emit(info: &BackendInfo) -> String {
             }
         }
     }
+    out.push_str("\n#include <corbo/boot.hpp>\n");
     if uses_runtime(info) {
-        out.push_str("\n#include <corbo/runtime.hpp>\n#include <corbo/vector.hpp>\n");
+        out.push_str("#include <corbo/vector.hpp>\n");
     }
     for header in native_headers {
         writeln!(out, "\n#include \"{header}\"").unwrap();
@@ -408,29 +409,16 @@ pub(super) fn emit(info: &BackendInfo) -> String {
         out.push_str(");}\n");
     }
     let f = &info.functions[info.entry];
-    let async_start = if info.functions.iter().any(|f| f.deferred.is_some()) {
-        "execution_runtime();"
-    } else {
-        ""
-    };
-    let async_stop = if uses_runtime(info) {
-        r#"
-  if(deferred_runtime) {
-#ifndef CORBO_NO_MAIN
-    // main owns process lifetime. Workers must never run during C++
-    // static destruction. Embedders instead use explicit draining close.
-    if(corbo_runtime_pending(deferred_runtime)){
-      std::fflush(nullptr);
-      std::_Exit(static_cast<int>(bits & 255ULL));
-    }
-#endif
-    corbo_runtime_close(deferred_runtime);
-    deferred_runtime=nullptr;
-  }"#
-    } else {
-        ""
-    };
-    writeln!(out,"}} // namespace corbo_generated\nextern \"C\" uint64_t corbo_entry(CorboStack* stack) noexcept {{\n  using namespace corbo_generated;\n  {async_start}\n  Ref result; reserve(stack,result,{}ULL,{}ULL,0);",f.return_layout.size,f.return_layout.align).unwrap();
+    writeln!(
+        out,
+        r#"}} // namespace corbo_generated
+extern "C" uint64_t corbo_entry(CorboStack* stack) noexcept {{
+  using namespace corbo_generated;
+  ::corbo::detail::Workspace entry(stack, region_default);
+  Ref result; reserve(stack,result,{}ULL,{}ULL,0);"#,
+        f.return_layout.size, f.return_layout.align
+    )
+    .unwrap();
     if !f.requirements.is_empty() {
         writeln!(out, "  Ref attached[{}]{{}};", f.requirements.len()).unwrap();
         for r in &f.requirement_resources {
@@ -462,7 +450,29 @@ pub(super) fn emit(info: &BackendInfo) -> String {
     for r in f.requirement_resources.iter().rev() {
         writeln!(out, "  release(stack,attached[{}]);", r.id).unwrap();
     }
-    writeln!(out,"  release(stack,result);{async_stop}\n  return bits;\n}}\n#ifndef CORBO_NO_MAIN\nint main(int argc, char** argv) noexcept {{\n  corbo_generated::process_argc=argc; corbo_generated::process_argv=argv;\n  CorboStack* stack=corbo_stack_open({}ULL);\n  uint64_t result=corbo_entry(stack);\n  corbo_stack_close(stack);\n  return static_cast<int>(result & 255ULL);\n}}\n#endif",info.runtime.datastack_capacity).unwrap();
+    out.push_str(
+        r#"  release(stack,result);
+  return bits;
+}
+#ifndef CORBO_NO_MAIN
+int main(int argc, char** argv) noexcept {
+  corbo_generated::process_argc=argc;
+  corbo_generated::process_argv=argv;
+  corbo::runtime.boot(corbo_generated::runtime_config, corbo_generated::region_default);
+  uint64_t result=corbo_entry(corbo::runtime.stack());
+  // A standalone program terminates with main. Only an embedded host drains
+  // outstanding work instead of terminating the process.
+  auto* executor=corbo::runtime.current().context.execution;
+  if(executor && corbo_runtime_pending(executor)) {
+    std::fflush(nullptr);
+    std::_Exit(static_cast<int>(result & 255ULL));
+  }
+  corbo::runtime.shutdown();
+  return static_cast<int>(result & 255ULL);
+}
+#endif
+"#,
+    );
     out
 }
 
@@ -1528,20 +1538,16 @@ fn uses_runtime(info: &BackendInfo) -> bool {
 }
 
 fn emit_deferred_declarations(out: &mut String, info: &BackendInfo) {
-    if uses_runtime(info) {
-        writeln!(
-            out,
-            r#"static constexpr CorboRuntimeConfig runtime_config{{CORBO_RUNTIME_ABI_VERSION,{}U,{}ULL}};
-static CorboRuntime* deferred_runtime=nullptr;
+    writeln!(
+        out,
+        r#"[[maybe_unused]] static constexpr CorboRuntimeConfig runtime_config{{CORBO_RUNTIME_ABI_VERSION,{}U,{}ULL}};
+static constexpr uint64_t region_default={}ULL;
 [[maybe_unused]] static CorboRuntime* execution_runtime() noexcept {{
-  if(!deferred_runtime)
-    deferred_runtime=corbo_runtime_open(runtime_config);
-  return deferred_runtime;
+  return ::corbo::runtime.execution();
 }}"#,
-            info.runtime.worker_count, info.runtime.datastack_capacity
-        )
-        .unwrap();
-    }
+        info.runtime.worker_count, info.runtime.datastack_capacity, info.runtime.region_size
+    )
+    .unwrap();
     for (i, f) in info.functions.iter().enumerate() {
         if f.deferred.is_none() {
             continue;
@@ -1622,7 +1628,7 @@ fn emit_deferred_callbacks(out: &mut String, info: &BackendInfo, indices: &[Emis
             }
         }
         out.push_str("default:fail(\"missing deferred cancellation boundary\");}}}\n clear_descriptor(stack,frame,0);clear_descriptor(stack,frame,8);delete state;\n}\n");
-        writeln!(out,"static void create_deferred{i}(CorboStack* stack,Ref frame,Ref output,const Ref* supplied,uint64_t allocation_context,bool is_send,const CorboFutureDefinition* definition) noexcept {{\n if(!deferred_runtime)fail(\"deferred runtime not initialized\");auto* state=new(std::nothrow)DeferredState{i};if(!state)fail(\"deferred control allocation failed\");state->frame=frame;state->output=output;state->allocation_context=allocation_context;(void)supplied;\n store(stack,view(stack,frame,0,8,8),K{{64,0}},reinterpret_cast<uintptr_t>(state));").unwrap();
+        writeln!(out,"static void create_deferred{i}(CorboStack* stack,Ref frame,Ref output,const Ref* supplied,uint64_t allocation_context,bool is_send,const CorboFutureDefinition* definition) noexcept {{\n auto* state=new(std::nothrow)DeferredState{i};if(!state)fail(\"deferred control allocation failed\");state->frame=frame;state->output=output;state->allocation_context=allocation_context;(void)supplied;\n store(stack,view(stack,frame,0,8,8),K{{64,0}},reinterpret_cast<uintptr_t>(state));").unwrap();
         if f.return_kind != ValueKind::Unit {
             writeln!(
                 out,
@@ -1644,7 +1650,7 @@ fn emit_deferred_callbacks(out: &mut String, info: &BackendInfo, indices: &[Emis
         for index in 0..f.requirements.len() {
             writeln!(out, "state->attached[{index}]=supplied[{index}];").unwrap();
         }
-        writeln!(out,"static constexpr CorboFutureDefinition fallback{{\"deferred{i}\",{{poll_deferred{i},take_deferred{i},drop_deferred{i}}}}};state->task=corbo_future_create(deferred_runtime,frame.home?frame.home:stack,frame.address,definition?definition:&fallback,CorboTaskOptions{{uint32_t(is_send),0}});" ).unwrap();
+        writeln!(out,"static constexpr CorboFutureDefinition fallback{{\"deferred{i}\",{{poll_deferred{i},take_deferred{i},drop_deferred{i}}}}};state->task=corbo_future_create(execution_runtime(),frame.home?frame.home:stack,frame.address,definition?definition:&fallback,CorboTaskOptions{{uint32_t(is_send),0}});" ).unwrap();
         for index in 0..f.requirements.len() {
             writeln!(out," if(supplied[{index}].data) corbo_future_attach(state->task,supplied[{index}].home);").unwrap();
         }

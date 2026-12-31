@@ -333,6 +333,7 @@ fn run_program(p: Program, optimized: bool) -> std::process::Output {
             .arg(root.join("stdlib/native/runtime/src/memory.cpp"))
             .arg(root.join("stdlib/native/runtime/src/platform.cpp"))
             .arg(root.join("stdlib/native/runtime/src/async.cpp"))
+            .arg(root.join("stdlib/native/runtime/src/boot.cpp"))
             .arg("-o")
             .arg(&exe);
         if let Some(sdk) = sdk {
@@ -638,7 +639,7 @@ fn native_runs(source: &str, modes: &[&str]) -> Vec<std::process::Output> {
             ])
             .arg(root.join("stdlib/native/runtime/include"))
             .arg(&cpp);
-        for file in ["memory.cpp", "platform.cpp", "async.cpp"] {
+        for file in ["memory.cpp", "platform.cpp", "async.cpp", "boot.cpp"] {
             command.arg(root.join("stdlib/native/runtime/src").join(file));
         }
         command.arg("-o").arg(&exe);

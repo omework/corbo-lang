@@ -169,7 +169,7 @@ opaque resources. A synchronous access can operate without an executor.
 
 ### Shared startup
 
-**Approved design. Implementation pending.** The application boots one
+**[Implemented lifecycle](../docs/stages/133-shared-runtime.md).** The application boots one
 shared Corbo runtime at startup. Either language can supply the process
 entry point. The entry point owns startup and shutdown. A call across
 the language boundary reuses the running environment.
@@ -185,8 +185,8 @@ The executable and participating modules must resolve the same instance.
 Compiling a private runtime into each shared library could give a callback
 a different workspace and storage registry from the code that invoked it.
 
-The following C++ illustrates the intended interface. The boot header,
-import processing and exported symbols are still to be implemented.
+Boot is explicit for a C++ host. The following example also illustrates the
+planned import processing and exported symbols.
 
 ```cpp
 #include <corbo/boot.hpp>
@@ -219,12 +219,20 @@ from the lifetime of the runtime.
   within the shared environment.
 - Only the startup owner shuts down the environment, after its dependent
   values and calls have finished. Follow the [shutdown rules](#concurrency-suspension-and-shutdown).
-  The public contract for foreign threads and async entry remains open.
+  Direct async application exports remain open.
 
-The current per-block attachment already reuses the supplied workspace.
-It does not boot a runtime per block. The new design gives separately
-compiled host code a shared entry to that environment. The existing
-explicitly owned runtime instances below describe today's SDK.
+The process has one startup owner. A second boot, including after shutdown,
+is fatal. A foreign thread gets a private datastack on its first workspace
+request, using the startup capacity. It releases that stack at thread exit.
+A task instead selects its own stable workspace on each callback. Nested
+calls restore the previous selection. Executor creation is lazy.
+
+The host must join its own threads and finish its local values and consuming
+handles before explicit shutdown. Shutdown drains outstanding runtime-managed
+execution and cleanup before releasing the startup stack. Corbo program exit
+keeps its existing process termination rule. Independent storage still
+requires explicit release. The low-level SDK can continue to own isolated
+workspaces for explicit attachment and tests.
 
 ### C++17 runtime interface
 
@@ -278,11 +286,9 @@ configuration and services must outlive the attachment. Configuration
 alone cannot recover live objects. Pass the actual workspace for the
 current invocation. A synchronous attachment never starts an executor.
 For async entry points the environment must supply its live executor.
-Refresh the context for a different workspace or executor. The standalone
-emitter still owns one executor pointer per generated module. The adapter
-passes its current value to the native call. Independent generated
-application instances in one module would require explicit per-instance
-executor plumbing before concurrent entry can be supported.
+Refresh the context for a different workspace or executor. Generated code
+uses the shared executor on demand. A separately compiled library can
+obtain the current attachment directly through `corbo::runtime.current()`.
 
 A call uses two independent locations. The workspace holds call-local
 storage. The object's **home stack** holds its bytes. They can differ.
@@ -1177,8 +1183,9 @@ a loop executes on each visit. It never interprets or recompiles the
 string at runtime. Errors in imported files point to their own sources.
 
 The current SDK supports [typed vectors](#a-vector-attached-to-an-existing-region).
-The two markers, singleton startup, typed scalar creation and generated
-application bindings above are approved work, not shipped APIs.
+The singleton and typed scalar creation are available in the
+[boot API](../docs/stages/133-shared-runtime.md). The two markers and
+generated application bindings remain planned.
 
 **Open decision before implementation**
 
@@ -1552,7 +1559,10 @@ creation may become invalid before the first poll.
   A plugin reload cannot leave native callbacks pointing into unloaded code.
   Shutting down an embedded environment must not terminate the host process.
 
-**Open.** Define supported thread entry, reentrancy, async result ownership,
+**Implemented.** Foreign threads acquire private workspaces lazily. Task
+callbacks and nested native calls restore their previous workspace on exit.
+
+**Open.** Define asynchronous application exports, result ownership,
 cancellation and module unloading before claiming those capabilities.
 Test separate stacks, an outstanding callback during shutdown and a result
 surviving completion. Never infer thread safety from an attachment pointer.
@@ -1584,7 +1594,8 @@ an object file built for a different specialization. Link success alone
 cannot establish that all three interpret the descriptor correctly.
 
 **Existing.** The [runtime CMake target](../stdlib/native/runtime/CMakeLists.txt)
-is `corbo_runtime`. The compiler embeds the native sources for standalone
+is `corbo_runtime`. For multiple dynamic modules build with `BUILD_SHARED_LIBS=ON`
+and link every participant to that one library. The compiler embeds the native sources for standalone
 builds. [CMake package support](../docs/stages/123-cmake-dependencies.md)
 handles dependencies going into Corbo. Neither facility is a general
 application export generator.

@@ -11,35 +11,7 @@ namespace corbo {
 template<class T, class = void> struct VectorItem;
 
 template<class T>
-struct VectorItem<T, std::enable_if_t<
-    std::is_same_v<T, int8_t> || std::is_same_v<T, uint8_t> ||
-    std::is_same_v<T, int16_t> || std::is_same_v<T, uint16_t> ||
-    std::is_same_v<T, int32_t> || std::is_same_v<T, uint32_t> ||
-    std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t> ||
-    std::is_same_v<T, float> || std::is_same_v<T, double> || std::is_same_v<T, bool>>> {
-    static constexpr uint64_t stride = sizeof(T), alignment = stride;
-    static_assert(alignof(T) == alignment && sizeof(bool) == 1 &&
-                  sizeof(float) == 4 && sizeof(double) == 8);
-
-    // Bytes initialized by Corbo need not contain a live C++ T object.
-    struct Element {
-        CorboBinding slot;
-
-        T load() const noexcept {
-            T value;
-            std::memcpy(&value, corbo_address_read(slot.stack, slot.address, 0, stride, alignment), stride);
-            return value;
-        }
-
-        void store(T value) const noexcept {
-            std::memcpy(corbo_address_access(slot.stack, slot.address, 0, stride, alignment), &value, stride);
-        }
-    };
-
-    static Element map(CorboBinding slot) noexcept { return {slot}; }
-    static void construct(CorboBinding slot, T value) noexcept { map(slot).store(value); }
-    static void destroy(CorboBinding) noexcept {}
-};
+struct VectorItem<T, std::enable_if_t<detail::scalar_v<T>>> : detail::ScalarLayout<T> {};
 
 // The std String's sole inline content is its byte sequence. The caller
 // supplies valid UTF-8. Never attach a native temporary's storage to a slot.

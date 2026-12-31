@@ -52,7 +52,7 @@ pub(super) fn emit(
     // Attachment never starts an executor or opens a second datastack.
     writeln!(
         out,
-        "  {{\n  const auto runtime = ::corbo::Runtime::attach({{&runtime_config, stack, deferred_runtime, {}}});\n  ::corbo::NativeScope native_scope(runtime);\n  {{",
+        "  {{\n  ::corbo::detail::Workspace active_workspace(stack, {});\n  const auto runtime = ::corbo::runtime.current();\n  ::corbo::NativeScope native_scope(runtime);\n  {{",
         allocation_context(workspace)
     )
     .unwrap();

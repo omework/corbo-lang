@@ -13,8 +13,9 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL CORBO_TARGET_OS OR NOT processor STREQUAL CORB
 endif()
 
 # Keep third-party usage requirements off the runtime translation units.
-add_library(corbo_runtime_objects OBJECT src/platform.cpp src/memory.cpp src/async.cpp)
+add_library(corbo_runtime_objects OBJECT src/platform.cpp src/memory.cpp src/async.cpp src/boot.cpp)
 target_include_directories(corbo_runtime_objects PRIVATE include)
+target_compile_features(corbo_runtime_objects PRIVATE cxx_std_17)
 # Only generated application inputs and their private outputs live here.
 # The driver can invalidate them without disturbing the other targets.
 add_subdirectory(program corbo_app_private)

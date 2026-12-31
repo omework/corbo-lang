@@ -57,6 +57,12 @@ finish that payload before destroying the storage member.
 
 ## Calling a native library
 
+A library linked to the [same runtime](133-shared-runtime.md) can include
+`<corbo/boot.hpp>` and call `corbo::runtime.current()` directly. The generated
+native boundary selects the active workspace and region policy, then restores
+the enclosing context. The explicit attachment form below remains available.
+
+
 Include [corbo/runtime.hpp](../../stdlib/native/runtime/include/corbo/runtime.hpp)
 in the C++ library. Pass the attachment by value or pass the address of
 its `context` through a synchronous opaque callback.

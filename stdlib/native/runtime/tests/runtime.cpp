@@ -1,3 +1,4 @@
+#include "corbo/boot.hpp"
 #include "corbo/vector.hpp"
 #include "corbo/sync.hpp"
 #define CHECK(condition)                                                       \
@@ -1243,7 +1244,141 @@ static void trace() {
   print();
   corbo_stack_close(s);
 }
+static void shared_runtime() {
+  const auto baseline = corbo_memory_stats();
+  auto& process = corbo::runtime;
+  process.boot(config(1), 256);
+  auto home = process.current().context;
+  CHECK(!home.execution && home.region_size == 256);
+  CHECK(corbo_stack_info(home.workspace).committed_bytes == 0);
+  {
+    auto number = process.create<int64_t>(40);
+    auto values = process.create<corbo::Vector<int64_t>>();
+    values.push(number.load() + 2);
+    CHECK(values.capacity() == 32 && values.index(0).load() == 42);
+    CHECK(!process.current().context.execution);
+    auto* other = corbo_stack_open(4096);
+    {
+      corbo::detail::Workspace outer(other, 128);
+      CHECK(process.stack() == other);
+      {
+        corbo::detail::Workspace inner(home.workspace, 64);
+        CHECK(process.current().context.region_size == 64);
+        CHECK(process.stack() == home.workspace);
+      }
+      CHECK(process.stack() == other && process.current().context.region_size == 128);
+      CHECK(number.binding().stack == home.workspace && number.load() == 40);
+    }
+    corbo_stack_close(other);
+  }
+  CHECK(process.stack() == home.workspace && !corbo_stack_info(home.workspace).cursor);
+
+  const auto reserved = corbo_memory_stats().reserved;
+  std::atomic<int> ready{0};
+  CorboRuntime* executors[2]{};
+  CorboStack* stacks[2]{};
+  auto enter = [&](int i) {
+    auto value = process.create<uint32_t>(i + 1);
+    auto context = process.current().context;
+    stacks[i] = context.workspace;
+    CHECK(stacks[i] != home.workspace && stacks[i] == value.binding().stack);
+    CHECK(context.config == home.config && context.region_size == 256);
+    CHECK(corbo_stack_info(stacks[i]).capacity == home.config->datastack_capacity);
+    ++ready;
+    while (ready.load() != 2) std::this_thread::yield();
+    CHECK(stacks[0] != stacks[1]);
+    executors[i] = process.execution();
+    CHECK(process.stack() == stacks[i]);
+  };
+  std::thread first(enter, 0), second(enter, 1);
+  first.join();
+  second.join();
+  CHECK(corbo_memory_stats().reserved == reserved);
+  auto* executor = process.execution();
+  CHECK(executor && executors[0] == executor && executors[1] == executor);
+
+  // Result extraction and cleanup can run on the joining thread. They
+  // temporarily select the task workspace, even when the joiner owns one.
+  int took = 0, dropped = 0;
+  struct Probe { int* took; int* dropped; };
+  const CorboTaskCallbacks callbacks{
+    [](void*, CorboContext* ctx) {
+      CHECK(corbo::runtime.stack() == ctx->stack);
+      return CORBO_READY;
+    },
+    [](void* raw, CorboContext* ctx, CorboTaskResult* out) {
+      CHECK(corbo::runtime.stack() == ctx->stack);
+      ++*static_cast<Probe*>(raw)->took;
+      *out = {};
+    },
+    [](void* raw, CorboContext* ctx, CorboDropReason reason) {
+      CHECK(corbo::runtime.stack() == (ctx->stack ? ctx->stack : ctx->frame_stack));
+      CHECK(reason == CORBO_DROP_CONSUMED || reason == CORBO_DROP_UNSTARTED);
+      ++*static_cast<Probe*>(raw)->dropped;
+    }
+  };
+  auto probe = [&] {
+    auto addr = corbo_stack_reserve(home.workspace, sizeof(Probe), alignof(Probe), 0);
+    ::new (corbo_address_access(home.workspace, addr, 0, sizeof(Probe), alignof(Probe)))
+        Probe{&took, &dropped};
+    return corbo_task_create(executor, home.workspace, addr, callbacks, {1, 1});
+  };
+  corbo_task_drop(probe());
+  auto ready_task = probe();
+  CHECK(corbo_task_spawn(ready_task));
+  CorboTaskResult result{};
+  CHECK(corbo_task_join(ready_task, &result));
+  CHECK(took == 1 && dropped == 2 && process.stack() == home.workspace);
+
+  // The host no longer has a handle. The last callback must still be able
+  // to allocate in its task workspace while explicit shutdown drains it.
+  Counts counts;
+  auto pending = task(executor, home.workspace, &counts, [](void* raw, CorboContext* ctx) {
+    CHECK(corbo::runtime.stack() == ctx->stack && ctx->stack != ctx->frame_stack);
+    CHECK(corbo::runtime.execution() == ctx->task.runtime);
+    if (!frame(raw,ctx)->pc) std::this_thread::sleep_for(10ms);
+    auto n = corbo::runtime.create<int32_t>(42);
+    CHECK(n.binding().stack == ctx->stack && n.load() == 42);
+    return yielding(raw, ctx);
+  });
+  CHECK(corbo_task_spawn(pending));
+  corbo_task_drop(pending);
+  process.shutdown();
+  CHECK(counts.polls == 4 && counts.drops == 1 && counts.takes == 0);
+  CHECK(corbo_memory_stats().reserved == baseline.reserved);
+}
+
 static void fatal(const char *which) {
+  if (!std::strncmp(which, "boot-", 5)) {
+    auto& process = corbo::runtime;
+    if (!std::strcmp(which, "boot-before")) (void)process.current();
+    if (!std::strcmp(which, "boot-abi")) process.boot({0, 0, 0});
+    process.boot(config());
+    if (!std::strcmp(which, "boot-twice")) process.boot(config());
+    if (!std::strcmp(which, "boot-foreign"))
+      std::thread([&] { process.shutdown(); }).join();
+    if (!std::strcmp(which, "boot-active-thread")) {
+      std::atomic<bool> attached{false};
+      std::thread foreign([&] {
+        (void)process.stack();
+        attached = true;
+        while (attached.load()) std::this_thread::yield();
+      });
+      while (!attached.load()) std::this_thread::yield();
+      process.shutdown();
+      attached = false;
+      foreign.join();
+      return;
+    }
+    if (!std::strcmp(which, "boot-nested")) {
+      corbo::detail::Workspace active(process.stack(), 0);
+      process.shutdown();
+    }
+    process.shutdown();
+    if (!std::strcmp(which, "boot-restart")) process.boot(config());
+    if (!std::strcmp(which, "boot-after")) (void)process.execution();
+    return;
+  }
   if (!std::strncmp(which, "vector-", 7)) {
     corbo::Runtime runtime(1u << 20);
     if (!std::strcmp(which, "vector-config"))
@@ -1521,6 +1656,7 @@ int main(int argc, char **argv) {
   run("replacement", replacement);
   run("registered-worker", registered_scheduler_worker);
   run("contention", contention);
+  run("shared-runtime", shared_runtime);
   std::puts("native runtime tests passed");
   return 0;
 }

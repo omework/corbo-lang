@@ -132,7 +132,7 @@ integer type. Omitted return types retain the language's unit contract. The
 standalone process exit status uses the low eight bits of the integer result.
 `CORBO_NO_MAIN` suppresses the bootstrap for an embedding harness;
 `extern "C" uint64_t corbo_entry(CorboStack*)` returns the full scalar bits using
-a supplied workspace. Emission writes source; the driver does not invoke an
+a supplied workspace. The [C++ host](133-shared-runtime.md) owns boot and shutdown. Emission writes source; the driver does not invoke an
 external compiler or automatically execute user code.
 
 ## Tests and remaining boundary

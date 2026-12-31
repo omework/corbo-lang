@@ -2,6 +2,7 @@
 
 | Scope | Evidence |
 | --- | --- |
+| [Shared runtime](stages/133-shared-runtime.md) | Corbo and C++ startup, external threads, nested contexts, executor reuse, draining shutdown and shared-library identity |
 | [Independent storage](cycles/INDEPENDENT_STORAGE.md) | Constructor placement, conditional acquisition and restitution, const ABI, scope exit, generation reuse and explicit release. |
 | [C++ std transfers](cycles/CPP_STD_TRANSFERS.md) | Public header probes, per-type native input and output checks, nested regions and resource cleanup. |
 | [CPP-SCOPE-01](cycles/NATIVE_SCOPES.md) | Native attachment, typed cleanup, immediate and threshold decommit, live boundary pages and stored String lifetime. |

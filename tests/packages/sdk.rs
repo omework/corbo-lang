@@ -125,17 +125,12 @@ fn macos_sdk_selection_respects_overrides_and_build_context() {
     );
     build(&t, "app", THREE, &[("VERSION", "2")], &["default", THREE]);
     build(&t, "app", TWO, &[], &[TWO]);
-    // A failed parallel batch must drain before the SDK retry. The successful
-    // batch and its linker must then agree on -isysroot.
-    build(
-        &t,
-        "direct.crb",
-        THREE,
-        &[],
-        &[
-            "default", "default", "default", "default", THREE, THREE, THREE, THREE, THREE,
-        ],
-    );
+    // One application and four runtime units must drain before the retry.
+    // The successful batch and its linker must then agree on -isysroot.
+    let units = 5;
+    let mut attempts = vec!["default"; units];
+    attempts.extend(vec![THREE; units + 1]);
+    build(&t, "direct.crb", THREE, &[], &attempts);
     // The warm build compiles the program and links cached runtime objects.
     build(&t, "direct.crb", THREE, &[], &[THREE; 2]);
     build(&t, "app", TWO, &[], &[TWO]);

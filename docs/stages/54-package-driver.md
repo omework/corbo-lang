@@ -254,7 +254,7 @@ limit, reverse the order of two failures and verify cache reuse across limits.
 
 Without a CMake dependency, the native driver compiles the emitted program
 on each build. It checks [cached objects](../../compiler/src/driver/native/runtime.rs)
-for the platform, memory and async runtime units separately. The cache lives
+for the platform, memory, async and [boot](133-shared-runtime.md) runtime units separately. The cache lives
 under `native-runtime-v1` in the [package cache](#manifest-and-dependency-identities)
 selected by `CORBO_CACHE_DIR`. A program edit leaves its key unchanged.
 
@@ -440,7 +440,7 @@ assembly; symbols; types and their existing subpasses; ownership; memory;
 constants; backend IR; C++ emission; and native work. Native children distinguish
 setup, generated-program compilation and linking. Direct builds emit
 `native.runtime.lookup` per object and `native.runtime.platform`,
-`native.runtime.memory` or `native.runtime.async` only for actual compiles.
+`native.runtime.memory`, `native.runtime.async` or `native.runtime.boot` only for actual compiles.
 CMake reports configuration and build times. SDK retries produce additional spans.
 
 Worker spans inherit their native parent and may overlap. To calculate

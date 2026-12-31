@@ -92,12 +92,12 @@ fn direct_build_bounds_workers_joins_before_link_and_reuses_objects_across_limit
                 active -= 1;
                 finished += 1;
             }
-            "link" => assert_eq!((active, finished), (0, 4)),
+            "link" => assert_eq!((active, finished), (0, 5)),
             _ => panic!("{trace}"),
         }
     }
     assert_eq!(peak, 2, "{trace}");
-    let link = "link unit0.o unit1.o unit2.o unit3.o\n";
+    let link = "link unit0.o unit1.o unit2.o unit3.o unit4.o\n";
     assert!(trace.ends_with(link), "{trace}");
     t.write("trace", "");
     success(build(&t).args(["main.crb", "-j1"]).output().unwrap());
@@ -127,7 +127,7 @@ fn parallel_failures_are_reported_in_source_order_without_linking_or_publishing(
     t.write("trace", "");
     success(build(&t).args(["main.crb", "-j1"]).output().unwrap());
     let trace = fs::read_to_string(t.0.join("trace")).unwrap();
-    for index in 0..4 {
+    for index in 0..5 {
         assert!(
             trace.contains(&format!("begin unit{index}.o\nend unit{index}.o\n")),
             "{trace}"

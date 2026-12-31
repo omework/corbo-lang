@@ -87,6 +87,7 @@ also require rebuilding the matching compiler with those sources.
 | Virtual reservation, bounded addresses and [page reclamation](stages/131-native-scopes.md#reclamation-during-execution) | [memory.cpp](../stdlib/native/runtime/src/memory.cpp) |
 | [Independent allocations](stages/132-independent-storage.md) | [memory.cpp](../stdlib/native/runtime/src/memory.cpp) and [runtime.hpp](../stdlib/native/runtime/include/corbo/runtime.hpp) |
 | Platform memory operations | [platform.cpp](../stdlib/native/runtime/src/platform.cpp) |
+| [Shared runtime startup](stages/133-shared-runtime.md) | [boot.hpp](../stdlib/native/runtime/include/corbo/boot.hpp) and [boot.cpp](../stdlib/native/runtime/src/boot.cpp) |
 | Workers, waits and wakeups | [async.cpp](../stdlib/native/runtime/src/async.cpp) |
 | C++ attachment and [native scopes](stages/131-native-scopes.md) | [runtime.hpp](../stdlib/native/runtime/include/corbo/runtime.hpp) |
 | C++ [attached and local vectors](stages/131-native-scopes.md#vectors) | [vector.hpp](../stdlib/native/runtime/include/corbo/vector.hpp) and [sequence.hpp](../stdlib/native/runtime/include/corbo/sequence.hpp) |

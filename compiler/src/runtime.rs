@@ -10,6 +10,8 @@ pub struct RuntimeConfig {
     pub worker_count: u32,
     /// Zero requests available memory per CPU on the target machine at execution.
     pub datastack_capacity: u64,
+    /// Effective entry-module default for native and foreign-thread creations.
+    pub region_size: u64,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuntimeConfigError {
@@ -32,18 +34,18 @@ impl RuntimeConfig {
         let memory = program
             .memory()
             .ok_or(RuntimeConfigError::MemoryPlanningRequired)?;
-        let capacity = memory
+        let policy = memory
             .policies
             .globals
-            .get(&program.entry_scope().unwrap_or(program.root_scope()))
-            .and_then(|p| p.datastack_size)
-            .map(|p| p.bytes);
+            .get(&program.entry_scope().unwrap_or(program.root_scope()));
+        let capacity = policy.and_then(|p| p.datastack_size).map(|p| p.bytes);
         if capacity == Some(0) {
             return Err(RuntimeConfigError::ZeroConfiguredCapacity);
         }
         Ok(Self {
             worker_count: 0,
             datastack_capacity: capacity.unwrap_or(0),
+            region_size: policy.and_then(|p| p.region_size).map_or(0, |p| p.bytes),
         })
     }
 }
@@ -92,7 +94,8 @@ mod tests {
             RuntimeConfig::from_program(&p).unwrap(),
             RuntimeConfig {
                 worker_count: 0,
-                datastack_capacity: 2 * 1024 * 1024
+                datastack_capacity: 2 * 1024 * 1024,
+                region_size: 1024,
             }
         );
         assert_eq!(p.ast(), &ast);

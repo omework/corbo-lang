@@ -199,6 +199,7 @@ tracks the platform and external dependency checks separately.
 - [x] Provide package/dependency management and check-only watch mode.
 - [x] Report [source-backed diagnostics](../docs/stages/124-diagnostics-and-lsp.md) through the CLI, JSON and `corboc explain`.
 - [x] Run the shared check pipeline on unsaved files through `corboc lsp` and serve editor requests over stdio.
+- [x] [Boot one runtime](../docs/stages/133-shared-runtime.md) from Corbo or C++, select per-thread workspaces and drain host shutdown.
 - [x] [Attach C++ blocks to the active runtime](../docs/stages/131-native-scopes.md) and close native scopes automatically while preserving surviving item regions.
 - [x] Run [typed local cleanup](../docs/stages/131-native-scopes.md#creating-a-local-with-cleanup) before release and reclaim complete dead pages immediately or at a per-workspace threshold.
 - [x] Build local and pinned Git [CMake libraries](../docs/stages/123-cmake-dependencies.md) and call them from checked Corbo wrappers with explicit native blocks.

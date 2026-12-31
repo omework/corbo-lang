@@ -280,6 +280,8 @@ int main(int argc,char** argv) noexcept {{
         .arg(&source)
         .arg(root.join("stdlib/native/runtime/src/memory.cpp"))
         .arg(root.join("stdlib/native/runtime/src/platform.cpp"))
+        .arg(root.join("stdlib/native/runtime/src/async.cpp"))
+        .arg(root.join("stdlib/native/runtime/src/boot.cpp"))
         .arg("-o")
         .arg(&exe);
         if let Some(sdk) = sdk {

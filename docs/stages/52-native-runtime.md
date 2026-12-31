@@ -2,6 +2,8 @@
 
 ## Scope and implementation
 
+See [Stage 133](133-shared-runtime.md) for process startup and workspace selection above this ABI.
+
 The standalone [C++17 library](../../stdlib/native/runtime/CMakeLists.txt) exposes a versioned
 [C ABI](../../stdlib/native/runtime/include/corbo/runtime.h). It implements real virtual memory
 and task execution, alongside the existing numeric reference model. It does not

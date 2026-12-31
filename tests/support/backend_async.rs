@@ -6,7 +6,8 @@ fn generated_future_callbacks_resume_yields_and_take_the_original_result_binding
         r#"async fn value()i64{
             let n=1;
             unchecked { @c++ {
-                if (!runtime.context.execution || runtime.context.workspace != stack)
+                if (!runtime.context.execution || runtime.context.workspace != stack ||
+                    corbo::runtime.stack() != stack || corbo::runtime.execution() != runtime.context.execution)
                     std::abort();
                 auto local = runtime.reserve(64, 8);
             } }
@@ -14,7 +15,8 @@ fn generated_future_callbacks_resume_yields_and_take_the_original_result_binding
             n+=2;
             yield;
             unchecked { @c++ {
-                if (!runtime.context.execution || runtime.context.workspace != stack)
+                if (!runtime.context.execution || runtime.context.workspace != stack ||
+                    corbo::runtime.stack() != stack || corbo::runtime.execution() != runtime.context.execution)
                     std::abort();
             } }
             return n;
@@ -37,14 +39,14 @@ fn generated_future_callbacks_resume_yields_and_take_the_original_result_binding
 {cpp}
 int main() noexcept {{
  using namespace corbo_generated;
- auto* stack=corbo_stack_open(1024*1024);deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
+ auto* stack=corbo_stack_open(1024*1024);corbo::runtime.boot(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
  Ref frame,output;reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);reserve(stack,output,{size}ULL,{align}ULL,0);
  create_deferred{index}(stack,frame,output,nullptr,0,true);
  auto* control=deferred_control(stack,frame);assert(control->pc==0);
  auto task=control->task;CorboTaskResult result{{}};corbo_task_block_on(task,&result);
  assert(result.stack==stack);assert(result.address.stack==output.address.stack && result.address.slot==output.address.slot);
  release(stack,frame);assert(load(stack,output,K{{64,1}})==3);
- corbo_runtime_close(deferred_runtime);deferred_runtime=nullptr;
+ corbo::runtime.shutdown();
  assert(load(stack,output,K{{64,1}})==3);release(stack,output);assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);
 }}
 "#,
@@ -103,13 +105,13 @@ fn generated_await_drives_a_child_and_keeps_each_result_in_saved_storage() {
 {cpp}
 int main() noexcept {{
  using namespace corbo_generated;
- auto* stack=corbo_stack_open(1024*1024);deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
+ auto* stack=corbo_stack_open(1024*1024);corbo::runtime.boot(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
  Ref frame,output,supplied[{requirements}]{{}};reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);reserve(stack,output,{size}ULL,{align}ULL,0);{allocation}
  create_deferred{index}(stack,frame,output,supplied,0,true);
  auto task=deferred_control(stack,frame)->task;CorboTaskResult result{{}};corbo_task_block_on(task,&result);
  Ref selected{{result.address,0,false,static_cast<unsigned char*>(corbo_address_pointer(result.stack,result.address,0,8,8))}};selected.home=result.stack;
  assert(load(stack,selected,K{{64,1}})==7);release(stack,frame);assert(load(stack,selected,K{{64,1}})==7);
- corbo_runtime_close(deferred_runtime);deferred_runtime=nullptr;{release}release(stack,output);assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);
+ corbo::runtime.shutdown();{release}release(stack,output);assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);
 }}
 "#,
             cpp = p.backend().unwrap().emit_cpp(),
@@ -213,15 +215,15 @@ static void root_take(void*,CorboContext*,CorboTaskResult*){{}}
 static void root_drop(void* raw,CorboContext*,CorboDropReason){{static_cast<Root*>(raw)->~Root();}}
 int main(int argc,char**argv) noexcept {{
  using namespace corbo_generated;(void)argc;
- auto* stack=corbo_stack_open(1024*1024);deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
+ auto* stack=corbo_stack_open(1024*1024);corbo::runtime.boot(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
  Ref count,data,frame,supplied[{requirements}]{{}};reserve(stack,count,8,8,0);store(stack,count,K{{64,1}},0);reserve(stack,data,{data_size},8,0);(void)f{constructor}(stack,data,count,argument_payload(count),0);
  reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);{allocation}
  bind_cell(stack,frame,Cell{{{key},{offset},{data_size},8}},data);
  create_deferred{parent}(stack,frame,Ref{{}},supplied,0,false);
  auto task=deferred_control(stack,frame)->task;
  auto root_address=corbo_stack_reserve(stack,sizeof(Root),alignof(Root),0);::new(corbo_address_access(stack,root_address,0,sizeof(Root),alignof(Root)))Root{{task,!std::strcmp(argv[1],"cancel")}};
- auto root=corbo_task_create(deferred_runtime,stack,root_address,CorboTaskCallbacks{{root_poll,root_take,root_drop}},CorboTaskOptions{{0,1}});CorboTaskResult result{{}};corbo_task_block_on(root,&result);
- assert(load(stack,count,K{{64,1}})==0);release(stack,frame);{release}release(stack,data);release(stack,count);corbo_runtime_close(deferred_runtime);deferred_runtime=nullptr;assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);
+ auto root=corbo_task_create(execution_runtime(),stack,root_address,CorboTaskCallbacks{{root_poll,root_take,root_drop}},CorboTaskOptions{{0,1}});CorboTaskResult result{{}};corbo_task_block_on(root,&result);
+ assert(load(stack,count,K{{64,1}})==0);release(stack,frame);{release}release(stack,data);release(stack,count);corbo::runtime.shutdown();assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);
 }}
 "#,
         cpp = info.emit_cpp(),
@@ -278,7 +280,7 @@ fn async_constant_results_preserve_owned_scalars_and_read_text_after_workspace_c
 #include <cassert>
 #define CORBO_NO_MAIN
 {cpp}
-int main() noexcept {{using namespace corbo_generated;auto* stack=corbo_stack_open(1024*1024);deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});Ref frame,output;reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);reserve(stack,output,{size}ULL,{align}ULL,0);create_deferred{index}(stack,frame,output,nullptr,0,true);CorboTaskResult result{{}};corbo_task_block_on(deferred_control(stack,frame)->task,&result);release(stack,frame);corbo_runtime_close(deferred_runtime);deferred_runtime=nullptr;{check}release(stack,output);assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);}}
+int main() noexcept {{using namespace corbo_generated;auto* stack=corbo_stack_open(1024*1024);corbo::runtime.boot(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});Ref frame,output;reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);reserve(stack,output,{size}ULL,{align}ULL,0);create_deferred{index}(stack,frame,output,nullptr,0,true);CorboTaskResult result{{}};corbo_task_block_on(deferred_control(stack,frame)->task,&result);release(stack,frame);corbo::runtime.shutdown();{check}release(stack,output);assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);}}
 "#,
             cpp = info.emit_cpp(),
             frame_size = f.deferred.as_ref().unwrap().frame.size,
@@ -328,11 +330,11 @@ fn generic_async_methods_reuse_captured_receiver_and_concrete_signatures() {
 #include <cassert>
 #define CORBO_NO_MAIN
 {cpp}
-int main() noexcept {{using namespace corbo_generated;auto* stack=corbo_stack_open(1024*1024);deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
+int main() noexcept {{using namespace corbo_generated;auto* stack=corbo_stack_open(1024*1024);corbo::runtime.boot(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
 Ref frame,output,data,delta;reserve(stack,data,{data_size},8,0);(void)f{constructor}(stack,data,0);reserve(stack,delta,8,8,0);store(stack,delta,K{{64,1}},2);reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);reserve(stack,output,{size}ULL,{align}ULL,0);auto receiver=data;auto argument=delta;
 bind_cell(stack,frame,Cell{{{key},{offset},{data_size},8}},receiver);bind_cell(stack,frame,Cell{{{delta_key},{delta_offset},8,8}},argument);
 create_deferred{index}(stack,frame,output,nullptr,0,true);CorboTaskResult result{{}};corbo_task_block_on(deferred_control(stack,frame)->task,&result);assert(result.stack==stack);assert(load(stack,output,K{{64,1}})==6);assert(load(stack,component(stack,data,Cell{{{value_key},{value_offset},8,8}}),K{{64,1}})==6);
-release(stack,frame);release(stack,output);release(stack,delta);release(stack,data);corbo_runtime_close(deferred_runtime);deferred_runtime=nullptr;assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);}}
+release(stack,frame);release(stack,output);release(stack,delta);release(stack,data);corbo::runtime.shutdown();assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);}}
 "#,
         cpp = info.emit_cpp(),
         frame_size = deferred.frame.size,
@@ -377,7 +379,7 @@ fn async_return_choices_use_separate_caller_reserved_slots_outside_the_state() {
 #define CORBO_NO_MAIN
 {cpp}
 int main() noexcept {{using namespace corbo_generated;
- auto* stack=corbo_stack_open(1024*1024);deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
+ auto* stack=corbo_stack_open(1024*1024);corbo::runtime.boot(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
  for(unsigned flag=0;flag!=2;++flag){{
  Ref frame,output,argument,supplied[1]{{}};reserve(stack,argument,1,1,0);store(stack,argument,K{{8,3}},flag);
  reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);reserve(stack,output,{size}ULL,{align}ULL,0);reserve(stack,supplied[0],{extra_size}ULL,{extra_align}ULL,0);
@@ -388,7 +390,7 @@ int main() noexcept {{using namespace corbo_generated;
  release(stack,frame);assert(load(stack,selected,K{{64,1}})==(flag ? 11U : 29U));
  release(stack,supplied[0]);release(stack,output);release(stack,argument);
  }}
- corbo_runtime_close(deferred_runtime);deferred_runtime=nullptr;assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);
+ corbo::runtime.shutdown();assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);
 }}
 "#,
         cpp = info.emit_cpp(),
@@ -424,10 +426,10 @@ fn async_callable_adapter_initializes_arguments_and_keeps_saved_sendness() {
 #include <cassert>
 #define CORBO_NO_MAIN
 {cpp}
-int main() noexcept {{using namespace corbo_generated;auto* stack=corbo_stack_open(1024*1024);deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
+int main() noexcept {{using namespace corbo_generated;auto* stack=corbo_stack_open(1024*1024);corbo::runtime.boot(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
 Ref frame,output,args[1]{{}};reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);reserve(stack,output,8,8,0);reserve(stack,args[0],8,8,0);store(stack,args[0],K{{64,1}},7);
 bind_cell(stack,frame,Cell{{0,8,8,8}},output);uint64_t pc=0;auto future=invoke{index}(stack,frame,Ref{{}},args,nullptr,0,pc);assert(pc==0);auto* control=deferred_control(stack,future);assert(control->pc==0);
-CorboTaskResult result{{}};corbo_task_block_on(control->task,&result);assert(result.address.slot==output.address.slot);assert(load(stack,output,K{{64,1}})==8);release(stack,frame);release(stack,output);release(stack,args[0]);corbo_runtime_close(deferred_runtime);deferred_runtime=nullptr;assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);
+CorboTaskResult result{{}};corbo_task_block_on(control->task,&result);assert(result.address.slot==output.address.slot);assert(load(stack,output,K{{64,1}})==8);release(stack,frame);release(stack,output);release(stack,args[0]);corbo::runtime.shutdown();assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);
 }}
 "#,
         cpp = info.emit_cpp(),
@@ -473,10 +475,10 @@ fn drive_source_body(code: &str, body: &str, check: &str) {
 #include <cassert>
 #define CORBO_NO_MAIN
 {cpp}
-int main() noexcept {{using namespace corbo_generated;auto* stack=corbo_stack_open(1024*1024);deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
+int main() noexcept {{using namespace corbo_generated;auto* stack=corbo_stack_open(1024*1024);corbo::runtime.boot(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
 Ref frame,output,supplied[{count}]{{}};reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);reserve(stack,output,{size}ULL,{align}ULL,0);{allocation}
 create_deferred{index}(stack,frame,output,supplied,0,true);CorboTaskResult result{{}};corbo_task_block_on(deferred_control(stack,frame)->task,&result);
-release(stack,frame);corbo_runtime_close(deferred_runtime);deferred_runtime=nullptr;{check}{release}release(stack,output);assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);}}
+release(stack,frame);corbo::runtime.shutdown();{check}{release}release(stack,output);assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);}}
 "#,
         cpp = info.emit_cpp(),
         count = f.requirements.len().max(1),
@@ -605,11 +607,11 @@ struct Root{{CorboTask child;}};
 static CorboPoll root_poll(void* raw,CorboContext* ctx){{auto* root=static_cast<Root*>(corbo_address_access(ctx->frame_stack,ctx->frame,0,sizeof(Root),alignof(Root)));assert(root==raw);assert(corbo_task_poll_child(root->child,ctx)==CORBO_PENDING);corbo_task_drop(root->child);root->child={{}};return CORBO_READY;}}
 static void root_take(void*,CorboContext*,CorboTaskResult*){{}}
 static void root_drop(void* raw,CorboContext*,CorboDropReason){{static_cast<Root*>(raw)->~Root();}}
-int main(int argc,char** argv) noexcept {{using namespace corbo_generated;bool lazy=argc>1 && std::strcmp(argv[1],"lazy")==0;bool cancel=argc>1 && std::strcmp(argv[1],"cancel")==0;auto* stack=corbo_stack_open(1024*1024);deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
+int main(int argc,char** argv) noexcept {{using namespace corbo_generated;bool lazy=argc>1 && std::strcmp(argv[1],"lazy")==0;bool cancel=argc>1 && std::strcmp(argv[1],"cancel")==0;auto* stack=corbo_stack_open(1024*1024);corbo::runtime.boot(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,1,1024*1024}});
 Ref frame,data,supplied[{count}]{{}};reserve(stack,data,{data_size},8,0);(void)f{constructor}(stack,data,0);{allocation}reserve(stack,frame,{frame_size}ULL,{frame_align}ULL,0);
 auto receiver=data;bind_cell(stack,frame,Cell{{{capture_key},{capture_offset},{data_size},8}},receiver);create_deferred{index}(stack,frame,Ref{{}},supplied,0,true);auto* control=deferred_control(stack,frame);
-if(lazy)drop_deferred(stack,frame);else if(cancel){{auto root_address=corbo_stack_reserve(stack,sizeof(Root),alignof(Root),0);::new(corbo_address_access(stack,root_address,0,sizeof(Root),alignof(Root)))Root{{control->task}};auto root=corbo_task_create(deferred_runtime,stack,root_address,CorboTaskCallbacks{{root_poll,root_take,root_drop}},CorboTaskOptions{{0,1}});CorboTaskResult result{{}};corbo_task_block_on(root,&result);}}else{{CorboTaskResult result{{}};corbo_task_block_on(control->task,&result);}}
-release(stack,frame);corbo_runtime_close(deferred_runtime);deferred_runtime=nullptr;
+if(lazy)drop_deferred(stack,frame);else if(cancel){{auto root_address=corbo_stack_reserve(stack,sizeof(Root),alignof(Root),0);::new(corbo_address_access(stack,root_address,0,sizeof(Root),alignof(Root)))Root{{control->task}};auto root=corbo_task_create(execution_runtime(),stack,root_address,CorboTaskCallbacks{{root_poll,root_take,root_drop}},CorboTaskOptions{{0,1}});CorboTaskResult result{{}};corbo_task_block_on(root,&result);}}else{{CorboTaskResult result{{}};corbo_task_block_on(control->task,&result);}}
+release(stack,frame);corbo::runtime.shutdown();
 auto selected=component(stack,data,Cell{{{leaf_key},{leaf_offset},{leaf_size},8}});assert(load(stack,component(stack,selected,Cell{{{number_key},{number_offset},8,8}}),K{{64,1}})==(lazy?1U:9U));
 {release}release(stack,data);assert(corbo_stack_info(stack).live_slots==0);corbo_stack_close(stack);}}
 "#,

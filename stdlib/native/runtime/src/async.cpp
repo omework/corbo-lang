@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <corbo/boot.hpp>
 #include <system_error>
 
 namespace {
@@ -94,6 +95,7 @@ void cleanup(CorboRuntime *r, const std::shared_ptr<Task> &t,
              CorboDropReason reason) {
   auto ctx = context(r, t);
   try {
+    corbo::detail::Workspace active(ctx);
     t->definition->callbacks.drop(pointer(t->frame_stack, t->frame), &ctx, reason);
   } catch (...) {
     fail("task destructor threw an exception");
@@ -136,6 +138,7 @@ CorboPoll poll(CorboRuntime *r, const std::shared_ptr<Task> &t) {
   auto ctx = context(r, t);
   CorboPoll result;
   try {
+    corbo::detail::Workspace active(ctx);
     result = t->definition->callbacks.poll(pointer(t->frame_stack, t->frame), &ctx);
   } catch (...) {
     fail("task poll threw an exception");
@@ -652,6 +655,7 @@ extern "C" uint32_t corbo_task_take(CorboTask h, CorboTaskResult *result) noexce
   if (!t->failed) {
     auto ctx = context(r, t);
     try {
+      corbo::detail::Workspace active(ctx);
       t->definition->callbacks.take(pointer(t->frame_stack, t->frame), &ctx, result);
       if (result->is_constant > 1 || (result->is_constant && result->stack))
         corbo::fail("invalid constant result metadata");

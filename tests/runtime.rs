@@ -23,6 +23,7 @@ fn executable() -> &'static PathBuf {
                     "stdlib/native/runtime/src/platform.cpp",
                     "stdlib/native/runtime/src/memory.cpp",
                     "stdlib/native/runtime/src/async.cpp",
+                    "stdlib/native/runtime/src/boot.cpp",
                     "stdlib/native/runtime/tests/runtime.cpp",
                 ])
                 .arg("-o")
@@ -116,6 +117,26 @@ fn native_memory_and_async_contracts() {
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("native runtime tests passed"));
 }
+#[test]
+fn shared_runtime_enforces_a_single_startup_owner_and_lifecycle() {
+    use std::os::unix::process::ExitStatusExt;
+    for (scenario, reason) in [
+        ("boot-before", "runtime is not running"),
+        ("boot-abi", "runtime ABI version mismatch"),
+        ("boot-twice", "runtime can only boot once"),
+        ("boot-foreign", "only the startup owner"),
+        ("boot-active-thread", "join foreign threads"),
+        ("boot-nested", "only the startup owner"),
+        ("boot-restart", "runtime can only boot once"),
+        ("boot-after", "runtime is not running"),
+    ] {
+        let output = run(&["--fatal", scenario]);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.signal().is_some(), "{scenario}: {error}");
+        assert!(error.contains(reason), "{scenario}: {error}");
+    }
+}
+
 #[test]
 fn vector_operations_respect_initialized_bounds_and_region_configuration() {
     use std::os::unix::process::ExitStatusExt;

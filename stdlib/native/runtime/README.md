@@ -10,6 +10,12 @@ cmake --build build/runtime
 ctest --test-dir build/runtime --output-on-failure
 ```
 
+For [shared startup](../../../docs/stages/133-shared-runtime.md), include
+`<corbo/boot.hpp>`. Corbo programs boot automatically. A C++ host calls
+`corbo::runtime.boot(config)` once and `corbo::runtime.shutdown()` after
+its values, callbacks and threads have ended. Use `-DBUILD_SHARED_LIBS=ON`
+to link multiple modules to one runtime image.
+
 The C++17 [attachment API](include/corbo/runtime.hpp) is available as
 `<corbo/runtime.hpp>`. An emitted `@c++` block receives `runtime` on its
 current workspace. Its guard closes automatically after native locals.
