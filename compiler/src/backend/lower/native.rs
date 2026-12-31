@@ -37,7 +37,13 @@ impl Lowerer<'_> {
                     .ok_or_else(|| self.gap("missing resolved native operand"))?;
                 read_only |= *saved.1.as_ref().map_err(|why| self.gap(why.clone()))?;
             }
-            let kind = self.value_kind(self.place_type(source, types)?)?;
+            let ty = self.place_type(source, types)?;
+            let kind = self.value_kind(ty)?;
+            let const_pointee = matches!(self.program.types().get(ty),
+                Some(Type::Address(target) | Type::UnsafeAddress(target))
+                    if matches!(self.program.types().get(*target),Some(Type::StaticAddress(_)))
+                    || self.program.types().get(*target).and_then(Type::symbol)
+                        .is_some_and(|s| self.program.signatures().independent.contains_key(&s)));
             if matches!(
                 kind,
                 ValueKind::Unit | ValueKind::Aggregate | ValueKind::DirectCallable
@@ -48,6 +54,7 @@ impl Lowerer<'_> {
                 ));
             }
             operands.push(NativeOperand {
+                const_pointee,
                 source: self.place(source, types)?,
                 kind,
                 read_only,

@@ -1904,6 +1904,189 @@ mod scoped_handles {
         assert_eq!(output.stdout, trace);
     }
 
+    #[test]
+    fn weak_handler_shares_a_const_identity_across_realms() {
+        execute(include_str!("../stdlib/tests/weak_handler.crb"), &[42, 43]);
+    }
+
+    #[test]
+    fn weak_handler_drop_leaves_the_target_alive_for_cpp() {
+        execute(
+            r#"
+            use std::WeakHandler;
+            struct Thing {
+                v:i64;
+                pub new(n:i64){ self.v=n; }
+                fn clean(self){
+                    unchecked {
+                        let p=addrof(self.v);
+                        @c++(includes={"stdio.h"}) {putchar(*static_cast<int64_t*>(${p}));}
+                    }
+                }
+            }
+            fn keep(h:WeakHandler<Thing>){
+                unchecked {
+                    let p=addrof(h);
+                    @c++ {
+                        struct Thing;
+                        static const auto saved=corbo::StaticAddress<Thing>::load(${p});
+                        static bool seen=false;
+                        if (seen && !corbo::free(saved)) std::abort();
+                        seen=true;
+                    }
+                }
+            }
+            fn main() i64 {
+                { let h=WeakHandler<Thing>::new(65); keep(h); }
+                let h=WeakHandler<Thing>::new(66);
+                keep(h);
+                h.free();
+                return 42;
+            }
+        "#,
+            b"AB",
+        );
+    }
+
+    #[test]
+    fn weak_handler_generic_construction_in_a_loop() {
+        execute(
+            r#"
+            use std::WeakHandler;
+            #(type:T)
+            fn make(value:T) WeakHandler<T> { return WeakHandler<T>::new(value); }
+            fn main() i64 {
+                let i=0;
+                while i<3 {
+                    let h=make(i);
+                    if let y:=*h { if y!=i {return 1;} } else {return 2;}
+                    h.free();
+                    i+=1;
+                }
+                return 42;
+            }
+        "#,
+            &[],
+        );
+    }
+
+    #[test]
+    fn weak_handler_keeps_growing_regions_in_the_independent_segment() {
+        execute(
+            r#"
+            use std::WeakHandler;
+            #(datastack:region_size=1K)
+            struct Data {
+                bytes:[u8];
+                pub new(){self.bytes.push(42);}
+            }
+            fn make() WeakHandler<Data> {return WeakHandler<Data>::new();}
+            fn main() i64 {
+                let h=make();
+                if let x:=*h {
+                    if x.bytes[0]!=42 {return 1;}
+                    x.bytes.push(9);
+                } else {return 2;}
+                if let x:=*h {if x.bytes[1]!=9 {return 3;}}
+                h.free();
+                return 42;
+            }
+        "#,
+            &[],
+        );
+    }
+
+    #[test]
+    fn weak_handler_replacement_cannot_attach_shorter_lived_storage() {
+        let definitions = r#"
+            use std::WeakHandler;
+            struct Child { value:i64; pub new(n:i64){ self.value=n; } }
+            struct Data { child:Child; pub new(){ self.child=Child::new(1); } }
+        "#;
+        for (helper, change) in [
+            ("", "if let x:=*h { x.child=Child::new(42); }"),
+            (
+                "fn replace(x:Data){x.child=Child::new(42);}",
+                "if let x:=*h {replace(x);}",
+            ),
+            (
+                "fn replace(h:WeakHandler<Data>){if let x:=*h {x.child=Child::new(42);}}",
+                "replace(h);",
+            ),
+        ] {
+            reject(
+                &format!(
+                    "{definitions} {helper} fn main(){{let h=WeakHandler<Data>::new();{change} h.free();}}"
+                ),
+                "a replacement in independent storage",
+            );
+        }
+        execute(
+            &format!(
+                "{definitions} fn main() i64 {{
+            let h=WeakHandler<Data>::new();
+            if let x:=*h {{x.child.value=42;}}
+            if let y:=*h {{if y.child.value!=42 {{return 1;}}}}
+            h.free();
+            return 42;
+        }}"
+            ),
+            &[],
+        );
+    }
+
+    #[test]
+    fn weak_handler_requires_conditional_access_and_an_independent_target() {
+        for (case, expected) in [
+            (
+                "fn main() {let h=WeakHandler<i64>::new(42); if let x := *h { h.free(); x+=1; }}",
+                "E0402",
+            ),
+            (
+                "struct Local: !send { pub new() {} } fn main(){let h=WeakHandler<Local>::new();}",
+                "E0309",
+            ),
+            (
+                "struct Bound: scope { pub new() {} } fn main(){let h=WeakHandler<Bound>::new();}",
+                "scope-bound",
+            ),
+            (
+                "use std::Option; struct Fake: storage<i64>(data) {data:StaticAddress<i64>; alias new = !auto new; pub fn deref_opt(self) Option<i64> from self {return Some(5);} } fn main(){let a=Fake::new(1);let x=*a;}",
+                "E0411",
+            ),
+            (
+                "struct Bad: storage<i64>(data) {data:StaticAddress<i64>; alias new = !auto new;} fn main(){}",
+                "requires deref_opt",
+            ),
+            (
+                "fn main(){let h=WeakHandler<i64>::new(1); let n=h.data;}",
+                "with deref_opt",
+            ),
+            (
+                "fn main(){let h=WeakHandler<i64>::new(1); runtime::free(h);}",
+                "E0201",
+            ),
+            (
+                "fn main(){let h=WeakHandler<i64>::new(1); if let x := *h { if let y := *h {y+=1;} x+=1; }}",
+                "E0402",
+            ),
+            (
+                "struct Data{pub new(){}} fn main(){let h=WeakHandler<Data>::new(); if let x := *h {let y=x;} }",
+                "E0404",
+            ),
+            (
+                "struct Bound: scope {pub new(){}} struct Wrapper{b:Bound;pub new(){self.b=Bound::new();}} fn main(){let h=WeakHandler<Wrapper>::new();}",
+                "scope-bound",
+            ),
+            (
+                "struct N{v:i64;pub new(){self.v=42;}} struct Data{n:N; pub new(n:retain N) from n {self.n=n;}} fn make() WeakHandler<Data>{let a=N::new();return WeakHandler<Data>::new(a);} fn main() i64{ let h=make(); if let x:=*h {if x.n.v!=42{return 1;}}else{return 2;} h.free(); return 42;}",
+                "independent construction cannot keep",
+            ),
+        ] {
+            reject(&format!("use std::WeakHandler; {case}"), expected);
+        }
+    }
+
     // Same construction and storage relationships as subdb's dispatcher.crb.
     const DISPATCHER_TABLE: &str = r#"
         #(datastack:region_size=4K)

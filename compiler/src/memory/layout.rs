@@ -312,6 +312,18 @@ impl<'a> Builder<'a> {
                 }),
             ),
             Type::Unit => (LayoutKind::Unit, Some(Layout { size: 0, align: 1 })),
+            Type::StaticAddress(_) => (
+                LayoutKind::Aggregate,
+                Some(Layout {
+                    size: self
+                        .table
+                        .abi
+                        .pointer_size
+                        .checked_mul(2)
+                        .ok_or(MemoryErrorKind::Overflow)?,
+                    align: self.table.abi.pointer_align,
+                }),
+            ),
             Type::Address(_) | Type::UnsafeAddress(_) => (
                 LayoutKind::Scalar,
                 Some(Layout {
@@ -347,8 +359,9 @@ impl<'a> Builder<'a> {
             fields: BTreeMap::new(),
             state_fields: BTreeMap::new(),
         };
-        if let Some(Type::Address(target) | Type::UnsafeAddress(target)) =
-            self.program.types().get(ty)
+        if let Some(
+            Type::Address(target) | Type::UnsafeAddress(target) | Type::StaticAddress(target),
+        ) = self.program.types().get(ty)
         {
             result.fields.insert(
                 Component::Target,

@@ -946,6 +946,7 @@ fn dependent(types: &TypeTable, t: crate::types::TypeId) -> bool {
             Type::Sequence(element)
             | Type::Array(element, _)
             | Type::Address(element)
+            | Type::StaticAddress(element)
             | Type::UnsafeAddress(element),
         ) => dependent(types, *element),
         Some(Type::Callable(c) | Type::Future(c)) => {

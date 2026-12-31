@@ -23,6 +23,8 @@ pub struct LayoutReference {
 pub struct ResolutionTable {
     /// Source occurrences of the compiler address constructor, never a nominal symbol.
     pub(crate) address_types: std::collections::HashSet<NodeId>,
+    /// Intrinsic calls are bound only in unchecked code with no shadowing module.
+    pub(crate) allocation_ops: HashMap<NodeId, crate::types::storage::Access>,
     dependent: HashMap<NodeId, DependentPath>,
     layouts: BTreeMap<NodeId, LayoutReference>,
     bindings: HashMap<NodeId, SymbolId>,

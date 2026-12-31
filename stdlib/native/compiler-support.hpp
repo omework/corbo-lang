@@ -129,6 +129,13 @@ inline void store(CorboStack* s,Ref destination,K k,uint64_t bits) noexcept {
   store_payload(payload(s,destination,k,true),k,bits);
 }
 using Cell = CorboCell;
+inline CorboStaticAddress static_key(CorboStack* s,Ref value) noexcept {
+  return {load(s,view(s,value,0,8,8),K{64,0}),load(s,view(s,value,8,8,8),K{64,0})};
+}
+inline void store_static_key(CorboStack* s,Ref value,CorboStaticAddress key) noexcept {
+  store(s,view(s,value,0,8,8),K{64,0},key.slot);
+  store(s,view(s,value,8,8,8),K{64,0},key.generation);
+}
 inline Ref binding_ref(CorboBinding binding) noexcept;
 inline void clear_descriptor(CorboStack* s,Ref parent,uint64_t offset) noexcept {
   store(s,view(s,parent,offset,8,8),K{64,0},0);

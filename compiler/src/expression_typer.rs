@@ -483,6 +483,14 @@ impl<'a> Session<'a> {
         InputKind::LayoutQuery { target, property }
     }
     fn name(&mut self, node: NodeId, path: Option<&ast::Path>, slot: Slot) -> InputKind {
+        if self
+            .program
+            .resolutions()
+            .allocation_ops
+            .contains_key(&node)
+        {
+            return InputKind::Unsupported(ExpressionForm::Call);
+        }
         if let Some(reference) = self.program.resolutions().layout_reference(node) {
             return self.layout_query(reference.target, reference.property, slot);
         }

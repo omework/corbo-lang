@@ -12,6 +12,16 @@ impl Lowerer<'_> {
         for block in &self.body.effects.graph.blocks {
             for loc in &block.instructions {
                 let (node, source, element) = match &loc.instruction {
+                    F::PublishStatic {
+                        descriptor,
+                        element,
+                        ..
+                    }
+                    | F::ResolveStatic {
+                        descriptor,
+                        element,
+                        ..
+                    } => (loc.node, descriptor, *element),
                     F::SequenceIndex {
                         selection,
                         source,

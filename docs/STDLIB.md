@@ -137,6 +137,15 @@ An owned UTF-8 string. Its byte capacity comes from the datastack region in effe
 - [`pub fn range(self: read, start: read usize, end: read usize) String from self.buffer.bytes`](../stdlib/src/string.crb#L69) — Byte offsets are relative to this String. Invalid bounds are fatal.
 - [`pub fn slice(self: read, start: read usize, end: read usize) Result<[u8],SliceError> from self.buffer.bytes`](../stdlib/src/string.crb#L86) — Request a byte sequence with a recoverable boundary error.
 
+### [weak_handler.crb](../stdlib/src/weak_handler.crb)
+
+Independent storage. A shared caller must serialize access and free.
+
+- [`pub struct WeakHandler: storage<T>(data)`](../stdlib/src/weak_handler.crb#L4)
+- [`alias new = !auto new`](../stdlib/src/weak_handler.crb#L9) — Construct T directly in independent storage. Dropping this descriptor leaves the target allocated until Corbo or C++ explicitly frees it.
+- [`pub fn deref_opt(self) Option<T> from self`](../stdlib/src/weak_handler.crb#L12) — Temporarily acquire the existing value, or return None for a stale identity.
+- [`pub fn free(self): drops`](../stdlib/src/weak_handler.crb#L19) — Consume the descriptor. Only the first successful release runs cleanup.
+
 <a id="module-std-array"></a>
 
 ## `std::array`

@@ -386,7 +386,7 @@ extern "C" void corbo_address_unpin(CorboStack *s, CorboAddress a) noexcept
   auto lease = s->leases.find(a.slot);
   if (lease == s->leases.end() || !lease->second.pins)
     corbo::fail("unbalanced address unpin");
-  if (!--lease->second.pins && !lease->second.growing)
+  if (!--lease->second.pins && !lease->second.growing && lease->second.children.empty())
     s->leases.erase(lease);
 } catch (...) {
   corbo::fail("native runtime exception");
@@ -506,6 +506,91 @@ extern "C" CorboStack *corbo_static_reserve(CorboStack *caller, uint64_t size,
   *root = s->independent = corbo_stack_reserve(s, size, alignment, tail);
   s->holds = 1; // launching scope
   return s;
+}
+
+namespace {
+// Ordinary scope reservations never enter this table. Indexes survive table
+// growth; only copies of the bounded binding leave the critical section.
+struct StaticSlot {
+  uint64_t generation = 0;
+  CorboBinding binding{}; // nonempty = Available, empty = Freed
+  CorboStaticCleanup cleanup = nullptr;
+  uint64_t region_size = 0;
+  uint64_t next = UINT64_MAX;
+};
+struct StaticPool {
+  std::mutex lock;
+  std::vector<StaticSlot> slots;
+  uint64_t head = UINT64_MAX;
+
+  StaticSlot *find(CorboStaticAddress key) {
+    if (key.slot >= slots.size()) return nullptr;
+    auto &entry = slots[key.slot];
+    return entry.generation == key.generation && entry.binding.stack
+               ? &entry : nullptr;
+  }
+};
+StaticPool &static_pool() {
+  static StaticPool pool;
+  return pool;
+}
+} // namespace
+
+extern "C" CorboStaticAddress corbo_static_publish(
+    CorboBinding target, CorboStaticCleanup cleanup, uint64_t region_size) noexcept try {
+  if (!target.stack || !target.address.slot ||
+      target.address.stack != target.stack->id ||
+      target.address.slot != target.stack->independent.slot ||
+      target.address.top != target.stack->independent.top ||
+      target.address.start != target.stack->independent.start ||
+      target.address.end != target.stack->independent.end)
+    corbo::fail("static publication requires an independent root");
+  auto &pool = static_pool();
+  std::lock_guard<std::mutex> guard(pool.lock);
+  auto index = pool.head;
+  if (index == UINT64_MAX) {
+    index = pool.slots.size();
+    pool.slots.emplace_back();
+  } else {
+    pool.head = pool.slots[index].next;
+  }
+  auto &entry = pool.slots[index];
+  entry.binding = target;
+  entry.cleanup = cleanup;
+  entry.region_size = region_size;
+  return {index, ++entry.generation};
+} catch (...) {
+  corbo::fail("static allocation table exhausted");
+}
+
+extern "C" CorboBinding corbo_static_resolve(CorboStaticAddress key) noexcept {
+  auto &pool = static_pool();
+  std::lock_guard<std::mutex> guard(pool.lock);
+  auto *entry = pool.find(key);
+  return entry ? entry->binding : CorboBinding{};
+}
+
+extern "C" int corbo_static_free(CorboStaticAddress key) noexcept {
+  auto &pool = static_pool();
+  StaticSlot saved;
+  {
+    std::lock_guard<std::mutex> guard(pool.lock);
+    auto *entry = pool.find(key);
+    if (!entry) return 0;
+    saved = *entry;
+    entry->binding = {};
+    entry->cleanup = nullptr;
+  }
+  // Typed cleanup can re-enter the allocator. Never hold the table lock
+  // across user code, and do not recycle the slot until cleanup finishes.
+  if (saved.cleanup) saved.cleanup(saved.binding, saved.region_size);
+  corbo_stack_release(saved.binding.stack, saved.binding.address);
+  if (key.generation != UINT64_MAX) {
+    std::lock_guard<std::mutex> guard(pool.lock);
+    pool.slots[key.slot].next = pool.head;
+    pool.head = key.slot;
+  }
+  return 1;
 }
 
 bool corbo::retain_segment(CorboStack *s, std::vector<CorboStack *> &held) {
@@ -673,9 +758,14 @@ extern "C" CorboAddress corbo_reserve_item_region(CorboStack* s, CorboAddress sl
   auto child=corbo_stack_reserve(s,size,alignment,tail);
   std::lock_guard<std::mutex> guard(s->lock);
   validate(s,slot);
-  auto& lease=s->leases.at(slot.slot);
-  if (!lease.growing || slot.start!=lease.limit-lease.unused || slot.end>lease.limit ||
-      (!lease.children.empty() && lease.children.back().first>slot.start))
+  // An independent prepared root and an inline sequence vacancy both
+  // own their backing regions. Only a vacancy needs a growth cursor.
+  const auto& root=s->independent;
+  const bool independent=root.slot && slot.slot==root.slot &&
+      slot.start==root.start && slot.end==root.end && slot.top==root.top;
+  auto& lease=s->leases[slot.slot];
+  if (!independent && (!lease.growing || slot.start!=lease.limit-lease.unused ||
+      slot.end>lease.limit || (!lease.children.empty() && lease.children.back().first>slot.start)))
     fail("invalid item region owner");
   lease.children.emplace_back(slot.start,child);
   return child;

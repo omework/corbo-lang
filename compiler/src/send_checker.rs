@@ -44,6 +44,7 @@ impl SendChecker {
             types: program.types().clone(),
             table: SendTable::default(),
             requirements: vec![],
+            independent: vec![],
             errors: vec![],
         };
         if !program.has_body_types() {
@@ -141,6 +142,7 @@ struct Pass<'a> {
     types: TypeTable,
     table: SendTable,
     requirements: Vec<Requirement>,
+    independent: Vec<Requirement>,
     errors: Vec<SendError>,
 }
 
@@ -179,6 +181,28 @@ impl Pass<'_> {
                     ));
                     return;
                 }
+            }
+        }
+        // Independent storage outlives every receiving scope. Traverse only
+        // actual stored positions, using the same concrete graph as send.
+        for r in &self.independent {
+            let mut seen = HashSet::new();
+            let mut pending = vec![r.ty];
+            while let Some(ty) = pending.pop() {
+                if !seen.insert(ty) {
+                    continue;
+                }
+                if self.types.is_scoped(ty) {
+                    self.errors.push(self.error(
+                        r.node,
+                        r.context.clone(),
+                        Some(ty),
+                        None,
+                        "a scope-bound target cannot survive in !auto storage",
+                    ));
+                    break;
+                }
+                pending.extend(&graph[&ty].children);
             }
         }
         loop {
@@ -448,7 +472,7 @@ impl Pass<'_> {
         let mut children = vec![];
         match self.types.get(ty).unwrap().clone() {
             Type::Unit | Type::Address(_) | Type::Builtin(_) => {}
-            Type::UnsafeAddress(target) => children.push(target),
+            Type::StaticAddress(target) | Type::UnsafeAddress(target) => children.push(target),
             Type::Parameter { .. } => direct = SendStatus::Dependent,
             Type::Tuple(elements) => children = elements,
             Type::Sequence(element) | Type::Array(element, _) => children.push(element),
@@ -650,6 +674,17 @@ impl Pass<'_> {
         let table = context
             .map(|c| &c.calls)
             .unwrap_or_else(|| self.program.call_types());
+        for (&node, a) in &table.allocations {
+            let context = context.map(|c| c.key.clone());
+            self.require(node, context.clone(), a.element);
+            if a.op == crate::types::storage::Access::Construct {
+                self.independent.push(Requirement {
+                    node,
+                    context,
+                    ty: a.element,
+                });
+            }
+        }
         for call in table.resolved() {
             let key = context.map(|c| c.key.clone());
             let syntax = self

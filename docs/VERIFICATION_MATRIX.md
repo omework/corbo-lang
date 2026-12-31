@@ -2,6 +2,7 @@
 
 | Scope | Evidence |
 | --- | --- |
+| [Independent storage](cycles/INDEPENDENT_STORAGE.md) | Constructor placement, conditional acquisition and restitution, const ABI, scope exit, generation reuse and explicit release. |
 | [C++ std transfers](cycles/CPP_STD_TRANSFERS.md) | Public header probes, per-type native input and output checks, nested regions and resource cleanup. |
 | [CPP-SCOPE-01](cycles/NATIVE_SCOPES.md) | Native attachment, typed cleanup, immediate and threshold decommit, live boundary pages and stored String lifetime. |
 | [Enum conditions](cycles/ENUM_CONDITIONS.md) | Variant identity, nested tests, read-only guards, temporary payloads, restitution, postfix evaluation order and native execution. |

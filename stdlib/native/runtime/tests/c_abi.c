@@ -50,7 +50,14 @@ int main(void) {
   if (!corbo_stack_info(stack).committed_bytes) return 7;
   corbo_stack_set_reclaim_threshold(stack, 0);
   if (corbo_stack_info(stack).committed_bytes) return 8;
+  CorboAddress root;
+  CorboStack *segment = corbo_static_reserve(stack, 8, 8, 0, &root);
+  const CorboStaticAddress key =
+      corbo_static_publish((CorboBinding){segment, root}, NULL, 0);
   corbo_stack_close(stack);
+  if (corbo_static_resolve(key).stack != segment) return 9;
+  if (!corbo_static_free(key) || corbo_static_resolve(key).stack ||
+      corbo_static_free(key)) return 10;
   corbo_runtime_close(runtime);
   return 0;
 }

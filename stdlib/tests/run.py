@@ -221,7 +221,7 @@ def run(compiler, key, run_timeout=None, cpu=None):
             timeout = 14400
         arguments = [binary, "A"] if key == "process" else [binary]
         result = subprocess.run(arguments, cwd=work, timeout=run_timeout or timeout,
-                                stdout=subprocess.PIPE if key in {"vector_cleanup", "pool", "map_key", "babi_cleanup", "babi_required", "babi_exit"} else None)
+                                stdout=subprocess.PIPE if key in {"weak_handler", "vector_cleanup", "pool", "map_key", "babi_cleanup", "babi_required", "babi_exit"} else None)
         if key == "babi_exit" and result.stdout != b"done done ":
             raise RuntimeError(f"main exited before both workers completed {result.stdout!r}")
         if key == "babi_required" and result.stdout != b"41 42 after 9 done":
@@ -233,6 +233,8 @@ def run(compiler, key, run_timeout=None, cpu=None):
             raise RuntimeError(f"wrong key cleanup order {result.stdout!r}")
         if key == "pool" and result.stdout != b"31 10 42 77 ":
             raise RuntimeError(f"wrong pool cleanup order {result.stdout!r}")
+        if key == "weak_handler" and result.stdout != bytes([42, 43]):
+            raise RuntimeError(f"wrong independent cleanup trace {result.stdout!r}")
         if key == "vector_cleanup" and result.stdout != b"3 3 2 1 4 ":
             raise RuntimeError(f"wrong item cleanup order {result.stdout!r}")
         if result.returncode != 42:

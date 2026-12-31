@@ -97,6 +97,8 @@ pub enum Type {
     /// Std-internal bounded location. A duplicate inherits the carrier's
     /// constraints but never acquires the payload a second time.
     UnsafeAddress(TypeId),
+    /// Runtime allocation identity. It grants no access before resolution.
+    StaticAddress(TypeId),
     Builtin(BuiltinTypeKind),
     Struct {
         symbol: SymbolId,
@@ -311,6 +313,7 @@ impl TypeTable {
             | Type::Parameter { arguments, .. } => arguments.as_slice(),
             Type::Tuple(elements) => elements.as_slice(),
             Type::Address(element)
+            | Type::StaticAddress(element)
             | Type::UnsafeAddress(element)
             | Type::Sequence(element)
             | Type::Array(element, _) => std::slice::from_ref(element),

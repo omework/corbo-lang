@@ -280,6 +280,7 @@ impl<'a> Session<'a> {
             ),
             Type::Builtin(kind) => format!("{kind:?}").to_lowercase(),
             Type::Unit => "unit".into(),
+            Type::StaticAddress(target) => format!("StaticAddress<{}>", self.type_name(*target)),
             Type::UnsafeAddress(target) => format!("UnsafeAddress<{}>", self.type_name(*target)),
             Type::Address(target) => format!("Address<{}>", self.type_name(*target)),
             Type::Array(element, n) => format!("[{}; {n}]", self.type_name(*element)),
@@ -652,6 +653,7 @@ fn dependent_inner(types: &TypeTable, ty: TypeId, bound: &HashSet<SymbolId>) -> 
         }
         Type::Partial { base, .. } => dependent_inner(types, *base, bound),
         Type::Address(element)
+        | Type::StaticAddress(element)
         | Type::UnsafeAddress(element)
         | Type::Sequence(element)
         | Type::Array(element, _) => dependent_inner(types, *element, bound),

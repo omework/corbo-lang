@@ -15,6 +15,11 @@ The C++17 [attachment API](include/corbo/runtime.hpp) is available as
 current workspace. Its guard closes automatically after native locals.
 For lifetime rules and examples see [native scopes](../../../docs/stages/131-native-scopes.md).
 
+Use [StaticAddress](../../../docs/stages/132-independent-storage.md) to
+keep an allocation identity across a scope boundary. Copy the immutable
+identity during the call. Resolve again under the shared mutex for each
+acquisition. Either side can free it through the same runtime instance.
+
 Include `corbo/runtime.h` and link `corbo_runtime` plus the platform thread/C++
 libraries. CMake propagates the required linkage. ABI version is currently **5**;
 the compiler embeds these sources at build time. Public runtime records

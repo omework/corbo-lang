@@ -638,6 +638,7 @@ fn children(ty: &Type) -> Vec<TypeId> {
         | Type::Tuple(arguments) => arguments.clone(),
         Type::Partial { base, .. } => vec![*base],
         Type::Address(element)
+        | Type::StaticAddress(element)
         | Type::UnsafeAddress(element)
         | Type::Sequence(element)
         | Type::Array(element, _) => {
@@ -657,6 +658,7 @@ fn same_head(a: &Type, b: &Type) -> bool {
     match (a, b) {
         (Type::Array(_, n), Type::Array(_, m)) => n == m,
         (Type::Address(_), Type::Address(_))
+        | (Type::StaticAddress(_), Type::StaticAddress(_))
         | (Type::UnsafeAddress(_), Type::UnsafeAddress(_))
         | (Type::Sequence(_), Type::Sequence(_)) => true,
         (Type::Struct { symbol: a, .. }, Type::Struct { symbol: b, .. })
@@ -688,6 +690,7 @@ fn rebuild(ty: Type, mut children: Vec<TypeId>) -> Type {
     let future = matches!(ty, Type::Future(_));
     match ty {
         Type::Address(_) => Type::Address(children[0]),
+        Type::StaticAddress(_) => Type::StaticAddress(children[0]),
         Type::UnsafeAddress(_) => Type::UnsafeAddress(children[0]),
         Type::Sequence(_) => Type::Sequence(children[0]),
         Type::Array(_, n) => Type::Array(children[0], n),

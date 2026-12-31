@@ -5,7 +5,7 @@ impl Pass {
         // Type arguments are existing Type nodes. Resolve them independently,
         // including arguments attached to value paths in the normal traversal.
         self.children(ty, scope);
-        if matches!(ty.path.segments.as_slice(), [name] if name.name.text == "Address"
+        if matches!(ty.path.segments.as_slice(), [name] if matches!(name.name.text.as_str(), "Address" | "StaticAddress")
             || name.name.text == "UnsafeAddress" && self.std_package.is_some_and(|std| self.module_packages.get(&self.current_module) == Some(&std)))
         {
             self.resolutions.address_types.insert(id(ty));

@@ -94,6 +94,19 @@ impl CallableResolver {
             else {
                 continue;
             };
+            if program
+                .signatures()
+                .independent_aliases
+                .contains_key(&symbol)
+            {
+                if types::overloads::invocation(program, node).is_none() {
+                    return Err(vec![error(
+                        node,
+                        CallableErrorKind::TypeData("!auto requires direct construction".into()),
+                    )]);
+                }
+                continue;
+            }
             let group = program.symbols().constructor_overloads(symbol);
             if group.is_some() && types::overloads::invocation(program, node).is_none() {
                 return Err(vec![error(

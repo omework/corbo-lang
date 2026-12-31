@@ -784,7 +784,9 @@ storage_provider
       LEFT_PARENT, (NAME - RESERVED_NAME), RIGHT_PARENT;
 
 storage_alias
-    = ALIAS, (NAME - RESERVED_NAME), EQUAL, NEW, SEMICOLON;
+    = ALIAS, ((NAME - RESERVED_NAME), EQUAL | NEW, EQUAL, EXCLAMATION, AUTO), NEW, SEMICOLON;
+
+AUTO = "auto";
 
 method_definition
     = [ SYSTEM ], method_header_definition, ( bloc | method_return_body );
@@ -1085,7 +1087,7 @@ unchecked_instruction
     = UNCHECKED, bloc;
 
 let_condition
-    = LET, (NAME - RESERVED_NAME), INITIALIZATION_OPERATOR, ( call | range_call );
+    = LET, (NAME - RESERVED_NAME), INITIALIZATION_OPERATOR, ( call | range_call | deref_expression );
 
 decomposition_pattern
     = variant_path, LEFT_PARENT, match_pattern, { COMMA, match_pattern }, RIGHT_PARENT;

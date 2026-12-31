@@ -27,6 +27,7 @@ it separately. See [import diagnostics](../docs/stages/124-diagnostics-and-lsp.m
 
 | Module | API | Behavior |
 | --- | --- | --- |
+| `std::WeakHandler` | `WeakHandler<T>::new(...)`, `*h`, `deref_opt`, `free` | Independent target. Resolve conditionally and explicitly free once in Corbo or C++. [Example](tests/weak_handler.crb) |
 | `std::Handle` | `Handle<T>::new(value)`, `deref`, `*handle` | Exclusive scoped access. A holder inherits the limit and `!send`. [Example](tests/handle.crb) |
 | `std::bytes` | `content_eq(left: read [u8], right: read [u8])` | Equal initialized lengths and bytes, including empty ranges |
 | `std::num` | `min_i64(left, right)` | Minimum of two signed 64-bit inputs |

@@ -63,6 +63,14 @@ const void *corbo_address_read(CorboStack *, CorboAddress, uint64_t offset,
 /* Hidden cross-workspace component binding. The source stack must outlive
  * its validated use; this metadata neither transfers nor validates ownership. */
 typedef struct { CorboStack *stack; CorboAddress address; } CorboBinding;
+/* Independent storage uses a typed descriptor in Corbo. Only this two-word
+ * identity crosses the native boundary. Resolution grants no lifetime pin. */
+typedef struct { const uint64_t slot, generation; } CorboStaticAddress;
+typedef void (*CorboStaticCleanup)(CorboBinding, uint64_t) CORBO_NOEXCEPT;
+CorboStaticAddress corbo_static_publish(CorboBinding, CorboStaticCleanup,
+                                        uint64_t region_size) CORBO_NOEXCEPT;
+CorboBinding corbo_static_resolve(CorboStaticAddress) CORBO_NOEXCEPT;
+int corbo_static_free(CorboStaticAddress) CORBO_NOEXCEPT;
 /* Compiler-managed position metadata, not language payload layout. current is
  * initialized storage; a zero growth_limit denotes no growth authority. */
 typedef struct {

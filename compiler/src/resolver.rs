@@ -647,6 +647,23 @@ impl Pass {
 
     fn name(&mut self, name: &ast::NameExpression, scope: ScopeId) {
         self.children(name, scope);
+        if let [root, member] = name.path.segments.as_slice()
+            && root.name.text == "runtime"
+            && root.type_arguments.is_empty()
+            && self.symbols.lookup(scope, "runtime").is_none()
+            && self.unchecked_depth > 0
+        {
+            use crate::types::storage::Access;
+            let op = match member.name.text.as_str() {
+                "resolve" => Some(Access::Resolve),
+                "free" => Some(Access::Free),
+                _ => None,
+            };
+            if let Some(op) = op {
+                self.resolutions.allocation_ops.insert(id(name), op);
+                return;
+            }
+        }
         if self.layout_name(name, scope) {
             return;
         }

@@ -1,0 +1,63 @@
+use std::WeakHandler;
+
+struct Item {
+    value: i64;
+
+    pub new() { self.value = 0; }
+
+    pub new(n: i64) {
+        self.value = n;
+    }
+
+    fn clean(self) {
+        unchecked {
+            let p = addrof(self.value);
+            @c++(includes={"stdio.h"}) {
+                putchar(*static_cast<int64_t*>(${p}));
+            }
+        }
+    }
+}
+
+fn make() WeakHandler<Item> {
+    return WeakHandler<Item>::new(40);
+}
+
+fn main() i64 {
+    if WeakHandler<Item>::SIZE != 16 { return 11; }
+    let h = make();
+    if let x := *h {
+        x.value += 2;
+    } else { return 1; }
+    if let x := h.deref_opt() {
+        if x.value != 42 { return 2; }
+    } else { return 3; }
+    unchecked {
+        let p = addrof(h);
+        @c++ {
+            struct Item;
+            static_assert(!std::is_convertible_v<decltype(${p}), void*>);
+            const auto key = corbo::StaticAddress<Item>::load(${p});
+            if (!corbo::resolve(key).stack || !corbo::free(key)) std::abort();
+            if (corbo::resolve(key).stack || corbo::free(key)) std::abort();
+        }
+    }
+    let newer = WeakHandler<Item>::new(43);
+    if let x := *h { return 4; }
+    h.free();
+    if let x := *newer {
+        if x.value != 43 { return 5; }
+    } else { return 6; }
+    newer.free();
+    let n: i64 = 10;
+    let scalar = WeakHandler<i64>::new(n);
+    if let y := *scalar {
+        y += 1;
+    } else { return 7; }
+    if let y := *scalar {
+        if y != 11 { return 9; }
+    } else { return 10; }
+    scalar.free();
+    if n != 10 { return 8; }
+    return 42;
+}

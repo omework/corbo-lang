@@ -581,6 +581,16 @@ impl Engine<'_> {
             }
         }
         for component in state.child_fields(&position) {
+            // Ending a descriptor withdraws only its local projection. The
+            // runtime allocation has its own explicit destruction operation.
+            if component == Component::Target
+                && matches!(self.types.get(ty), Some(Type::StaticAddress(_)))
+            {
+                let mut target = position.clone();
+                target.path.push(component);
+                self.publish_contents(state, &target)?;
+                continue;
+            }
             let present = state
                 .relevant_child_when(&position, component)
                 .map_err(invalid)?;

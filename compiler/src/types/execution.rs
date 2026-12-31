@@ -451,6 +451,11 @@ pub(crate) fn analyze_context(
                 continue;
             }
             let callee = id(&*call.callee);
+            if !types::storage::allocation(&mut s, &mut members, &mut output, call)
+                .map_err(|why| vec![error(node, CallErrorKind::Constraint(why))])?
+            {
+                continue;
+            }
             if s.pending_overloads.contains(&callee)
                 && program.resolutions().dependent_path(callee).is_some()
                 && let Some(name) = program
@@ -941,7 +946,7 @@ pub(crate) fn analyze_context(
         }
         if !matches!(
             s.types.get(ty),
-            Some(Type::Address(_) | Type::UnsafeAddress(_))
+            Some(Type::StaticAddress(_) | Type::Address(_) | Type::UnsafeAddress(_))
         ) {
             continue;
         }

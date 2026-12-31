@@ -34,11 +34,12 @@ than a pointer can convey.
 | --- | --- |
 | [Authority](#authority-and-direction-of-calls) and [native std](#native-std-operations-and-application-types) | Which side owns a value, and which side implements an operation? |
 | [Boundary](#what-the-boundary-guarantees) and [support today](#existing-foundation) | What does the compiler prove, and what must the foreign caller guarantee? |
-| [Runtime lifecycle](#runtime-lifecycle) | How can a C++ host enter an existing Corbo environment? |
+| [Shared startup](#shared-startup) and [runtime lifecycle](#runtime-lifecycle) | Who boots the runtime and how does each call find its workspace? |
 | [Address records](#address-records-and-their-cost) | Why does a 12-byte value in the prototype need a 72-byte mapping? |
 | [Smaller representations](#choosing-the-smallest-sufficient-representation) | When is a pointer enough, and where must the rest of the information live? |
 | [Mapping](#mapping-an-address) and [layout](#type-representation) | Which bytes can C++ read or construct in place? |
 | [Vector](#a-vector-attached-to-an-existing-region) and [user types](#matching-a-user-defined-element) | How can two implementations share one live container? |
+| [Embedded Corbo](#embedded-corbo-in-a-cpp-host) | Which C++ variables can a Corbo block use? |
 | [Bindings](#calling-compiled-corbo-functions) and [cleanup](#ownership-and-cleanup) | How does a host invoke Corbo and handle the result? |
 | [Native block scopes](#memory-scopes-for-unchecked-and-native-blocks) | Which temporaries can the planner reclaim together when C++ returns? |
 | [Execution](#concurrency-suspension-and-shutdown) and [failure](#errors-and-native-failures) | What can outlive a call and what happens on failure? |
@@ -136,7 +137,7 @@ type arguments or a particular continuation. Calling its compiler-private
 C++ symbol by hand ties the host to those details. Starting `corbo_entry`
 on every request would rerun the program.
 
-**Proposed.** Keep native storage operations and application entry points
+**Approved direction.** Keep native storage operations and application entry points
 separate. Use [callable bindings](#calling-compiled-corbo-functions) for
 the latter. A valid vector experiment in an `@c++` block demonstrates
 shared storage. It does not demonstrate a standalone host calling an
@@ -165,6 +166,65 @@ The Corbo runtime must never retire a host allocation as a stack slot.
 **Existing.** `CorboRuntimeConfig` contains an ABI version, a worker count
 and a datastack capacity. The native stack and executor are separate
 opaque resources. A synchronous access can operate without an executor.
+
+### Shared startup
+
+**Approved design. Implementation pending.** The application boots one
+shared Corbo runtime at startup. Either language can supply the process
+entry point. The entry point owns startup and shutdown. A call across
+the language boundary reuses the running environment.
+
+| Entry point | Startup | During execution |
+| --- | --- | --- |
+| Corbo `main` | Generated startup establishes the environment from Corbo configuration. | Native blocks and C++ libraries use that environment. A callback into Corbo uses a generated callable binding. |
+| C++ `main` | The host boots the same runtime before its first Corbo call. | The host invokes selected compiled functions or methods through generated bindings. No Corbo `main` needs to run for each call. |
+
+Expose the shared instance through `<corbo/boot.hpp>`. Keep its definition
+and access to the active thread context in the compiled runtime library.
+The executable and participating modules must resolve the same instance.
+Compiling a private runtime into each shared library could give a callback
+a different workspace and storage registry from the code that invoked it.
+
+The following C++ illustrates the intended interface. The boot header,
+import processing and exported symbols are still to be implemented.
+
+```cpp
+#include <corbo/boot.hpp>
+
+CORBO_IMPORT("simulation")
+
+int main() {
+    corbo::runtime.boot(config);  // Configuration supplied by the host.
+    simulation::initialize();
+    simulation::update(0.016);
+    corbo::runtime.shutdown();
+}
+```
+
+**One runtime, changing workspaces.** The singleton supplies shared
+configuration and services. A thread-local active context selects the
+current datastack, effective region size and applicable executor, if any.
+A synchronous call needs no executor. Keep context selection separate
+from the lifetime of the runtime.
+
+- On entry to a supported execution context, select its actual workspace.
+  When a nested call or region override ends, restore the previous context.
+  A resumed task must use its own context even on another worker.
+- A receiver or argument can live on a different stack. Forward its
+  resolved binding. Thread-local state cannot identify the home of an
+  arbitrary address or grant growth authority.
+- Preserve the [native scope guard](#automatic-native-scope-management)
+  on every visit. Local cleanup and cursor restoration still happen at
+  the native boundary. Each call has its own storage lifetime
+  within the shared environment.
+- Only the startup owner shuts down the environment, after its dependent
+  values and calls have finished. Follow the [shutdown rules](#concurrency-suspension-and-shutdown).
+  The public contract for foreign threads and async entry remains open.
+
+The current per-block attachment already reuses the supplied workspace.
+It does not boot a runtime per block. The new design gives separately
+compiled host code a shared entry to that environment. The existing
+explicitly owned runtime instances below describe today's SDK.
 
 ### C++17 runtime interface
 
@@ -512,6 +572,48 @@ would require an explicit ABI decision, matching declarations on both
 sides, a compatibility strategy, and tests for every affected consumer.
 A compact C++ adapter that leaves the C boundary unchanged can be
 evaluated independently.
+
+## Independent allocation identities
+
+**Implemented.** A native caller may keep an identity after the Corbo
+scope that handed it over has ended. The source variable and the target
+have different lifetimes. Saving a pointer to the source variable would
+leave C++ reading discarded stack bytes. Saving a payload pointer would
+bypass the check for explicit release and slot reuse.
+
+Corbo passes the address of a [WeakHandler](STORAGE.md#independently-destructible-targets)
+descriptor during the native call. C++ loads a `corbo::StaticAddress<T>`
+by value during that call. Only this two-word identity may be retained.
+The load copies no T. Both words are private and const. Copy construction
+is allowed. Field arithmetic and reassignment are unavailable through the
+typed interface. The low-level C ABI exposes const words for transport.
+The generated pointer for the descriptor is `const void* const`.
+
+```cpp
+// descriptor points to the live Corbo descriptor during this call.
+struct Item;
+const auto id = corbo::StaticAddress<Item>::load(descriptor);
+const auto binding = corbo::resolve(id);
+if (binding.stack) {
+    // Use this bounded binding only while the target remains acquired.
+}
+// When all accesses have ended, either side can release this allocation.
+const bool released = corbo::free(id);
+```
+
+On release, the runtime makes the identity unavailable, runs the target's
+generated cleanup and reclaims its segment. A later allocation can reuse the
+slot with a new generation. Stale resolution returns an empty binding and
+stale release returns false. Ordinary descriptor destruction never requests
+release. Both sides must use the same runtime instance and agree on T.
+The descriptor has no runtime type tag. Native code must not forge a key,
+cast away const or use a saved binding after release.
+
+Lookup does not pin the target. For concurrent use, hold the same mutex
+from before resolution through the last access and restitution, and take
+that mutex for release too. The table lock protects only the dictionary
+operation. See [Stage 132](../docs/stages/132-independent-storage.md)
+and the [native client](../stdlib/tests/weak_handler.crb).
 
 ## Mapping an address
 
@@ -918,6 +1020,173 @@ two-argument constructor, check that cleanup sees the live value and
 verify the order after removal, reuse and scope exit. Automatic adapter
 generation for arbitrary Corbo types remains outside this interface.
 
+## Embedded Corbo in a C++ host
+
+**Approved syntax. Implementation pending.** Corboc recognizes two markers
+in a C++ source file at build time. An explicit signature replaces the
+earlier zone and variable context designs. Ordinary C++ scope rules apply.
+
+| Marker | Meaning |
+| --- | --- |
+| `CORBO_INVOKE(name, R"corbo(...)corbo")` | Compile a named Corbo callable with an explicit signature and call it here. |
+| `CORBO_IMPORT("simulation::combat")` | Explicitly select a package root or module by its logical name and expose its public functions through generated bindings. |
+
+### Named invocation with an explicit signature
+
+Assume the host has [booted the shared runtime](#shared-startup).
+
+```cpp
+void update() {
+    int64_t initial = 100;
+    auto health = corbo::runtime.create<int64_t>(initial);
+    auto damage = corbo::runtime.create<int64_t>(25);
+
+    CORBO_INVOKE(apply_damage, R"corbo(
+        (health: i64, damage: read i64) {
+            health -= damage;
+
+            if health < 0 {
+                health = 0;
+            }
+        }
+    )corbo");
+
+    std::cout << health.load() << std::endl;
+}
+```
+
+The example prints 75. Creating `health` explicitly copies the native
+value into Corbo storage. The C++ variable `initial` still contains 100.
+The invocation operates on the original positions of `health` and `damage`.
+It performs no implicit copy or write-back to a native local.
+
+**Signature.** The first argument supplies the function name. After any
+leading imports, the raw string supplies the parameter list, ordinary
+Corbo result type and relationship clauses where applicable, and the
+body. Write `()` for zero arguments. A body alone is invalid. No local
+C++ variable is implicitly captured. Corboc compiles the example as the
+equivalent of `fn apply_damage(health: i64, damage: read i64) { ... }`.
+The usual rules for a function returning no value apply.
+
+**Name resolution.** Corboc registers the parameters through ordinary
+Corbo symbol and type resolution. It emits a call using their names in
+signature order at the original invocation site. For the example the
+call is equivalent to the following, with illustrative internal naming.
+
+```cpp
+corbo_generated::apply_damage(health, damage);
+```
+
+The C++ compiler resolves each argument in its lexical scope and checks
+compatibility with the typed binding. A wrapper passed into the enclosing
+C++ function works just like one created locally. Corboc needs no C++
+variable table or type deduction. An undeclared Corbo name is a Corbo
+diagnostic. A missing or incompatible C++ argument is a native compilation
+error. Preserve the invocation name and original file, line and column
+so the developer can locate either failure.
+
+**Storage boundary.** Accept only compatible typed values backed by live
+Corbo runtime storage. A raw pointer, ordinary native scalar or arbitrary
+host container cannot satisfy a generated parameter. The binding forwards
+the actual home stack and bounded address of each selected position.
+A vector keeps its existing descriptor and region. No runtime name lookup
+is needed. The host must honor the callable's access, cleanup and
+restitution obligations. The explicit signature changes neither the
+[execution context](#attaching-to-a-live-corbo-environment) nor the
+lifetime of the supplied storage.
+
+### Explicit package and module imports
+
+**Approved.** All local Corbo source belongs to the current package.
+The host must explicitly import each package root or module it uses,
+including local modules. Package membership alone exposes nothing to
+the C++ translation unit. Importing the root does not implicitly import
+every child module.
+
+Use the [ordinary package graph and module rules](../docs/stages/54-package-driver.md#source-loading-and-scopes).
+The argument to `CORBO_IMPORT` is a logical name. Source paths and
+filenames do not select namespaces. The manifest declares external
+dependencies and their locations. The same visibility rules apply to
+local and external imports. Loading transitive dependencies for compilation
+does not implicitly import them into the host.
+
+For a package named `simulation` with a dependency named `physics`:
+
+| Declaration at C++ file scope | Public functions available to the host |
+| --- | --- |
+| `CORBO_IMPORT("simulation")` | Functions in the current package root, including those in `src/player.crb`. |
+| `CORBO_IMPORT("simulation::combat")` | Functions in the local module shared by `src/combat/damage.crb` and `src/combat/health.crb`. |
+| `CORBO_IMPORT("physics")` | Functions in the root of the declared dependency. |
+| `CORBO_IMPORT("physics::collision")` | Functions in the dependency's `collision` module. |
+
+For example, `src/combat/damage.crb` can declare the following public function.
+
+```corbo
+pub fn apply_damage(health: i64, damage: read i64) {
+    health -= damage;
+
+    if health < 0 {
+        health = 0;
+    }
+}
+```
+
+An import at file scope supports both direct C++ calls and calls from a
+named embedded block. The following example makes two calls deliberately.
+
+```cpp
+#include <corbo/boot.hpp>
+
+CORBO_IMPORT("simulation::combat")
+
+void update() {
+    auto health = corbo::runtime.create<int64_t>(100);
+    auto damage = corbo::runtime.create<int64_t>(25);
+
+    simulation::combat::apply_damage(health, damage);
+
+    CORBO_INVOKE(second_hit, R"corbo(
+        use simulation::combat::apply_damage;
+
+        (health: i64, damage: read i64) {
+            apply_damage(health, damage);
+        }
+    )corbo");
+}
+```
+
+The direct call leaves 75 in `health`. The embedded call leaves 50.
+The import makes the module available at build time. It does not execute
+the module as a program or expose private functions. Resolve dependencies
+and visibility through the ordinary Corbo package and symbol machinery.
+The leading `use` in the embedded example belongs to that invocation's
+compilation unit. In the [existing grammar](../compiler/src/corbo.ebnf)
+imports are package instructions. Keep them outside the generated function
+body and preserve their original source locations.
+
+### Build and verification
+
+Recognize the markers directly in host source. Ignore marker text in
+comments and unrelated string literals. Preserve ordinary C++ code and
+pass the raw string contents to the Corbo frontend. Transform the host
+source only in the build output. Compile the named callables and imports through the
+[shared pipeline](../docs/stages/README.md). Generate calls using the
+[same binding machinery](#calling-compiled-corbo-functions), then compile
+and link the transformed C++ with the matching runtime. An invocation in
+a loop executes on each visit. It never interprets or recompiles the
+string at runtime. Errors in imported files point to their own sources.
+
+The current SDK supports [typed vectors](#a-vector-attached-to-an-existing-region).
+The two markers, singleton startup, typed scalar creation and generated
+application bindings above are approved work, not shipped APIs.
+
+**Open decision before implementation**
+
+- **Initial callable boundary.** Identify the supported results and call
+  modes for the first implementation. Diagnose unsupported exports before
+  publishing native output. The [conditional return](#one-return-type-two-different-continuations)
+  and [async entry](#concurrency-suspension-and-shutdown) decisions remain open.
+
 ## Calling compiled Corbo functions
 
 **Problem.** A host can receive a completion notification between two
@@ -953,11 +1222,11 @@ In the [job callback](#example-integration), the number of completed
 items can cross as an independent scalar. The receiver must identify
 the original job. Passing a snapshot would update a different object.
 
-**Open.** Select export visibility, naming, signatures, calling convention
+**Open.** The source markers establish public function access and named
+invocations. Select link-level visibility, symbol naming, calling convention
 and the transport for nontrivial results. The C ABI of the runtime does
 not by itself select the ABI of all exported application functions.
-A C-compatible entry plus an inline C++ interface is one candidate. No
-compiler flag, annotation or public symbol spelling is established here.
+A C-compatible entry plus an inline C++ interface is one candidate.
 
 ## Ownership and cleanup
 
@@ -1387,7 +1656,11 @@ measurements describe their original fixtures only.
 
 ### Acceptance criteria for implementation
 
-1. **Attachment.** Run two independent environments. Prove that attaching
+1. **Startup and attachment.** Test each entry mode in its own process.
+   Call across a shared library boundary twice and verify a single boot,
+   the same runtime identity, restoration of the outer workspace and
+   region setting, and one shutdown by the startup owner. Separately,
+   exercise two independent environments through the existing SDK. Prove that attaching
    preserves each cursor, executor and committed byte count. Exercise a
    receiver on a different stack. Detaching must leave the creator usable.
 2. **Addresses.** Cover alignment gaps, forbidden tails, exact end access,

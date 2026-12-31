@@ -60,7 +60,12 @@ pub(super) fn emit(
         let source = place(&operand.source);
         let name = format!("__corbo_native_operand_{index}");
         if operand.kind == ValueKind::NativeAddress {
-            writeln!(out, "  [[maybe_unused]] void* const {name}=reinterpret_cast<void*>(static_cast<uintptr_t>(load(stack,{source},K{{64,0}})));").unwrap();
+            let pointee = if operand.const_pointee {
+                "const void"
+            } else {
+                "void"
+            };
+            writeln!(out, "  [[maybe_unused]] {pointee}* const {name}=reinterpret_cast<{pointee}*>(static_cast<uintptr_t>(load(stack,{source},K{{64,0}})));").unwrap();
         } else {
             let ty = scalar_type(operand.kind);
             let k = kind(operand.kind);

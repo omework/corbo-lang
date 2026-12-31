@@ -233,6 +233,9 @@ pub struct BindingTest {
 /// Native inputs consume saved typed places and access facts, not source names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeOperand {
+    /// This pointer transports an immutable descriptor even when the
+    /// resolved target itself is mutable.
+    pub const_pointee: bool,
     pub source: Place,
     pub kind: ValueKind,
     pub read_only: bool,
@@ -249,6 +252,26 @@ pub enum StorageInitializer {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Instruction {
+    StaticDestination {
+        prepared: SlotId,
+        layout: Layout,
+        scalar: Option<(Place, ValueKind)>,
+    },
+    PublishStatic {
+        descriptor: Place,
+        prepared: SlotId,
+        element: crate::types::TypeId,
+        region_capacity: AllocationContext,
+    },
+    ResolveStatic {
+        descriptor: Place,
+        prepared: SlotId,
+        target: SlotId,
+        site: SiteId,
+    },
+    FreeStatic {
+        descriptor: Place,
+    },
     PublishStorage {
         sequence: Place,
         stride: u64,

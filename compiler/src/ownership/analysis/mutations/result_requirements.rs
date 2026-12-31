@@ -216,6 +216,7 @@ fn missing_origin(
 pub(super) fn verify_target(
     proof: &GuardedBodyProof,
     field: Component,
+    payload: Option<crate::symbol::SymbolId>,
 ) -> Result<(), ValidationError> {
     let expected = InputRegion {
         parameter: 0,
@@ -231,11 +232,27 @@ pub(super) fn verify_target(
             return Err(ValidationError::InvalidAddressOrigin);
         };
         let mut covered = vec![];
-        for (under, position) in positions {
+        let mut required = vec![];
+        if payload.is_none() {
+            required.push(vec![*when]);
+        }
+        for (under, root) in positions {
+            let mut position = root.clone();
+            if let Some(tag) = payload {
+                for (active, _) in proof
+                    .resources
+                    .alternatives
+                    .at(guards, &(root.clone(), tag), exit.point, *when)
+                    .map_err(|_| ValidationError::InvalidAddressOrigin)?
+                {
+                    required.push(vec![*under, active]);
+                }
+                position.path.push(Component::Alternative(tag, 0));
+            }
             for (at, address) in proof
                 .resources
                 .storage
-                .at(guards, position, exit.point, *when)
+                .at(guards, &position, exit.point, *when)
                 .map_err(|_| ValidationError::InvalidAddressOrigin)?
             {
                 if proof.entry.origins.get(address) == Some(&expected) {
@@ -243,11 +260,13 @@ pub(super) fn verify_target(
                 }
             }
         }
-        if !guards
-            .all_imply_any_terms(&[*when], &covered)
-            .map_err(|_| ValidationError::InvalidAddressOrigin)?
-        {
-            return Err(ValidationError::InvalidAddressOrigin);
+        for terms in required {
+            if !guards
+                .all_imply_any_terms(&terms, &covered)
+                .map_err(|_| ValidationError::InvalidAddressOrigin)?
+            {
+                return Err(ValidationError::InvalidAddressOrigin);
+            }
         }
     }
     Ok(())

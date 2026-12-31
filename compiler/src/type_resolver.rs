@@ -415,6 +415,12 @@ impl<'a> Pass<'a> {
             if value.downcast_ref::<ast::NamedType>()?.path.segments[0]
                 .name
                 .text
+                == "StaticAddress"
+            {
+                self.intern(node, Type::StaticAddress(target))
+            } else if value.downcast_ref::<ast::NamedType>()?.path.segments[0]
+                .name
+                .text
                 == "UnsafeAddress"
             {
                 self.intern(node, Type::UnsafeAddress(target))
@@ -813,6 +819,94 @@ impl<'a> Pass<'a> {
             .unwrap()
             .member_scope
             .unwrap();
+        if let Some(alias) = structure.storage_aliases.iter().find(|a| a.text == "new") {
+            let Some(field) = self.program.symbol_of(id(name)).filter(|&f| {
+                self.program.symbols().symbol(f).is_some_and(|s| s.kind == SymbolKind::Field && s.scope_id == namespace && s.visibility == ast::Visibility::Private)
+                    && matches!(self.symbols.get(&f).and_then(|t| self.types.get(*t)), Some(Type::StaticAddress(t)) if *t == element)
+            }) else {
+                self.error(name, InvalidStorage("!auto requires a private StaticAddress<T> target".into()));
+                return;
+            };
+            let lookup = |key| self.program.symbols().lookup_local(namespace, key);
+            let method = lookup("deref_opt")
+                .and_then(|m| self.signatures.function(m))
+                .filter(|s| {
+                    !s.is_async
+                        && s.generic_parameters.is_empty()
+                        && s.parameters.is_empty()
+                        && s.receiver.as_ref().is_some_and(|r| {
+                            !r.contract.read && !r.contract.retain && !r.contract.send
+                        })
+                        && !s.drops
+                        && !s.required
+                        && !s.return_contract.caller_scoped
+                        && s.return_contract.inherits.is_none()
+                        && s.return_contract.alternatives
+                            == [vec![crate::types::ReturnSource::input(0)]]
+                });
+            let option = method
+                .and_then(|s| self.types.get(s.return_type?))
+                .and_then(|ty| match ty {
+                    Type::Enum { symbol, arguments } if arguments == &[element] => {
+                        let ty = self.program.symbols().symbol(*symbol)?;
+                        if ty.name != "Option" || self.program.module_id("std") != Some(ty.module) {
+                            return None;
+                        }
+                        let tags = ty.member_scope?;
+                        let some = self.program.symbols().lookup_local(tags, "Some")?;
+                        let none = self.program.symbols().lookup_local(tags, "None")?;
+                        Some((*symbol, some, none))
+                    }
+                    _ => None,
+                });
+            let Some((option, some, none)) = option else {
+                self.error(
+                    alias,
+                    InvalidStorage("!auto requires deref_opt(self) Option<T> from self".into()),
+                );
+                return;
+            };
+            if structure.storage_aliases.len() != 1
+                || methods.next().is_some()
+                || lookup("deref").is_some()
+                || structure
+                    .members
+                    .iter()
+                    .any(|m| matches!(m, ast::StructMember::Constructor(_)))
+                || structure
+                    .members
+                    .iter()
+                    .filter(|m| matches!(m, ast::StructMember::Field(_)))
+                    .count()
+                    != 1
+            {
+                self.error(
+                    alias,
+                    InvalidStorage(
+                        "!auto constructs one descriptor and allows only conditional dereference"
+                            .into(),
+                    ),
+                );
+                return;
+            }
+            self.signatures
+                .conditional_targets
+                .insert(method.unwrap().declaration, (field, some));
+            self.signatures.independent.insert(
+                owner,
+                crate::types::storage::Independent {
+                    field,
+                    element,
+                    option,
+                    some,
+                    none,
+                },
+            );
+            self.signatures
+                .independent_aliases
+                .insert(lookup("new").unwrap(), owner);
+            return;
+        }
         let Some(field) = self.program.symbol_of(id(name)).filter(|&field| {
             let symbol = self.program.symbols().symbol(field).unwrap();
             symbol.scope_id == namespace && symbol.kind == SymbolKind::Field &&

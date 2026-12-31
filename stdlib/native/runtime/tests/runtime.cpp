@@ -1440,6 +1440,42 @@ static void fatal(const char *which) {
   std::fprintf(stderr, "fatal scenario did not fail: %s\n", which);
   std::exit(2);
 }
+static void static_datastack() {
+  static_assert(sizeof(CorboStaticAddress) == 16);
+  static unsigned cleaned = 0;
+  static_assert(std::is_const_v<decltype(CorboStaticAddress::slot)>);
+  static_assert(std::is_const_v<decltype(CorboStaticAddress::generation)>);
+  auto before = corbo_memory_stats();
+  auto reserve = [](uint64_t size) {
+    auto *caller = corbo_stack_open(65536);
+    CorboAddress root{};
+    auto *home = corbo_static_reserve(caller, size, 8, 16, &root);
+    corbo_stack_close(caller);
+    return CorboBinding{home, root};
+  };
+  auto target = reserve(8);
+  static const CorboStaticAddress first = corbo_static_publish(target, [](CorboBinding value, uint64_t capacity) noexcept {
+    CHECK(!corbo_static_resolve(first).stack && !corbo_static_free(first));
+    CHECK(capacity == 32 && value.address.end - value.address.start == 8);
+    ++cleaned;
+  }, 32);
+  CHECK(!corbo_static_resolve({UINT64_MAX, 0}).stack);
+  CHECK(corbo_static_resolve(first).stack == target.stack);
+  const auto handle = corbo::StaticAddress<uint64_t>::load(&first);
+  static_assert(!std::is_copy_assignable_v<corbo::StaticAddress<uint64_t>>);
+  static_assert(std::is_trivially_copyable_v<corbo::StaticAddress<uint64_t>>);
+  CHECK(corbo::resolve(handle).stack == target.stack);
+  std::thread worker([handle] { CHECK(corbo::free(handle)); });
+  worker.join();
+  CHECK(cleaned == 1 && !corbo_static_resolve(first).stack);
+  auto second = corbo_static_publish(reserve(64), nullptr, 0);
+  CHECK(second.slot == first.slot && second.generation != first.generation);
+  CHECK(!corbo_static_resolve(first).stack && !corbo_static_free(first));
+  CHECK(corbo_static_resolve(second).stack && corbo_static_free(second));
+  CHECK(!corbo_static_free(second));
+  CHECK(corbo_memory_stats().reserved == before.reserved);
+}
+
 int main(int argc, char **argv) {
 #ifndef _WIN32
   rlimit core{0, 0};
@@ -1461,6 +1497,7 @@ int main(int argc, char **argv) {
     }
     fn();
   };
+  run("static-datastack", static_datastack);
   run("memory", memory);
   run("component-operands",component_operands);
   run("positions",positions);

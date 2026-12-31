@@ -447,6 +447,65 @@ impl Engine<'_> {
                     }
                     state.set_reachable(when).map_err(invalid)?;
                 }
+                FlowInstruction::StaticDestination { scalar: None, .. } => {}
+                FlowInstruction::StaticDestination {
+                    scalar: Some(descriptor),
+                    ..
+                }
+                | FlowInstruction::FreeStatic { descriptor }
+                | FlowInstruction::ResolveStatic { descriptor, .. }
+                | FlowInstruction::PublishStatic { descriptor, .. } => {
+                    let write = matches!(
+                        instruction,
+                        FlowInstruction::FreeStatic { .. }
+                            | FlowInstruction::PublishStatic { .. }
+                            | FlowInstruction::ResolveStatic { .. }
+                    );
+                    result.actions.extend(
+                        engine
+                            .operand_operations_evolving(state, descriptor, |_, source| {
+                                Ok(Operation::AccessOperand {
+                                    source: source.clone(),
+                                    write,
+                                })
+                            })?
+                            .actions,
+                    );
+                    if let FlowInstruction::PublishStatic {
+                        field,
+                        item: Some(item),
+                        ..
+                    } = instruction
+                    {
+                        let regions = engine.owned_regions_evolving(state, item)?;
+                        let items = engine.resolve_evolving_regions(state, &regions, false)?;
+                        state.require_owned_field(*field, &items, when)?;
+                        for (under, item) in items
+                            .guarded_values(&mut state.guards, when)
+                            .map_err(guard_error)?
+                        {
+                            state.set_reachable(under).map_err(invalid)?;
+                            engine.publish_contents(state, item.as_ref().unwrap())?;
+                        }
+                        state.set_reachable(when).map_err(invalid)?;
+                    }
+                    if let FlowInstruction::ResolveStatic {
+                        output,
+                        shape,
+                        origin,
+                        ..
+                    } = instruction
+                    {
+                        let made = engine.bind_value_evolving(
+                            state,
+                            *output,
+                            *origin,
+                            &ValueInit::Fresh(shape.clone()),
+                        )?;
+                        result.value = made.value;
+                        result.actions.extend(made.actions);
+                    }
+                }
                 FlowInstruction::PublishStorage { sequence, item } => {
                     let source = engine.owned_regions_evolving(state, sequence)?;
                     let positions = engine.resolve_evolving_regions(state, &source, true)?;
@@ -601,6 +660,25 @@ impl Engine<'_> {
                         Some(crate::types::Type::UnsafeAddress(_))
                     ) {
                         engine.duplicate_location(state, source, *output, shape.ty)?;
+                    } else if matches!(
+                        source.path.last(),
+                        Some(crate::ownership::flow::Projection::Static(
+                            Component::Target
+                        ))
+                    ) {
+                        // Only the successful resolution edge forms this location.
+                        // valueof acquires the target, never the transient address.
+                        for (under, p) in engine.binding_positions(state, source)? {
+                            state.set_reachable(under).map_err(invalid)?;
+                            let storage = state.structural(&p, StructuralField::Storage).clone();
+                            for (live, q) in engine.binding_positions(state, &Place::whole(*output))? {
+                                state.set_reachable(live).map_err(invalid)?;
+                                state
+                                    .update_structural(q, StructuralField::Location, storage.clone())
+                                    .map_err(invalid)?;
+                            }
+                        }
+                        state.set_reachable(when).map_err(invalid)?;
                     }
                     result.value = made.value;
                     result.actions.extend(made.actions);

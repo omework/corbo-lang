@@ -1,8 +1,8 @@
 # Corbo — Storage providers
 
 **Status** — Growing sequence providers are implemented through native
-execution. Single-value and fixed-array targets are approved for future
-implementation. See
+execution, as are [independent targets](#independently-destructible-targets).
+Ordinary inline single-value and fixed-array providers remain future work. See
 [Stage 114](../docs/stages/114-storage-providers.md) for the data flow, tests
 and limits on items that require individual lifetime tracking.
 
@@ -47,6 +47,135 @@ The storage target identifies where to construct items. It does not grant
 permission to share that storage. Cloning a provider has the semantics of
 its own declared contract. In particular, declaring a Vector as a provider
 does not make two Vectors share their contents.
+
+## Independently destructible targets
+
+**Implemented through native execution.** An `!auto` target lives
+independently of its provider and lexical scopes until explicitly freed.
+
+A live provider proves that its own descriptor exists. It cannot prove that
+the original allocation still contains a live value. For example, C++ may
+have explicitly freed the target while Corbo still holds the descriptor.
+Even reuse of the same address for another value of the same type must
+leave the old descriptor unable to acquire it.
+
+### Conditional acquisition rule — provisional, to be challenged
+
+> A provider whose target can be destroyed independently of the provider
+> must expose that target exclusively through conditional acquisition.
+
+Such a provider must implement `deref_opt(self) Option<T> from self`.
+It cannot offer an unconditional `deref()`, transparent access to members
+of `T` or direct checked access to the target field. Operations on the
+descriptor itself remain ordinary methods. The rule applies to any provider
+with this lifetime relationship, independently of its name or allocator.
+
+- `None` leaves the target untouched and creates no restitution obligation.
+- `Some` carries a temporary acquisition of the original value at its
+  existing address. The acquisition follows the payload through extraction
+  and ends on restitution. The target cannot be freed or reused during
+  that interval.
+- When access can race with explicit release, the parties must use the
+  same mutex from before lookup until restitution. Releasing the mutex
+  immediately after checking availability leaves the acquired value exposed.
+
+### Construction with `!auto`
+
+The constructor alias `alias new = !auto new;` encapsulates the policy
+inside a single-value `storage<T>(data)` provider implementing the contract
+above. `T` must be `send`. The caller uses ordinary constructor syntax.
+The selected `T::new` overload initializes the target directly at its final
+address. The private field `data: StaticAddress<T>` stores its identity.
+For scalar T, the alias copies the scalar into independent storage. A scope
+limit inside the target conflicts with this independent lifetime. The
+current planner rejects constructors whose result contract can carry
+caller storage. See [Stage 132](../docs/stages/132-independent-storage.md).
+
+This policy differs from ordinary inline single-value placement. The scope
+memory planner handles the provider descriptor alone. The independent
+allocator supplies the target storage. The planner records no reservation,
+scope lifetime, destruction or reclamation for that target. Scope exit,
+provider destruction and cursor reset leave the target alive. Explicit
+release must finalize the target exactly once before reclaiming its storage.
+Omitting release leaks the allocation. Normal construction, bounds and
+ownership checks still apply.
+
+For example, after a successful acquisition, ending the block restitutes
+the value. If the allocator has already released it, the block is skipped.
+
+```corbo
+use std::WeakHandler;
+
+let handle = WeakHandler<Item>::new(42);
+
+if let value := *handle {
+    value.value += 1;
+}
+handle.free();
+```
+
+### Shared allocator and allocation identity
+
+The [shared runtime](CPP_INTEROP.md#independent-allocation-identities)
+manages a heterogeneous pool on the static datastack. Corbo and C++ use
+one allocation table across threads. All modules exchanging identities
+must link to the same runtime instance. Changing the
+active thread's scope datastack does not change where a handle resolves.
+Only the runtime allocator manages these individual allocations. Ordinary
+storage aliases and the existing [Handle](HANDLE.md) contract are unchanged.
+
+The [WeakHandler](../stdlib/src/weak_handler.crb) descriptor contains
+one `StaticAddress<T>`. This is the identity exchanged with C++. Its two
+words are immutable in the native API. The type comes from `T`. Neither a
+runtime pointer nor a cached payload address is needed.
+
+| Field | Meaning |
+| --- | --- |
+| `slot` | Direct index into the shared table |
+| `generation` | Which allocation of that slot the handle identifies |
+
+Each table entry records occupancy, generation and the allocation's bounded
+storage location and size. Different slots may hold different concrete types.
+The runtime publishes a live entry only after construction completes.
+Reusing a slot requires a new generation. An old identity must never resolve
+to a later allocation, even if its address and type are identical.
+
+### Resolution and explicit release
+
+`deref_opt()` asks the shared runtime to resolve the handle's identity.
+The unchecked operation `runtime::resolve<T>(self)` reads that descriptor.
+It must
+check that the slot exists, is occupied and has the expected generation
+before exposing the bounded target. Failure yields `None` without reading
+target memory. On success, the compiler applies the existing `valueof<T>`
+operation to the bounded location and packages the acquisition directly
+in `Some`. This preserves even a scalar target's identity for `:=`.
+
+Both Corbo's `handle.free()` and C++'s `corbo::free(handle)` request
+explicit release through that same allocator. Release must validate the
+same identity, exclude new acquisitions before typed cleanup begins,
+and reclaim storage only after cleanup. A stale release must never destroy
+a later occupant. Dropping the descriptor does not request release.
+
+### Concurrency and the two allocation states
+
+**Agreed.** Each slot has exactly two allocation states, `Available` and
+`Freed`. Construction publishes `Available`. Explicit release invalidates
+the entry as `Freed` before cleanup. The allocator may reuse the slot only
+after cleanup and reclamation have completed, with a new generation.
+
+Resolution and restitution leave the allocation state unchanged. There is
+no acquisition counter, busy state or restitution callback. Synchronizing
+table operations protects the allocator's own data. A successful generation
+check establishes identity only at lookup time.
+
+Where operations can race, callers serialize access and explicit release
+through the same mutex on both sides of the Corbo/C++ boundary. Keep the
+mutex held through the last use and restitution of an acquired payload,
+including a payload extracted from `Some`. If release wins first, subsequent
+resolution of that identity returns `None`. If access wins first, release
+must wait for the mutex. Native code that bypasses this convention can
+invalidate a live acquisition.
 
 ## Provider contract
 

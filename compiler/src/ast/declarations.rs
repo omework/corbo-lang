@@ -471,6 +471,8 @@ pub struct StructDefinition {
     /// Bound to a field declaration in this structure, independent of declaration order.
     pub storage_field: Option<Identifier>,
     /// Alternative instance construction spellings. No wrapper bodies are created.
+    /// Reserved new identifies the independent constructor alias. Ordinary
+    /// aliases have a NAME token and always construct through an instance.
     pub storage_aliases: Vec<Identifier>,
     /// Nominal type name registered in the declaration scope.
     pub name: Identifier,

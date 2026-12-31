@@ -104,6 +104,29 @@ pub struct NarrowDescriptor {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FlowInstruction {
+    /// Prepare a root on the independent datastack. No scope reservation.
+    StaticDestination {
+        element: TypeId,
+        scalar: Option<Place>,
+    },
+    /// Hand off a completely initialized root to the shared allocator.
+    PublishStatic {
+        descriptor: Place,
+        field: SymbolId,
+        item: Option<Place>,
+        element: TypeId,
+    },
+    /// A successful lookup makes the external target accessible on that edge.
+    ResolveStatic {
+        descriptor: Place,
+        output: SlotId,
+        shape: ValueShape,
+        origin: LabelOrigin,
+        element: TypeId,
+    },
+    FreeStatic {
+        descriptor: Place,
+    },
     /// Record the creator activation after a construction returns to its caller.
     Limit(Place),
     /// Install a receipt on its definitive typed binding. No target bytes move.

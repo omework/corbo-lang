@@ -145,7 +145,8 @@ impl Backend {
                     if let F::SequenceQuery {
                         kind: crate::types::SequenceQueryKind::DropLast(element),
                         ..
-                    } = &instruction.instruction
+                    }
+                    | F::PublishStatic { element, .. } = &instruction.instruction
                     {
                         include_finalizers(
                             ownership,
@@ -411,7 +412,9 @@ impl Lowerer<'_> {
                 | Type::Enum { .. }
                 | Type::Partial { .. },
             ) => ValueKind::Aggregate,
-            Some(Type::Sequence(_) | Type::Future(_)) => ValueKind::Aggregate,
+            Some(Type::Sequence(_) | Type::Future(_) | Type::StaticAddress(_)) => {
+                ValueKind::Aggregate
+            }
             _ => {
                 return Err(self.unsupported(
                     self.body.effects.key.declaration,
@@ -585,6 +588,7 @@ impl Lowerer<'_> {
                 for i in &b.instructions {
                     match &i.instruction {
                         F::SequenceQuery { output, shape, .. }
+                        | F::ResolveStatic { output, shape, .. }
                         | F::ValueOf { output, shape, .. }
                         | F::AddressOf { output, shape, .. } => {
                             types.insert(*output, shape.ty);
@@ -875,6 +879,46 @@ impl Lowerer<'_> {
                 };
                 match &located.instruction {
                     F::RuntimeExtent(_) => {}
+                    F::StaticDestination { element, scalar } => {
+                        push(Instruction::StaticDestination {
+                            prepared: self.sequence_slots.borrow()[&n].1,
+                            layout: self
+                                .program
+                                .memory()
+                                .unwrap()
+                                .layouts
+                                .get(*element)
+                                .ok_or_else(|| self.gap("missing independent target layout"))?
+                                .layout,
+                            scalar: match scalar {
+                                Some(p) => {
+                                    Some((self.place(p, &types)?, self.value_kind(*element)?))
+                                }
+                                None => None,
+                            },
+                        })
+                    }
+                    F::PublishStatic {
+                        descriptor,
+                        element,
+                        ..
+                    } => push(Instruction::PublishStatic {
+                        descriptor: self.place(descriptor, &types)?,
+                        prepared: self.sequence_slots.borrow()[&n].1,
+                        element: *element,
+                        region_capacity: self.allocation_context(point),
+                    }),
+                    F::ResolveStatic {
+                        descriptor, output, ..
+                    } => push(Instruction::ResolveStatic {
+                        descriptor: self.place(descriptor, &types)?,
+                        prepared: self.sequence_slots.borrow()[&n].1,
+                        target: *output,
+                        site: required(AllocationKind::Create)?,
+                    }),
+                    F::FreeStatic { descriptor } => push(Instruction::FreeStatic {
+                        descriptor: self.place(descriptor, &types)?,
+                    }),
                     F::PublishStorage { sequence, .. } => {
                         let (_, _, cell, _) =
                             self.sequence_layout(self.place_type(sequence, &types)?)?;
@@ -1157,6 +1201,13 @@ impl Lowerer<'_> {
                         ..
                     } => push(Instruction::AddressOf {
                         source: if matches!(
+                            source.path.last(),
+                            Some(crate::ownership::Projection::Static(
+                                crate::ownership::Component::Target
+                            ))
+                        ) {
+                            Place::whole(self.sequence_slots.borrow()[&n].1)
+                        } else if matches!(
                             self.program.types().get(shape.ty),
                             Some(Type::UnsafeAddress(_))
                         ) && self.place_type(source, &types)? == shape.ty

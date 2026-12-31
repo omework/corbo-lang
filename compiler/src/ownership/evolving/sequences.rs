@@ -151,7 +151,8 @@ impl Engine<'_> {
     }
 
     /// Retire the constructor's temporary names without running destructors.
-    /// FinalizeElements owns their one eventual destruction in reverse order.
+    /// The receiving storage controls destruction through its element
+    /// finalizer or explicit independent release.
     pub(super) fn publish_contents(
         &self,
         state: &mut EvolvingScopeState,

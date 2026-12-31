@@ -938,6 +938,10 @@ impl<'a> FlowRunner<'a> {
                 ));
             }
             FlowInstruction::RuntimeExtent(_)
+            | FlowInstruction::StaticDestination { .. }
+            | FlowInstruction::FreeStatic { .. }
+            | FlowInstruction::ResolveStatic { .. }
+            | FlowInstruction::PublishStatic { .. }
             | FlowInstruction::PublishStorage { .. }
             | FlowInstruction::StorageDestination { .. } => {
                 return Err(ValidationError::ImplementationGap(

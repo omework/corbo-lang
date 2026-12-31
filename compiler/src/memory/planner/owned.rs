@@ -2,6 +2,58 @@
 //! stored auxiliary reservation; sequence regions do not have a second allocator.
 use super::*;
 
+/// A lexical reservation cannot be attached to a holder whose lifetime
+/// ends only on explicit release. Check the final holder after substitution
+/// so a replacement through a helper obeys the same rule as a direct one.
+/// Prepared child regions live on the independent segment itself and do
+/// not ask for a lexical attachment.
+pub(super) fn check_lifetime(
+    program: &Program,
+    plan: &BodyMemoryPlan,
+) -> Result<(), (NodeId, MemoryErrorKind)> {
+    if program.signatures().independent.is_empty() {
+        return Ok(());
+    }
+    for reservation in &plan.reservations {
+        for holder in reservation.holder.iter().chain(&reservation.retainer) {
+            let mut cursor = holder;
+            let mut depth = 0;
+            loop {
+                let (parent, ty, component) = match &cursor.base {
+                    StorageBase::Projection(id, c) => {
+                        depth += 1;
+                        if depth > plan.addresses.len() {
+                            return Err((
+                                plan.key.declaration,
+                                MemoryErrorKind::IncompatiblePlacement(
+                                    "cyclic attachment path".into(),
+                                ),
+                            ));
+                        }
+                        (plan.place(*id), plan.value_types.get(id).copied(), *c)
+                    }
+                    StorageBase::Component(parent, ty, c) => (Some(parent.as_ref()), Some(*ty), *c),
+                    _ => break,
+                };
+                if component == Component::Target
+                    && matches!(
+                        ty.and_then(|t| program.types().get(t)),
+                        Some(crate::types::Type::StaticAddress(_))
+                    )
+                {
+                    let site = &plan.sites[reservation.site.0];
+                    return Err((reservation.calls.first().copied().unwrap_or(site.key.node),
+                        MemoryErrorKind::IncompatiblePlacement(
+                        "a replacement in independent storage cannot depend on a scope reservation; update the stored value in place".into())));
+                }
+                let Some(next) = parent else { break };
+                cursor = next;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The holder can itself be supplied by an enclosing caller. A forwarded
 /// input has a binding and an invocation site but no local reservation.
 struct Holder {

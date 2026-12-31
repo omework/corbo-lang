@@ -97,6 +97,13 @@ impl<'a> ShapeBuilder<'a> {
             .ok_or(ValidationError::InvalidType(ty))?;
         let mut shape = ValueShape::leaf(ty);
         match description {
+            // Target is a logical acquisition path. It occupies no bytes in
+            // the two-word descriptor and is never a finalizable child.
+            Type::StaticAddress(target) => {
+                shape
+                    .children
+                    .insert(Component::Target, self.shape(target)?);
+            }
             Type::Unit | Type::Address(_) | Type::UnsafeAddress(_) | Type::Builtin(_) => {}
             Type::Sequence(element) => {
                 self.table.sequences.insert(ty, element);

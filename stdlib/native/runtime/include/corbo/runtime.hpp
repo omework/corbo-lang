@@ -4,8 +4,34 @@
 #include <corbo/runtime.h>
 #include <type_traits>
 #include <utility>
+#include <cstring>
 
 namespace corbo {
+
+// The public C++ descriptor preserves the two-word ABI. A caller can
+// transport a const identity, never increment or redirect either field.
+template<class T> class StaticAddress final {
+    explicit StaticAddress(CorboStaticAddress key) noexcept
+        : slot(key.slot), generation(key.generation) {}
+    const uint64_t slot, generation;
+    template<class U> friend CorboBinding resolve(const StaticAddress<U>&) noexcept;
+    template<class U> friend bool free(const StaticAddress<U>&) noexcept;
+public:
+    static StaticAddress load(const void* descriptor) noexcept {
+        uint64_t words[2];
+        std::memcpy(words, descriptor, sizeof words);
+        return StaticAddress({words[0], words[1]});
+    }
+};
+static_assert(sizeof(StaticAddress<void>) == sizeof(CorboStaticAddress));
+
+// Callers sharing a descriptor must serialize the complete access with free.
+template<class T> inline CorboBinding resolve(const StaticAddress<T>& address) noexcept {
+    return corbo_static_resolve({address.slot, address.generation});
+}
+template<class T> inline bool free(const StaticAddress<T>& address) noexcept {
+    return corbo_static_free({address.slot, address.generation}) != 0;
+}
 
 // Supplied by the executing invocation. A synchronous call can have no
 // executor. The workspace need not be the home of any incoming operand.

@@ -11,6 +11,7 @@ use crate::{
 use std::collections::{BTreeMap, HashMap, HashSet};
 mod asynchronous;
 mod control;
+mod independent;
 mod protocols;
 
 const TEMP: ParameterContract = ParameterContract {
@@ -840,8 +841,8 @@ impl<'a> Lowerer<'a> {
         self.env.insert(symbol, place);
     }
 
-    /// Both local and field initializers form the same bounded address. The
-    /// receipt is already an exclusive acquisition at this point.
+    /// A scoped receipt or a successfully resolved independent location
+    /// supplies the source for this transient bounded address.
     fn form_address(
         &mut self,
         n: NodeId,
@@ -854,6 +855,30 @@ impl<'a> Lowerer<'a> {
             n,
             FlowInstruction::AddressOf {
                 source,
+                output,
+                origin: LabelOrigin::Temporary(n),
+                shape,
+            },
+        );
+        Ok(Value {
+            place: Place::whole(output),
+            ty,
+            owned: true,
+        })
+    }
+
+    fn open_address(
+        &mut self,
+        n: NodeId,
+        binding: Place,
+        ty: TypeId,
+    ) -> Result<Value, ValidationError> {
+        let shape = self.shape(ty)?;
+        let output = self.slot();
+        self.emit(
+            n,
+            FlowInstruction::ValueOf {
+                binding,
                 output,
                 origin: LabelOrigin::Temporary(n),
                 shape,
@@ -912,22 +937,7 @@ impl<'a> Lowerer<'a> {
             }
             ast::Expression::ValueOf(value) => {
                 let binding = self.expr(&value.address)?;
-                let shape = self.shape(ty)?;
-                let output = self.slot();
-                self.emit(
-                    n,
-                    FlowInstruction::ValueOf {
-                        binding: binding.place,
-                        output,
-                        origin: LabelOrigin::Temporary(n),
-                        shape,
-                    },
-                );
-                Ok(Value {
-                    place: Place::whole(output),
-                    ty,
-                    owned: true,
-                })
+                self.open_address(n, binding.place, ty)
             }
             ast::Expression::TypeLayout(_) => Err(gap("missing saved layout query")),
             ast::Expression::Await(a) => self.await_value(a),
@@ -1383,6 +1393,14 @@ impl<'a> Lowerer<'a> {
                 return Err(gap("missing future receiver"));
             };
             return self.consume_future(n, &field.receiver, future, false);
+        }
+        if let Some(allocation) = self
+            .context
+            .and_then(|ctx| ctx.calls.allocations.get(&n))
+            .or_else(|| self.program.call_types().allocations.get(&n))
+            .cloned()
+        {
+            return self.independent(c, &allocation);
         }
         if let Some(construction) = self
             .context

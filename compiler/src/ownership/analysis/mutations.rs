@@ -228,9 +228,19 @@ impl OwnershipAnalyzer {
         for key in &prepared.keys {
             let body = &bodies[key];
             if let Some(field) = prepared.effects.address_results.get(key) {
-                result_requirements::verify_target(&body.proof, *field).map_err(|error| {
+                result_requirements::verify_target(&body.proof, *field, None).map_err(|error| {
                     vec![report(Some(key.declaration), Some(key.declaration), error)]
                 })?;
+            }
+            if let Some(&(field, tag)) = program
+                .signatures()
+                .conditional_targets
+                .get(&key.declaration)
+            {
+                result_requirements::verify_target(&body.proof, Component::Field(field), Some(tag))
+                    .map_err(|error| {
+                        vec![report(Some(key.declaration), Some(key.declaration), error)]
+                    })?;
             }
             let internal = prepared
                 .shapes

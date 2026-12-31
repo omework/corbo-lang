@@ -773,6 +773,61 @@ fn emit_instruction(
 ) {
     let f = &info.functions[fi];
     match instruction {
+        Instruction::StaticDestination {
+            prepared,
+            layout,
+            scalar,
+        } => {
+            writeln!(
+                out,
+                "  reserve_static(stack,v[{}],{}ULL,{}ULL,0);",
+                prepared.0, layout.size, layout.align
+            )
+            .unwrap();
+            if let Some((source, k)) = scalar {
+                writeln!(
+                    out,
+                    "  store(stack,v[{}],{},load(stack,{},{}));",
+                    prepared.0,
+                    kind(*k),
+                    place(source),
+                    kind(*k)
+                )
+                .unwrap();
+            }
+        }
+        Instruction::PublishStatic {
+            descriptor,
+            prepared,
+            element,
+            region_capacity,
+        } => {
+            let cleanup = if info.finalizers.iter().any(|f| f.ty == *element) {
+                format!(
+                    "+[](CorboBinding b,uint64_t cap) noexcept {{ finalize_{}(b.stack,binding_ref(b),cap); }}",
+                    element.index()
+                )
+            } else {
+                "nullptr".to_string()
+            };
+            writeln!(out,"  {{auto item=v[{}];const auto key=corbo_static_publish({{item.home,item.address}},{},{});store_static_key(stack,{},key);}}",prepared.0,cleanup,allocation_context(region_capacity),place(descriptor)).unwrap();
+        }
+        Instruction::ResolveStatic {
+            descriptor,
+            prepared,
+            target,
+            site,
+        } => {
+            writeln!(out,"  {{const auto hit=corbo_static_resolve(static_key(stack,{}));v[{}]={};store(stack,v[{}],K{{8,0}},hit.stack!=nullptr);if(hit.stack)v[{}]=binding_ref(hit);}}",place(descriptor),target.0,allocation(f,*site),target.0,prepared.0).unwrap();
+        }
+        Instruction::FreeStatic { descriptor } => {
+            writeln!(
+                out,
+                "  corbo_static_free(static_key(stack,{}));",
+                place(descriptor)
+            )
+            .unwrap();
+        }
         Instruction::PublishStorage {
             sequence,
             stride,

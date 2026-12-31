@@ -34,13 +34,23 @@ pub(crate) fn select(
             }
             return Ok(None);
         }
+        let conditional = field.syntax.production_name() == "deref_expression"
+            && session
+                .types
+                .get(current)
+                .and_then(Type::symbol)
+                .is_some_and(|s| session.program.signatures().independent.contains_key(&s));
         let selected = select_named(
             session,
             output,
             node,
             id(&field.field),
             id(&*field.receiver),
-            &field.field.text,
+            if conditional {
+                "deref_opt"
+            } else {
+                &field.field.text
+            },
             &field.type_arguments,
             current,
         );
@@ -65,7 +75,7 @@ pub(crate) fn select(
                 chain.push(call);
             }
             Ok(Some(member)) => {
-                if field.syntax.production_name() == "deref_expression" {
+                if !conditional && field.syntax.production_name() == "deref_expression" {
                     deref_call(session, &member)?;
                 }
                 if !chain.is_empty() {
@@ -173,6 +183,16 @@ pub(crate) fn select_named(
             owner: symbol,
             name: name.to_owned(),
         })?;
+    if program
+        .signatures()
+        .independent
+        .get(&symbol)
+        .is_some_and(|p| p.field == member)
+    {
+        return Err(MemberErrorKind::TypeData(
+            "access an independent target with deref_opt()".into(),
+        ));
+    }
     if program.signatures().system_methods.contains(&member) {
         return Err(MemberErrorKind::TypeData(
             "system method cannot be called explicitly".into(),

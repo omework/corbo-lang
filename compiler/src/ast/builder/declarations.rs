@@ -452,8 +452,17 @@ impl Builder {
                 "storage_alias" => {
                     let mut alias = Cursor::new(member);
                     alias.expect("ALIAS")?;
-                    storage_aliases.push(self.identifier(alias.expect("NAME")?)?);
+                    let independent = alias.is("NEW");
+                    storage_aliases.push(self.identifier(alias.expect(if independent {
+                        "NEW"
+                    } else {
+                        "NAME"
+                    })?)?);
                     alias.expect("EQUAL")?;
+                    if independent {
+                        alias.expect("EXCLAMATION")?;
+                        alias.expect("AUTO")?;
+                    }
                     alias.expect("NEW")?;
                     alias.expect("SEMICOLON")?;
                     alias.finish()?;

@@ -173,6 +173,7 @@ tracks the platform and external dependency checks separately.
 - [x] Lower saved validated resources to executable backend IR and C++17.
 - [x] Emit scalar arithmetic, direct calls, concrete generics and control flow.
 - [x] Emit structs, tuples, constructors and component access.
+- [x] Construct [independent storage](../docs/stages/132-independent-storage.md), resolve conditionally and release through Corbo or C++.
 - [x] Select [overloaded `new` constructors](../docs/stages/126-constructor-overloads.md) by argument count and types for direct calls and storage aliases.
 - [x] Build and run [fixed-size arrays](../docs/stages/125-fixed-arrays.md) with checked indexing and independent construction for each repetition.
 - [x] Emit enums, variant selection, match, if let, while let and question propagation.

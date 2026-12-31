@@ -129,6 +129,11 @@ impl Pass {
         let symbol = self.register_type(structure, &structure.name, SymbolKind::Struct, scope);
         self.mark_only(&structure.name, scope);
         let (context, members) = self.type_scopes(symbol, scope);
+        for alias in structure.storage_aliases.iter().filter(|a| a.text == "new") {
+            self.node_visibility
+                .insert(id(alias), ast::Visibility::Public);
+            self.declare(alias, SymbolKind::Constructor, id(alias), members);
+        }
         for member in &structure.members {
             match member {
                 ast::StructMember::Field(field) => {

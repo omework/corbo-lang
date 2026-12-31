@@ -131,6 +131,11 @@ pub struct ConstructorSignature {
 pub struct SignatureTable {
     /// At most one operation can be outstanding for a nominal type.
     pub(crate) required: HashMap<crate::ast::ScopeId, SymbolId>,
+    pub(crate) independent: HashMap<SymbolId, super::storage::Independent>,
+    /// Conditional dereference promises that a successful payload denotes
+    /// the provider's target. Keep the field and the success tag by identity.
+    pub(crate) conditional_targets: HashMap<NodeId, (SymbolId, SymbolId)>,
+    pub(crate) independent_aliases: HashMap<SymbolId, SymbolId>,
     pub(crate) providers: HashMap<SymbolId, super::storage::Provider>,
     pub(crate) system_methods: std::collections::HashSet<SymbolId>,
     /// A protocol declaration identifies one typed address field. Actual

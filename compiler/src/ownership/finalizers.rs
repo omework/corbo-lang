@@ -26,7 +26,12 @@ impl EffectTable {
                     FinalizationContract {
                         ty,
                         shape: shape.clone(),
-                        children: shape.children.iter().map(|(c, s)| (*c, s.ty)).collect(),
+                        children: shape
+                            .children
+                            .iter()
+                            .filter(|(c, _)| **c != Component::Target)
+                            .map(|(c, s)| (*c, s.ty))
+                            .collect(),
                         cleanup: self.cleanup(ty).cloned(),
                         element: shapes.element(ty),
                         mutates: false,

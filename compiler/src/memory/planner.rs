@@ -179,6 +179,8 @@ impl MemoryPlanner {
         )
         .map_err(|e| vec![error(None, program.root_node(), e)])?;
         for plan in bodies.values_mut() {
+            owned::check_lifetime(program, plan)
+                .map_err(|(node, e)| vec![error(Some(plan.key.clone()), node, e)])?;
             lifetime::normalize(plan)
                 .map_err(|e| vec![error(Some(plan.key.clone()), plan.key.declaration, e)])?;
         }
@@ -1601,13 +1603,38 @@ impl<'a> Pass<'a> {
                 && matches!(
                     code[index - 1].instruction,
                     FlowInstruction::StorageDestination { scalar: None, .. }
+                        | FlowInstruction::StaticDestination { scalar: None, .. }
                 )
             {
-                let FlowInstruction::Invoke { .. } = code[index].instruction else {
+                let FlowInstruction::Invoke { ref callee, .. } = code[index].instruction else {
                     return Err(MemoryErrorKind::MissingEvidence(
                         "expected constructor invocation".into(),
                     ));
                 };
+                if matches!(
+                    code[index - 1].instruction,
+                    FlowInstruction::StaticDestination { .. }
+                ) {
+                    // Prepared storage is supplied only at the call. A previously
+                    // constructed input cannot be moved into it or outlive its stack.
+                    let ctor = self.info.effects().get(callee).ok_or_else(|| {
+                        MemoryErrorKind::MissingEvidence("missing prepared constructor".into())
+                    })?;
+                    if ctor.return_contract.as_ref().is_some_and(|c| {
+                        c.inherits.is_some()
+                            || c.caller_scoped
+                            || c.alternatives.iter().flatten().next().is_some()
+                    }) || addresses.iter().any(|(id, p)| {
+                        *id != reservation.witness
+                            && p.base == StorageBase::Reservation(reservation.id)
+                            && self.births.get(id).is_some_and(|b| {
+                                b.local && b.step < self.births[&reservation.witness].step
+                            })
+                    }) {
+                        return Err(MemoryErrorKind::IncompatiblePlacement(
+                            "independent construction cannot keep an earlier input's storage after its scope ends".into()));
+                    }
+                }
                 addresses.insert(
                     reservation.witness,
                     StoragePlace {

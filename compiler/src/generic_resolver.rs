@@ -217,6 +217,7 @@ impl Pass<'_> {
             }
             Some(
                 Type::Address(element)
+                | Type::StaticAddress(element)
                 | Type::UnsafeAddress(element)
                 | Type::Sequence(element)
                 | Type::Array(element, _),
@@ -328,6 +329,18 @@ impl Pass<'_> {
                             .as_any()
                             .is::<ast::NamedType>()
                     });
+                if program
+                    .parent(node)
+                    .and_then(|path| program.parent(path))
+                    .is_some_and(|p| program.resolutions().allocation_ops.contains_key(&p))
+                {
+                    if let Some(args) = self.arguments(&segment.type_arguments) {
+                        for ty in args {
+                            self.validate(ty, TypeKind::Type, node);
+                        }
+                    }
+                    continue;
+                }
                 if type_path {
                     continue;
                 }
@@ -413,6 +426,7 @@ impl Pass<'_> {
                 | Type::Tuple(arguments) => arguments.clone(),
                 Type::Partial { base, .. } => vec![*base],
                 Type::Address(element)
+                | Type::StaticAddress(element)
                 | Type::UnsafeAddress(element)
                 | Type::Sequence(element)
                 | Type::Array(element, _) => {
@@ -485,6 +499,14 @@ impl Pass<'_> {
                                 );
                                 continue;
                             }
+                        }
+                        SymbolKind::Constructor
+                            if program
+                                .signatures()
+                                .independent_aliases
+                                .contains_key(&member) =>
+                        {
+                            continue;
                         }
                         SymbolKind::Method | SymbolKind::Constructor => {
                             if let Some(signature) = program.signature(member) {
