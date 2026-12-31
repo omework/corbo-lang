@@ -8,6 +8,7 @@ failure behavior, and relevant tests. Planned work is identified explicitly.
 
 | Component | Input | Output | Documentation |
 | --- | --- | --- | --- |
+| Native scopes | Typed native operands, memory boundary and allocation context | Attached workspace and automatic scope exit | [131 — Native scopes](131-native-scopes.md) |
 | Generic mutexes | Typed locations, send and scope contracts | Shared lock, guarded access and async handoff | [130 — Generic mutexes](130-generic-mutex.md) |
 | Method lifecycle | Method properties, formal inputs, guarded calls and exits | Consuming calls, explicit obligations and selected finalizers | [129 — Method lifecycle](129-method-lifecycle.md) |
 | Backend execution boundary | Validated placements, calls and cleanup decisions | Compiled cleanup paths and physical operands | [128 — Backend boundary](128-backend-boundary.md) |

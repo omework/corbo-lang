@@ -302,6 +302,7 @@ pub enum Instruction {
         site: SiteId,
     },
     NativeCpp {
+        workspace: AllocationContext,
         includes: Vec<String>,
         parts: Vec<NativePart>,
         operands: Vec<NativeOperand>,

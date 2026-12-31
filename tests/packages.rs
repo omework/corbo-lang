@@ -3604,6 +3604,29 @@ mod scoped_handles {
 }
 
 #[test]
+fn native_scope_preserves_copied_string_in_older_vector() {
+    let t = Temp::new();
+    t.write("main.crb", include_str!("support/native_scope.crb"));
+    success(
+        t.command()
+            .env(
+                "CORBO_STDLIB_DIR",
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("stdlib/src"),
+            )
+            .args(["build", "main.crb", "-o", "native_scope"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        Command::new(t.0.join("native_scope"))
+            .status()
+            .unwrap()
+            .code(),
+        Some(42)
+    );
+}
+
+#[test]
 fn installed_storage_provider_constructs_in_a_loop() {
     let t = Temp::new();
     let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("stdlib/src");

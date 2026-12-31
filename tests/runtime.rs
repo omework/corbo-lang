@@ -131,6 +131,8 @@ fn invalid_memory_and_task_operations_fail_in_isolated_processes() {
         "foreign",
         "live-reset",
         "mark-order",
+        "native-mark-order",
+        "native-foreign-mark",
         "pin",
         "send",
         "reject-provider",
@@ -219,9 +221,12 @@ fn native_storage_transitions_match_the_shared_numeric_model() {
     expected.push((model.cursor, model.committed_bytes()));
     model.release(a).unwrap();
     expected.push((model.cursor, model.committed_bytes()));
+    // The native default flushes complete backed pages at every rewind.
     model.release(c).unwrap();
+    assert_eq!(model.reclaim_pages(), page);
     expected.push((model.cursor, model.committed_bytes()));
     model.release(b).unwrap();
+    assert_eq!(model.reclaim_pages(), page);
     expected.push((model.cursor, model.committed_bytes()));
     model.reset(mark).unwrap();
     expected.push((model.cursor, model.committed_bytes()));

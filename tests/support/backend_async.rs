@@ -3,7 +3,23 @@ use super::*;
 #[test]
 fn generated_future_callbacks_resume_yields_and_take_the_original_result_binding() {
     let p = ready(
-        "async fn value()i64{let n=1;yield;n+=2;yield;return n;}fn main(){let future=value();}",
+        r#"async fn value()i64{
+            let n=1;
+            unchecked { @c++ {
+                if (!runtime.context.execution || runtime.context.workspace != stack)
+                    std::abort();
+                auto local = runtime.reserve(64, 8);
+            } }
+            yield;
+            n+=2;
+            yield;
+            unchecked { @c++ {
+                if (!runtime.context.execution || runtime.context.workspace != stack)
+                    std::abort();
+            } }
+            return n;
+        }
+        fn main(){let future=value();}"#,
     );
     let (index, f) = p
         .backend()

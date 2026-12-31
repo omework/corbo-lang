@@ -25,6 +25,11 @@ record what is implemented. An approved design can precede its implementation.
    [backend optimizations](BACKEND_OPTIMIZATIONS.md).
 4. Consult [external dependencies](EXTERNAL_DEPENDENCIES.md) and the
    [CMake guide](../docs/stages/123-cmake-dependencies.md) for native packages.
+5. Read [Corbo and C++ interoperability](CPP_INTEROP.md) for runtime
+   attachment, direct native std operations and calls into Corbo. The
+   [address record analysis](CPP_INTEROP.md#address-records-and-their-cost)
+   explains the current ABI. The [compact alternatives](CPP_INTEROP.md#choosing-the-smallest-sufficient-representation)
+   are proposals pending review.
 
 ## Earlier models and proposals
 

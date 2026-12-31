@@ -1,5 +1,8 @@
 # Native blocks and constant C++ pointer bindings
 
+See [Stage 131](131-native-scopes.md) for the current automatic C++
+runtime attachment, local reservations and surviving storage.
+
 ## Selected interface
 
 `@c`, `@c++` and `@asm` are lexically enclosed in `unchecked`. `addrof(value)`

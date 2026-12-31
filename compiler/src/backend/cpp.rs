@@ -107,6 +107,9 @@ pub(super) fn emit(info: &BackendInfo) -> String {
             }
         }
     }
+    if uses_runtime(info) {
+        out.push_str("\n#include <corbo/runtime.hpp>\n");
+    }
     for header in native_headers {
         writeln!(out, "\n#include \"{header}\"").unwrap();
     }
@@ -459,7 +462,7 @@ pub(super) fn emit(info: &BackendInfo) -> String {
     for r in f.requirement_resources.iter().rev() {
         writeln!(out, "  release(stack,attached[{}]);", r.id).unwrap();
     }
-    writeln!(out,"  release(stack,result);{async_stop}\n  return bits;\n}}\n#ifndef CORBO_NO_MAIN\nint main(int argc, char** argv) noexcept {{\n  corbo_generated::process_argc=argc; corbo_generated::process_argv=argv;\n  CorboStack* stack=corbo_stack_open({}ULL);\n  uint64_t result=corbo_entry(stack);\n  corbo_stack_reclaim(stack); corbo_stack_close(stack);\n  return static_cast<int>(result & 255ULL);\n}}\n#endif",info.runtime.datastack_capacity).unwrap();
+    writeln!(out,"  release(stack,result);{async_stop}\n  return bits;\n}}\n#ifndef CORBO_NO_MAIN\nint main(int argc, char** argv) noexcept {{\n  corbo_generated::process_argc=argc; corbo_generated::process_argv=argv;\n  CorboStack* stack=corbo_stack_open({}ULL);\n  uint64_t result=corbo_entry(stack);\n  corbo_stack_close(stack);\n  return static_cast<int>(result & 255ULL);\n}}\n#endif",info.runtime.datastack_capacity).unwrap();
     out
 }
 
@@ -941,8 +944,11 @@ fn emit_instruction(
             writeln!(out, "  {{Ref address_source={};v[{}]={};bind_cell(stack,v[{}],Cell{{0,0,0,1}},address_source);}}", place(source), target.0, allocation(f, *site), target.0).unwrap();
         }
         Instruction::NativeCpp {
-            parts, operands, ..
-        } => native::emit(out, parts, operands),
+            workspace,
+            parts,
+            operands,
+            ..
+        } => native::emit(out, workspace, parts, operands),
         Instruction::AssignSelected { .. } => unreachable!("selected write survived CFG lowering"),
         Instruction::CaptureDeferred {
             definition,
@@ -1473,10 +1479,11 @@ fn emit_deferred_declarations(out: &mut String, info: &BackendInfo) {
     if uses_runtime(info) {
         writeln!(
             out,
-            r#"static CorboRuntime* deferred_runtime=nullptr;
+            r#"static constexpr CorboRuntimeConfig runtime_config{{CORBO_RUNTIME_ABI_VERSION,{}U,{}ULL}};
+static CorboRuntime* deferred_runtime=nullptr;
 [[maybe_unused]] static CorboRuntime* execution_runtime() noexcept {{
   if(!deferred_runtime)
-    deferred_runtime=corbo_runtime_open(CorboRuntimeConfig{{CORBO_RUNTIME_ABI_VERSION,{}U,{}ULL}});
+    deferred_runtime=corbo_runtime_open(runtime_config);
   return deferred_runtime;
 }}"#,
             info.runtime.worker_count, info.runtime.datastack_capacity

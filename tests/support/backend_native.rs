@@ -88,3 +88,92 @@ fn native_cpp_pointer_copies_keep_constness_and_calls_invalidate_scalar_facts() 
         );
     }
 }
+
+#[test]
+fn native_scopes_use_the_planned_workspace_per_visit() {
+    let source = r#"
+        #(datastack:region_size=4K)
+        fn main() i64 {
+            let n = 0;
+            unchecked {
+                while n < 3 {
+                    let p = addrof(n);
+                    @c++ {
+                        auto attached = corbo::Runtime::attach(&runtime.context);
+                        if (attached.context.execution || attached.context.region_size != 4096 ||
+                            attached.context.workspace != stack) std::abort();
+                        auto a = attached.reserve(64, 8);
+                        *static_cast<int64_t*>(${p}) += 1;
+                    }
+                }
+            }
+            return n;
+        }
+    "#;
+    let program = ready(source);
+    let count = program
+        .memory()
+        .unwrap()
+        .bodies()
+        .flat_map(|plan| &plan.blocks)
+        .flat_map(|block| &block.instructions)
+        .filter(|i| {
+            matches!(
+                i.mutation,
+                Some(memory::MemoryScopeMutation::NativeScope { .. })
+            )
+        })
+        .count();
+    assert_eq!(count, 1);
+    let cpp = program.backend().unwrap().emit_cpp();
+    assert_eq!(cpp.matches("::corbo::NativeScope native_scope(").count(), 1);
+    assert_eq!(run_program(program, true).status.code(), Some(3));
+}
+
+#[test]
+fn native_local_cleanup_precedes_reclamation_on_the_current_workspace() {
+    let source = r#"
+        fn main() i64 {
+            let count = 0;
+            unchecked {
+                let p = addrof(count);
+                @c++ {
+                    auto* s = runtime.context.workspace;
+                    const auto before = corbo_stack_info(s);
+                    const auto page = before.page_size;
+                    runtime.set_reclaim_threshold(2 * page);
+                    auto make = [&]() noexcept {
+                        auto init = [](CorboBinding b) noexcept {
+                            auto* ptr = corbo_address_access(b.stack, b.address, 0, 1, 1);
+                            *static_cast<uint8_t*>(ptr) = 21;
+                        };
+                        auto finish = [&](CorboBinding b) noexcept {
+                            auto* ptr = corbo_address_read(b.stack, b.address, 0, 1, 1);
+                            *static_cast<int64_t*>(${p}) += *static_cast<const uint8_t*>(ptr);
+                        };
+                        auto item = runtime.create(page, page, 0, init, finish);
+                        if (item.binding().stack != s) std::abort();
+                    };
+                    make();
+                    const auto batched = corbo_stack_info(s);
+                    if (batched.cursor != before.cursor || batched.live_slots != before.live_slots ||
+                        batched.committed_bytes != before.committed_bytes + page) std::abort();
+                    runtime.set_reclaim_threshold(0);
+                    if (corbo_stack_info(s).committed_bytes != before.committed_bytes) std::abort();
+                    make();
+                    const auto now = corbo_stack_info(s);
+                    if (now.cursor != before.cursor || now.committed_bytes != before.committed_bytes)
+                        std::abort();
+                }
+            }
+            return count;
+        }
+    "#;
+    for optimized in [false, true] {
+        let program = ready(source);
+        let cpp = program.backend().unwrap().emit_cpp();
+        assert!(!cpp.contains("corbo_stack_reclaim(stack);"));
+        let output = run_program(program, optimized);
+        assert_eq!(output.status.code(), Some(42), "{output:?}");
+    }
+}

@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+#pragma once
+
+#include <corbo/runtime.h>
+#include <type_traits>
+#include <utility>
+
+namespace corbo {
+
+// Supplied by the executing invocation. A synchronous call can have no
+// executor. The workspace need not be the home of any incoming operand.
+struct Context {
+    const CorboRuntimeConfig* config;
+    CorboStack* workspace;
+    CorboRuntime* execution;
+    uint64_t region_size = 0;
+};
+
+// One whole local reservation. A typed owner must finalize its contents
+// before its storage member is destroyed. Attached views never own a root.
+class Reservation final {
+    CorboBinding root_;
+
+public:
+    Reservation(CorboStack* stack, uint64_t bytes, uint64_t alignment,
+                uint64_t tail) noexcept
+        : root_{stack, corbo_stack_reserve(stack, bytes, alignment, tail)} {}
+    Reservation(const Reservation&) = delete;
+    Reservation& operator=(const Reservation&) = delete;
+
+    ~Reservation() noexcept {
+        corbo_stack_release(root_.stack, root_.address);
+    }
+
+    CorboBinding binding() const noexcept { return root_; }
+};
+
+// The finalizer belongs to this C++ local, never to an address registry.
+// Its destructor body runs before storage_ releases the whole reservation.
+template<class Finalize>
+class Local final {
+    Reservation storage_;
+    Finalize finalize_;
+
+public:
+    template<class Initialize>
+    Local(CorboStack* stack, uint64_t bytes, uint64_t alignment, uint64_t tail,
+          Initialize&& initialize, Finalize finalize) noexcept
+        : storage_(stack, bytes, alignment, tail), finalize_(std::move(finalize)) {
+        static_assert(std::is_nothrow_invocable_v<Initialize&&, CorboBinding>);
+        static_assert(std::is_nothrow_invocable_v<Finalize&, CorboBinding>);
+        std::forward<Initialize>(initialize)(storage_.binding());
+    }
+    Local(const Local&) = delete;
+    Local& operator=(const Local&) = delete;
+
+    ~Local() noexcept { finalize_(storage_.binding()); }
+
+    CorboBinding binding() const noexcept { return storage_.binding(); }
+};
+
+class NativeScope;
+
+class Attachment final {
+    friend class NativeScope;
+
+    CorboMark mark() const noexcept {
+        return corbo_stack_mark(context.workspace);
+    }
+    void release_scope(CorboMark entry) const noexcept {
+        corbo_stack_leave(context.workspace, entry);
+    }
+
+public:
+    const Context context;
+
+    [[nodiscard]] Reservation reserve(uint64_t bytes, uint64_t alignment,
+                                      uint64_t tail = 0) const noexcept {
+        return Reservation(context.workspace, bytes, alignment, tail);
+    }
+
+    void set_reclaim_threshold(uint64_t bytes) const noexcept {
+        corbo_stack_set_reclaim_threshold(context.workspace, bytes);
+    }
+
+    // Use the concrete ABI layout supplied by the binding. Initialization
+    // must finish in place. A published container item has its own owner.
+    template<class Initialize, class Finalize>
+    [[nodiscard]] auto create(uint64_t bytes, uint64_t alignment, uint64_t tail,
+                              Initialize&& initialize, Finalize&& finalize) const noexcept {
+        return Local<std::decay_t<Finalize>>(context.workspace, bytes, alignment, tail,
+                                             std::forward<Initialize>(initialize),
+                                             std::forward<Finalize>(finalize));
+    }
+
+    // C++17 constructs the typed owner directly in its final location.
+    template<class T, class... Args>
+    [[nodiscard]] T create(Args&&... args) const noexcept {
+        return T(*this, std::forward<Args>(args)...);
+    }
+};
+
+// The generated call boundary holds this guard outside the native body.
+// Its destructor runs after every block-local C++ destructor.
+class NativeScope final {
+    Attachment runtime_;
+    CorboMark entry_;
+
+public:
+    explicit NativeScope(Attachment runtime) noexcept
+        : runtime_(runtime), entry_(runtime.mark()) {}
+    NativeScope(const NativeScope&) = delete;
+    NativeScope& operator=(const NativeScope&) = delete;
+
+    ~NativeScope() noexcept { runtime_.release_scope(entry_); }
+};
+
+class Runtime final {
+    CorboRuntimeConfig config_;
+    CorboStack* stack_;
+    CorboRuntime* execution_ = nullptr;
+
+public:
+    explicit Runtime(uint64_t capacity = 0, uint32_t workers = 0) noexcept
+        : config_{CORBO_RUNTIME_ABI_VERSION, workers, capacity},
+          stack_(corbo_stack_open(capacity)) {}
+    Runtime(const Runtime&) = delete;
+    Runtime& operator=(const Runtime&) = delete;
+
+    ~Runtime() noexcept {
+        if (execution_) corbo_runtime_close(execution_);
+        corbo_stack_close(stack_);
+    }
+
+    static Attachment attach(Context context) noexcept { return {context}; }
+
+    // Unchecked bridge. The caller supplies the address of a live Context
+    // with the same ABI. A value pointer or stack pointer is not a Context.
+    static Attachment attach(const void* address) noexcept {
+        return attach(*static_cast<const Context*>(address));
+    }
+
+    Attachment current() const noexcept {
+        return attach({&config_, stack_, execution_});
+    }
+    CorboStack* stack() const noexcept { return stack_; }
+
+    void set_reclaim_threshold(uint64_t bytes) const noexcept {
+        current().set_reclaim_threshold(bytes);
+    }
+
+    template<class Initialize, class Finalize>
+    [[nodiscard]] auto create(uint64_t bytes, uint64_t alignment, uint64_t tail,
+                              Initialize&& initialize, Finalize&& finalize) const noexcept {
+        return current().create(bytes, alignment, tail, std::forward<Initialize>(initialize),
+                                std::forward<Finalize>(finalize));
+    }
+
+    CorboRuntime* execution() noexcept {
+        if (!execution_) execution_ = corbo_runtime_open(config_);
+        return execution_;
+    }
+
+    template<class T, class... Args>
+    [[nodiscard]] T create(Args&&... args) const noexcept {
+        return current().create<T>(std::forward<Args>(args)...);
+    }
+};
+} // namespace corbo

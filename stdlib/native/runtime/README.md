@@ -10,6 +10,11 @@ cmake --build build/runtime
 ctest --test-dir build/runtime --output-on-failure
 ```
 
+The C++17 [attachment API](include/corbo/runtime.hpp) is available as
+`<corbo/runtime.hpp>`. An emitted `@c++` block receives `runtime` on its
+current workspace. Its guard closes automatically after native locals.
+For lifetime rules and examples see [native scopes](../../../docs/stages/131-native-scopes.md).
+
 Include `corbo/runtime.h` and link `corbo_runtime` plus the platform thread/C++
 libraries. CMake propagates the required linkage. ABI version is currently **5**;
 the compiler embeds these sources at build time. Public runtime records
@@ -111,6 +116,22 @@ ownership address or payload reservation. Ordinary
 bindings retain their exact source capability; replacement/clear/release removes
 old metadata. See [Stage 62](../../../docs/stages/62-backend-execution-gaps.md).
 The whole constant model remains **provisional and to be challenged**.
+
+## Cleanup and page reclamation
+
+A native C++ owner created with `runtime.create<T>(...)` supplies its
+own destructor. `runtime.create(bytes, alignment, tail, init, finalize)`
+pairs two nonthrowing operations on a `CorboBinding`. The local owner
+runs `finalize` once before its reservation is released. The raw
+`reserve` API has no object finalizer. See the [complete example](../../../docs/stages/131-native-scopes.md#creating-a-local-with-cleanup).
+
+New workspaces decommit whole dead suffix pages immediately. Use
+`corbo_stack_set_reclaim_threshold(stack, bytes)` in C or
+`runtime.set_reclaim_threshold(bytes)` in C++ to batch eligible backing
+on one stack. Zero selects immediate mode. The threshold affects
+physical page backing only. Object destruction and cursor retreat
+proceed independently. `corbo_stack_reclaim(stack)` forces a flush.
+Keep attachments and owners on live stacks until cleanup finishes.
 
 ## Standard library integration
 

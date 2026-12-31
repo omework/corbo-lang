@@ -48,6 +48,7 @@ impl LocatedInstruction {
             self.instruction,
             F::Assign { .. }
                 | F::EnterScope(_)
+                | F::OpaqueEffect { .. }
                 | F::Bind {
                     value: ValueInit::Fresh(_) | ValueInit::Boolean(..),
                     ..
@@ -133,6 +134,20 @@ impl LocatedInstruction {
                         binding_node_id: destination,
                         value_node_id: source,
                     })
+                }
+            }
+            F::OpaqueEffect { .. } => {
+                let request = node
+                    .downcast_ref::<ast::NativeInstruction>()
+                    .and_then(|native| native.memory_scope_mutation());
+                match request {
+                    Some(Update::Unresolved(need))
+                        if need.node_id == Some(self.node)
+                            && need.input == MemoryInput::NativeAccess =>
+                    {
+                        Some(Update::NativeScope { node: self.node })
+                    }
+                    _ => return Err(missing("native scope lacks its indexed access")),
                 }
             }
             F::EnterScope(scope) => {

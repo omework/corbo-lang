@@ -1,0 +1,54 @@
+use std::Vector;
+use std::String;
+
+#(datastack:region_size=4K)
+fn main() i64 {
+    let words = Vector<String>::new();
+    #(stack_region:max_size=1K) {
+        unchecked {
+            let p = addrof(words);
+            @c++ {
+                const auto ctx = runtime.context;
+                if (ctx.execution || ctx.region_size != 1024) std::abort();
+                auto local = runtime.create(8, 8, 0,
+                    [](CorboBinding b) noexcept {
+                        std::memcpy(corbo_address_access(b.stack, b.address, 0, 3, 1), "abc", 3);
+                    },
+                    [](CorboBinding b) noexcept {
+                        std::memset(corbo_address_access(b.stack, b.address, 0, 3, 1), 0, 3);
+                    });
+                const auto source = local.binding();
+                auto* bytes = corbo_address_read(source.stack, source.address, 0, 3, 1);
+
+                // Vector.data and String.buffer.bytes are inline descriptors.
+                const auto descriptor = corbo_address_import(ctx.workspace,
+                    reinterpret_cast<uintptr_t>(${p}), 16, 8);
+                auto item = corbo_position_prepare(ctx.workspace, descriptor, 0, 16, 8);
+                auto text = binding_ref(item);
+                auto child = reserve_item_region(text, ctx.region_size, 1, 1);
+                initialize_bytes(item.stack, text, child);
+                auto dst = corbo_position_prepare(item.stack, item.address, 0, 3, 1);
+                std::memcpy(corbo_address_access(dst.stack, dst.address, 0, 3, 1), bytes, 3);
+                commit_backing(item.stack, text, dst, 3, 1);
+                commit_backing(ctx.workspace, binding_ref({ctx.workspace, descriptor}), item, 1, 16);
+            }
+            @c++ {
+                auto other = runtime.reserve(128, 8);
+                const auto root = other.binding();
+                std::memset(corbo_address_access(root.stack, root.address, 0, 128, 8), 0, 128);
+            }
+        }
+    }
+    if words.len() != 1 { return 1; }
+    {
+        let word := words[0];
+        if word.capacity() != 1024 { return 2; }
+        let bytes = word.as_bytes();
+        if bytes.len() != 3 { return 3; }
+        if bytes[0] != 97 { return 4; }
+        if bytes[2] != 99 { return 5; }
+    }
+    words.drop_last();
+    if !words.is_empty() { return 6; }
+    return 42;
+}

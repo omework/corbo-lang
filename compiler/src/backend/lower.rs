@@ -1172,6 +1172,11 @@ impl Lowerer<'_> {
                         site: required(AllocationKind::Create)?,
                     }),
                     F::OpaqueEffect { operands } => {
+                        if storage.mutation
+                            != Some(crate::memory::MemoryScopeMutation::NativeScope { node: n })
+                        {
+                            return Err(self.gap("missing planned native scope"));
+                        }
                         push(self.native_instruction(n, operands, point, &types)?)
                     }
                     F::Suspend => push(Instruction::Checkpoint {

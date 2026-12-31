@@ -11,6 +11,9 @@ pub enum MemoryScopeMutation {
     /// Use the block's introduced scope and save the current cursor on entry.
     /// The selected flow exit determines finalization and the eventual reset.
     EnterScope { scope_node_id: NodeId },
+    /// A balanced native call on the current workspace. Its private storage
+    /// stays opaque. No predicted size or new Corbo lexical frame is needed.
+    NativeScope { node: NodeId },
     /// Require storage at the resolved destination. A caller-supplied slot or
     /// inline field can satisfy this request without another cursor advance.
     /// Layout, alignment and bounds come from the concrete invocation.

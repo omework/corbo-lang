@@ -255,7 +255,11 @@ reclamation operation can subsequently return complete dead suffix pages while
 keeping the virtual range reserved. Retain any boundary page containing live
 storage; do not reclaim or index ordinary interior holes. Later use can recommit
 the same virtual locations without relocating surviving values. This numeric
-operation does not introduce a reclaim-threshold or source annotation policy.
+operation stays explicit in the numeric model. The native runtime now
+applies [the workspace reclamation policy](CPP_INTEROP.md#cleanup-of-runtime-created-objects-and-physical-reclamation)
+on cursor retreat. Zero bytes selects immediate reclamation. A positive
+threshold batches only eligible committed bytes. The policy never delays
+destruction or changes the memory plan.
 
 ### 4.2 Lifetime-aware reservation order
 

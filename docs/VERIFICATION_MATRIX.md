@@ -2,6 +2,8 @@
 
 | Scope | Evidence |
 | --- | --- |
+| [C++ std transfers](cycles/CPP_STD_TRANSFERS.md) | Public header probes, per-type native input and output checks, nested regions and resource cleanup. |
+| [CPP-SCOPE-01](cycles/NATIVE_SCOPES.md) | Native attachment, typed cleanup, immediate and threshold decommit, live boundary pages and stored String lifetime. |
 | [Enum conditions](cycles/ENUM_CONDITIONS.md) | Variant identity, nested tests, read-only guards, temporary payloads, restitution, postfix evaluation order and native execution. |
 | [GUARANTEE-01](cycles/GUARANTEE.md) | Typed Boolean, static rejection, path facts, mutation invalidation, short circuit and fatal failure in native code. |
 | [Dynamic index facts](stages/74-array-partial-availability.md#dynamic-index-facts) | `cargo test --lib guarded_facts_survive` exercises transactional rollback. `cargo test --lib --test backend dynamic_indices` covers reachable comparisons, mutation, joins, loops, fields and native execution. |

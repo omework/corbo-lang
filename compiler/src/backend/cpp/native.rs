@@ -42,8 +42,20 @@ fn scalar_type(k: ValueKind) -> &'static str {
         _ => unreachable!("native operand validated by lowering"),
     }
 }
-pub(super) fn emit(out: &mut String, parts: &[NativePart], operands: &[NativeOperand]) {
-    out.push_str("  {\n");
+pub(super) fn emit(
+    out: &mut String,
+    workspace: &AllocationContext,
+    parts: &[NativePart],
+    operands: &[NativeOperand],
+) {
+    // The guard outlives native locals, including across early C++ exits.
+    // Attachment never starts an executor or opens a second datastack.
+    writeln!(
+        out,
+        "  {{\n  const auto runtime = ::corbo::Runtime::attach({{&runtime_config, stack, deferred_runtime, {}}});\n  ::corbo::NativeScope native_scope(runtime);\n  {{",
+        allocation_context(workspace)
+    )
+    .unwrap();
     for (index, operand) in operands.iter().enumerate() {
         let source = place(&operand.source);
         let name = format!("__corbo_native_operand_{index}");
@@ -65,5 +77,5 @@ pub(super) fn emit(out: &mut String, parts: &[NativePart], operands: &[NativeOpe
             NativePart::Operand(index) => write!(out, "(__corbo_native_operand_{index})").unwrap(),
         }
     }
-    out.push_str("\n  }\n");
+    out.push_str("\n  }\n  }\n");
 }

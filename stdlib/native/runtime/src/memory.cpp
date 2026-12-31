@@ -6,6 +6,7 @@ struct CorboStack {
   const uint64_t id = corbo::identity();
   uint64_t capacity, mapped, page, cursor = 0, committed = 0;
   uint64_t serial = 0, live = 0, mark = 0, floor = 0;
+  uint64_t reclaim_threshold = 0;
   // Only planned independent segments carry a root and lifetime count.
   CorboAddress independent{};
   std::atomic<uint64_t> holds{0};
@@ -391,20 +392,42 @@ extern "C" void corbo_address_unpin(CorboStack *s, CorboAddress a) noexcept
   corbo::fail("native runtime exception");
 }
 namespace {
-// A mark can split a dead suffix. Leave the protected part until reset.
-void trim(CorboStack *s) {
-  if (s->deferred.empty() || s->cursor == s->floor) return;
-  auto last = std::prev(s->deferred.end());
-  if (last->second != s->cursor) return;
-  s->cursor = std::max(last->first, s->floor);
-  if (last->first == s->cursor) s->deferred.erase(last);
-  else last->second = s->cursor;
+// Called with the workspace lock held. The page map already excludes
+// virtual gaps and guards. Inspect only the backed suffix, stopping as
+// soon as enough pages qualify. Never count the live boundary page.
+void reclaim_if_due(CorboStack *s) {
+  if (s->pages.empty() || s->committed < s->reclaim_threshold) return;
+  const auto lo = aligned(s->cursor, s->page);
+  if (s->pages.rbegin()->second <= lo) return;
+  auto remaining = s->reclaim_threshold;
+  for (auto it = s->pages.rbegin(); remaining && it != s->pages.rend(); ++it) {
+    if (it->second <= lo) break;
+    const auto bytes = it->second - std::max(lo, it->first);
+    remaining -= std::min(bytes, remaining);
+  }
+  if (!remaining) decommitted(s, lo, s->mapped - s->page);
+}
+
+// The only cursor retreat, shared by top release and mark closure. A
+// mark can split a dead suffix. Leave the protected part for its parent.
+void rewind_suffix(CorboStack *s, uint64_t next) {
+  const auto previous = s->cursor;
+  if (!s->deferred.empty() && next > s->floor) {
+    auto last = std::prev(s->deferred.end());
+    if (last->second == next) {
+      next = std::max(last->first, s->floor);
+      if (last->first == next) s->deferred.erase(last);
+      else last->second = next;
+    }
+  }
+  s->cursor = next;
+  // A subpage pop within the same boundary exposes no new whole page.
+  if (next < previous && aligned(next, s->page) < previous) reclaim_if_due(s);
 }
 
 void retire(CorboStack *s, uint64_t begin, uint64_t end) {
   if (end == s->cursor && begin >= s->floor) {
-    s->cursor = begin;
-    trim(s);
+    rewind_suffix(s, begin);
     return;
   }
   // Coalesce both neighbours so a suffix collapse always takes one step.
@@ -521,15 +544,32 @@ extern "C" CorboMark corbo_stack_mark(CorboStack *s) noexcept try {
 } catch (...) {
   corbo::fail("native runtime exception");
 }
-extern "C" void corbo_stack_reset(CorboStack *s, CorboMark mark) noexcept try {
+// Only rewind_suffix() retreats the cursor. Closing a boundary removes its
+// floor, so a region attached to a surviving item keeps its exact address.
+static void close_mark(CorboStack *s, CorboMark mark, bool require_empty) noexcept try {
   std::lock_guard<std::mutex> guard(s->lock);
   if (mark.stack != s->id || !mark.id || s->mark != mark.id || mark.parent_floor > s->floor)
     corbo::fail("foreign or out-of-order mark");
-  if (s->cursor != s->floor)
+  if (require_empty && s->cursor != s->floor)
     corbo::fail("reset across live storage");
   s->mark = mark.parent_id;
   s->floor = mark.parent_floor;
-  trim(s);
+  rewind_suffix(s, s->cursor);
+} catch (...) {
+  corbo::fail("native runtime exception");
+}
+extern "C" void corbo_stack_reset(CorboStack *s, CorboMark mark) noexcept {
+  close_mark(s, mark, true);
+}
+extern "C" void corbo_stack_leave(CorboStack *s, CorboMark mark) noexcept {
+  close_mark(s, mark, false);
+}
+extern "C" void corbo_stack_set_reclaim_threshold(CorboStack *s,
+                                                   uint64_t bytes) noexcept try {
+  if (!s) corbo::fail("null datastack");
+  std::lock_guard<std::mutex> guard(s->lock);
+  s->reclaim_threshold = bytes;
+  reclaim_if_due(s);
 } catch (...) {
   corbo::fail("native runtime exception");
 }

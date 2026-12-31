@@ -115,9 +115,29 @@ in an isolated process. Subpage tails share physical pages where necessary and a
 protected by mandatory bounded checks; the runtime does not claim subpage hardware
 protection. Source code must not bypass these checks with raw C pointer arithmetic.
 
-Release/reset retain backing. `corbo_stack_reclaim` discards only complete dead
-suffix pages, retaining live boundary pages and the virtual mapping. Reuse preserves
-existing live addresses. Counter overflow and OS failures are fatal.
+The native default decommits eligible pages during execution. Top release,
+strict reset and native scope exit use `rewind_suffix` under the stack lock.
+It trims coalesced dead intervals up to the nearest protected floor.
+A cursor change inside one page exposes no additional complete page.
+Otherwise the policy examines the sparse committed page ranges at or
+above the new cursor rounded up to page alignment. Interior holes, virtual
+gaps, guard pages and any partially live boundary page do not count.
+
+`corbo_stack_set_reclaim_threshold(stack, bytes)` selects immediate
+reclamation at zero. With a positive threshold the kernel counts eligible
+committed bytes from the highest range down until it reaches the threshold
+or runs out of eligible backing. Once due, all eligible pages are
+decommitted. Reusing the same suffix cannot inflate the count.
+Changing the threshold rechecks existing backing. An explicit
+`corbo_stack_reclaim` flushes the eligible suffix regardless of policy.
+All paths use the same OS operation and update the stack and process
+commitment counters. No ownership record, pending destructor or
+reservation history is consulted. Closing a stack unmaps the reservation.
+
+The numeric model exposes the explicit `reclaim_pages` operation. The
+native trace test applies it to the model after each cursor retreat to
+compare the default native policy. See [cleanup and configuration](131-native-scopes.md#reclamation-during-execution).
+Counter overflow and OS failures are fatal.
 
 Platform API references: [POSIX mmap](https://man7.org/linux/man-pages/man2/mmap.2.html),
 [VirtualAlloc](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc),

@@ -70,6 +70,7 @@ impl Lowerer<'_> {
             return Err(self.gap("native operand count changed after typing"));
         }
         Ok(Instruction::NativeCpp {
+            workspace: self.allocation_context(point),
             includes: native.includes.iter().map(|h| h.value.clone()).collect(),
             parts,
             operands,

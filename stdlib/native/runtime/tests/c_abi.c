@@ -45,7 +45,11 @@ int main(void) {
     return 6;
   corbo_stack_release(stack, holder);
   corbo_stack_release(stack, byte);
+  corbo_stack_set_reclaim_threshold(stack, UINT64_MAX);
   corbo_stack_release(stack, value);
+  if (!corbo_stack_info(stack).committed_bytes) return 7;
+  corbo_stack_set_reclaim_threshold(stack, 0);
+  if (corbo_stack_info(stack).committed_bytes) return 8;
   corbo_stack_close(stack);
   corbo_runtime_close(runtime);
   return 0;

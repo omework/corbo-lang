@@ -102,6 +102,9 @@ impl FlowState {
                     *reserved = true;
                 }
             }
+            // This balanced boundary is saved on the instruction. Only
+            // declared Corbo inputs or outputs occupy planner slots.
+            M::NativeScope { .. } => {}
             M::EnterScope { .. } => {
                 if self.own[i] {
                     let before = frames(&body.storage, step.before);

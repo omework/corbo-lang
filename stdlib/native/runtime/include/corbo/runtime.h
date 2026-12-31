@@ -151,7 +151,15 @@ void corbo_address_unpin(CorboStack *, CorboAddress) CORBO_NOEXCEPT;
  */
 void corbo_stack_release(CorboStack *, CorboAddress) CORBO_NOEXCEPT;
 CorboMark corbo_stack_mark(CorboStack *) CORBO_NOEXCEPT;
+/* Strict reset requires an empty interval. Leaving a native scope also
+ * permits surviving reservations, without ever rewinding across them. */
 void corbo_stack_reset(CorboStack *, CorboMark) CORBO_NOEXCEPT;
+void corbo_stack_leave(CorboStack *, CorboMark) CORBO_NOEXCEPT;
+/* Per workspace. Zero (default) immediately decommits whole dead suffix
+ * pages. A positive threshold batches eligible committed bytes. Changing
+ * policy also applies it to pages already eligible on this stack. */
+void corbo_stack_set_reclaim_threshold(CorboStack *, uint64_t bytes) CORBO_NOEXCEPT;
+/* Flush even when below the threshold. Returns bytes actually decommitted. */
 uint64_t corbo_stack_reclaim(CorboStack *) CORBO_NOEXCEPT;
 CorboStackInfo corbo_stack_info(CorboStack *) CORBO_NOEXCEPT;
 

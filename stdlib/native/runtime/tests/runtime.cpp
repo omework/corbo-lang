@@ -1,4 +1,4 @@
-#include "corbo/runtime.h"
+#include "corbo/runtime.hpp"
 #include "corbo/sync.hpp"
 #define CHECK(condition)                                                       \
   do {                                                                         \
@@ -52,8 +52,8 @@ static void memory() {
   corbo_stack_release(s, gap);
   corbo_stack_reset(s, mark);
   CHECK(corbo_stack_info(s).cursor == 0);
-  CHECK(corbo_stack_info(s).committed_bytes == 2 * page);
-  CHECK(corbo_stack_reclaim(s) == 2 * page);
+  CHECK(corbo_stack_info(s).committed_bytes == 0);
+  CHECK(corbo_stack_reclaim(s) == 0);
   auto z1 = corbo_stack_reserve(s, 0, 1, 0),
        z2 = corbo_stack_reserve(s, 0, 1, 0);
   CHECK(corbo_address_info(s, z1).offset != corbo_address_info(s, z2).offset);
@@ -61,13 +61,14 @@ static void memory() {
   corbo_stack_release(s, z1);
   // Reused whole tail pages are protected even if an old payload committed
   // them.
+  corbo_stack_set_reclaim_threshold(s, 4 * page);
   auto old = corbo_stack_reserve(s, 3 * page, page, 0);
   std::memset(corbo_address_access(s, old, 0, 3 * page, 1), 77, 3 * page);
   corbo_stack_release(s, old);
   auto guarded = corbo_stack_reserve(s, page, page, page);
   CHECK(corbo_stack_info(s).committed_bytes == 2 * page);
   corbo_stack_release(s, guarded);
-  corbo_stack_reclaim(s);
+  CHECK(corbo_stack_reclaim(s) == 2 * page);
   corbo_stack_close(s);
   // Marks prevent automatic rewinds below an active boundary.
   s = corbo_stack_open(1024);
@@ -172,6 +173,230 @@ static void synchronization() {
     handoff.join();
     CHECK(!lock.acquired && !lock.first && !lock.last);
   }
+}
+
+// Model a noncopyable native owner with two distinct Corbo reservations.
+// Its finalizer must still see both roots, even on an early C++ return.
+struct LocalPair {
+  corbo::Reservation descriptor;
+  corbo::Reservation region;
+  int& finalized;
+
+  LocalPair(const corbo::Attachment& runtime, int& count) noexcept
+      : descriptor(runtime.reserve(16, 8)),
+        region(runtime.reserve(1024, 8, 32)),
+        finalized(count) {}
+  ~LocalPair() noexcept {
+    const auto d = descriptor.binding();
+    const auto r = region.binding();
+    corbo_address_check(d.stack, d.address, 0, 16, 8);
+    corbo_address_check(r.stack, r.address, 0, 1024, 8);
+    ++finalized;
+  }
+};
+
+static void native_scopes() {
+  corbo::Runtime first(1 << 20, 1), second(1 << 20, 1);
+  auto* s = first.stack();
+  auto* executor = second.execution();
+  auto before = corbo_stack_info(s);
+  auto context = first.current().context;
+  context.region_size = 1024;
+  const void* opaque = &context;
+  auto runtime = corbo::Runtime::attach(opaque);
+  CHECK(runtime.context.config == context.config);
+  CHECK(runtime.context.workspace == s);
+  CHECK(!runtime.context.execution);
+  CHECK(second.current().context.execution == executor);
+  CHECK(before.cursor == corbo_stack_info(s).cursor);
+  CHECK(before.committed_bytes == corbo_stack_info(s).committed_bytes);
+
+  int finalized = 0;
+  {
+    corbo::NativeScope outer(runtime);
+    auto parent = runtime.reserve(8, 8);
+    const auto after_parent = corbo_stack_info(s);
+    auto nested = [&](bool skip) {
+      corbo::NativeScope inner(runtime);
+      if (skip) return;
+      auto value = runtime.create<LocalPair>(finalized);
+      CHECK(corbo_stack_info(s).live_slots == after_parent.live_slots + 2);
+      CHECK(!corbo_stack_info(second.stack()).live_slots);
+      return;
+    };
+    nested(true);
+    CHECK(!finalized);
+    for (int i = 1; i <= 3; ++i) {
+      nested(false);
+      CHECK(finalized == i);
+      CHECK(corbo_stack_info(s).cursor == after_parent.cursor);
+      CHECK(corbo_stack_info(s).live_slots == after_parent.live_slots);
+    }
+    CHECK(corbo_stack_info(s).committed_bytes == before.committed_bytes);
+  }
+  CHECK(corbo_stack_info(s).cursor == before.cursor);
+  CHECK(corbo_stack_info(s).live_slots == before.live_slots);
+  {
+    auto root = second.create<LocalPair>(finalized);
+    CHECK(corbo_stack_info(second.stack()).live_slots == 2);
+  }
+  CHECK(finalized == 4);
+}
+
+static void physical_reclamation() {
+  const auto baseline = corbo_memory_stats();
+  corbo::Runtime runtime(1 << 24);
+  auto* s = runtime.stack();
+  auto page = corbo_stack_info(s).page_size;
+  auto touch = [&](CorboAddress a, uint64_t offset = 0) {
+    return static_cast<uint8_t*>(corbo_address_access(s, a, offset, 1, 1));
+  };
+  auto live = corbo_stack_reserve(s, 1, 1, 0);
+  *touch(live) = 37;
+  auto upper = corbo_stack_reserve(s, 2 * page, 1, 0);
+  *touch(upper, page) = 9;
+  *touch(upper, 2 * page - 1) = 11;
+  CHECK(corbo_stack_info(s).committed_bytes == 3 * page);
+  corbo_stack_release(s, upper);
+  CHECK(corbo_stack_info(s).cursor == 1);
+  CHECK(corbo_stack_info(s).committed_bytes == page);
+  CHECK(*touch(live) == 37);
+  auto again = corbo_stack_reserve(s, 2 * page, 1, 0);
+  CHECK(again.start == upper.start && *touch(again, page) == 0);
+  corbo_stack_release(s, again);
+
+  // The protected floor cannot be crossed until its mark closes.
+  auto mark = corbo_stack_mark(s);
+  corbo_stack_release(s, live);
+  CHECK(corbo_stack_info(s).committed_bytes == page);
+  corbo_stack_leave(s, mark);
+  CHECK(!corbo_stack_info(s).cursor && !corbo_stack_info(s).committed_bytes);
+
+  // Two touched pages separated by a large virtual gap. Reusing the
+  // same suffix cannot count one page twice towards the threshold.
+  runtime.set_reclaim_threshold(page + 1);
+  auto low = corbo_stack_reserve(s, page, page, 0);
+  *touch(low) = 31;
+  for (int i = 0; i < 3; ++i) {
+    auto high = corbo_stack_reserve(s, 32 * page, page, page);
+    *touch(high, 31 * page) = 11;
+    corbo_stack_release(s, high);
+    CHECK(corbo_stack_info(s).cursor == page);
+    CHECK(corbo_stack_info(s).committed_bytes == 2 * page);
+    CHECK(*touch(low) == 31);
+  }
+  corbo_stack_release(s, low);
+  CHECK(!corbo_stack_info(s).committed_bytes);
+  CHECK(corbo_memory_stats().committed == baseline.committed);
+
+  // A deferred hole underneath a survivor is never a reclaimable suffix.
+  auto older = corbo_stack_reserve(s, page, page, 0);
+  auto survivor = corbo_stack_reserve(s, page, page, 0);
+  *touch(older) = 4;
+  *touch(survivor) = 5;
+  corbo_stack_release(s, older);
+  CHECK(corbo_stack_reclaim(s) == 0);
+  CHECK(*touch(survivor) == 5);
+  corbo_stack_release(s, survivor);
+  CHECK(!corbo_stack_info(s).committed_bytes);
+  CHECK(!corbo_stack_info(s).cursor);
+
+  auto last = corbo_stack_reserve(s, page, page, 0);
+  *touch(last) = 12;
+  auto inner = corbo_stack_mark(s);
+  corbo_stack_release(s, last);
+  corbo_stack_reset(s, inner);
+  CHECK(!corbo_stack_info(s).cursor);
+  CHECK(corbo_stack_info(s).committed_bytes == page);
+  runtime.current().set_reclaim_threshold(0);
+  CHECK(!corbo_stack_info(s).committed_bytes);
+  CHECK(corbo_stack_info(s).capacity == (1 << 24));
+}
+
+static void local_cleanup() {
+  corbo::Runtime runtime(1 << 20);
+  auto* stack = runtime.stack();
+  auto page = corbo_stack_info(stack).page_size;
+  runtime.set_reclaim_threshold(3 * page);
+  int order = 0;
+  auto initialize = [](CorboBinding b) noexcept {
+    auto* p = corbo_address_access(b.stack, b.address, 0, 1, 1);
+    *static_cast<uint8_t*>(p) = 42;
+  };
+  auto finish = [&](CorboBinding b) noexcept {
+    CHECK(*static_cast<const uint8_t*>(corbo_address_read(b.stack, b.address, 0, 1, 1)) == 42);
+    CHECK(corbo_stack_info(b.stack).live_slots == 2);
+    order = order * 10 + 1;
+  };
+  {
+    auto first = runtime.create(page, page, 0, initialize,
+        [&](CorboBinding b) noexcept {
+          CHECK(corbo_stack_info(b.stack).live_slots == 1);
+          CHECK(*static_cast<const uint8_t*>(corbo_address_read(b.stack, b.address, 0, 1, 1)) == 42);
+          order = order * 10 + 2;
+        });
+    static_assert(!std::is_copy_constructible_v<decltype(first)>);
+    static_assert(!std::is_move_constructible_v<decltype(first)>);
+    auto nested = [&]() {
+      corbo::NativeScope mark(runtime.current());
+      auto second = runtime.current().create(page, page, page, initialize, finish);
+      CHECK(second.binding().address.start > first.binding().address.start);
+      return 7;
+    };
+    CHECK(nested() == 7 && order == 1);
+    CHECK(corbo_stack_info(stack).cursor == page);
+  }
+  CHECK(order == 12);
+  CHECK(!corbo_stack_info(stack).live_slots && !corbo_stack_info(stack).cursor);
+  CHECK(corbo_stack_info(stack).committed_bytes == 2 * page);
+  CHECK(corbo_stack_reclaim(stack) == 2 * page);
+  CHECK(order == 12);
+}
+
+static void surviving_item_region() {
+  const auto baseline = corbo_memory_stats().occupied;
+  corbo::Runtime owner(1 << 20);
+  auto runtime = owner.current();
+  auto* s = owner.stack();
+  auto descriptor = runtime.reserve(16,8);
+  auto holder = descriptor.binding().address;
+  auto data = runtime.reserve(1024,8,16);
+  auto backing = data.binding().address;
+  auto empty = corbo_address_derive(s,backing,0,0,8);
+  corbo_position_binding_set(s,holder,0,{{s,empty},{s,backing}});
+  const auto initial = corbo_stack_info(s);
+  auto slot = corbo_position_prepare(s,holder,0,16,8);
+  CorboAddress child{};
+  {
+    corbo::NativeScope outer(runtime);
+    auto older = runtime.reserve(48,8);
+    {
+      corbo::NativeScope inner(runtime);
+      auto source = runtime.reserve(8,8);
+      child = corbo_reserve_item_region(s,slot.address,1024,initial.page_size,16);
+      auto prefix = corbo_address_derive(s,child,0,3,1);
+      std::memcpy(corbo_address_access(s,prefix,0,3,1), "abc", 3);
+      corbo_position_binding_set(s,slot.address,0,{{s,prefix},{s,child}});
+      corbo_position_commit(s,holder,0,slot);
+      auto younger = runtime.reserve(40,initial.page_size);
+      const auto extra = younger.binding();
+      corbo_address_access(s,extra.address,0,40,1);
+      CHECK(corbo_stack_info(s).committed_bytes == initial.committed_bytes + 2 * initial.page_size);
+    }
+    CHECK(corbo_stack_info(s).cursor == child.top);
+  }
+  CHECK(corbo_stack_info(s).cursor == child.top);
+  CHECK(corbo_stack_info(s).live_slots == initial.live_slots + 1);
+  CHECK(corbo_stack_info(s).committed_bytes == initial.committed_bytes + initial.page_size);
+  CHECK(corbo_memory_stats().occupied == baseline + 16 + 16 + 3);
+  auto stored = corbo_position_binding(s,slot.address,0).current;
+  CHECK(stored.address.slot == child.slot);
+  CHECK(!std::memcmp(corbo_address_read(s,stored.address,0,3,1),"abc",3));
+  corbo_position_shrink(s,holder,0,16);
+  CHECK(corbo_stack_info(s).cursor == initial.cursor);
+  CHECK(corbo_stack_info(s).live_slots == initial.live_slots);
+  CHECK(corbo_stack_info(s).committed_bytes == initial.committed_bytes);
+  CHECK(corbo_memory_stats().occupied == baseline + 16);
 }
 
 static void nested_regions() {
@@ -946,6 +1171,15 @@ static void fatal(const char *which) {
     auto other = corbo_stack_open(4096);
     corbo_address_check(other, a, 0, 1, 1);
   }
+  if (!std::strcmp(which, "native-mark-order")) {
+    auto mark = corbo_stack_mark(s);
+    corbo_stack_mark(s);
+    corbo_stack_leave(s, mark);
+  }
+  if (!std::strcmp(which, "native-foreign-mark")) {
+    auto other = corbo_stack_open(4096);
+    corbo_stack_leave(other, corbo_stack_mark(s));
+  }
   if (!std::strcmp(which, "live-reset")) {
     auto mark = corbo_stack_mark(s);
     corbo_stack_reserve(s, 8, 8, 0);
@@ -1099,6 +1333,10 @@ int main(int argc, char **argv) {
   run("memory", memory);
   run("component-operands",component_operands);
   run("positions",positions);
+  run("native-scopes",native_scopes);
+  run("local-cleanup", local_cleanup);
+  run("physical-reclamation", physical_reclamation);
+  run("surviving-item-region",surviving_item_region);
   run("nested-regions",nested_regions);
   run("synchronization",synchronization);
   run("providers", providers);
