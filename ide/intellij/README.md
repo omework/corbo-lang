@@ -72,7 +72,7 @@ RustRover. The lexer also colors built-ins when the server omits them.
 | Structs, named types and identifiers | `#BCBEC4` | `#36383D` |
 | `is` and `is not` | `#F5CE78` | `#895C00` |
 | `guarantee` | `#80D7C6` on `#20473E` | `#80D7C6` on `#20473E` |
-| Keywords and built-in types | `#CF8E6D` | `#95451D` |
+| Keywords, storage modifiers such as `!auto` and built-in types | `#CF8E6D` | `#95451D` |
 | Result clauses and method properties, italic | `#F07178` | `#B33240` |
 | Functions, methods and constructors | `#56A8F5` | `#155BA9` |
 | Enum variants and constants, italic | `#C77DBB` | `#924581` |

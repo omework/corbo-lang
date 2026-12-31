@@ -53,6 +53,25 @@ test('constructors, storage, fields, partial inputs and scoped returns', () => {
     has('unique', 'storage.modifier.relationship.corbo');
 });
 
+test('!auto is a single storage modifier only in a constructor alias', () => {
+    const source = 'alias new = !auto new;';
+    const has = scan(source);
+    has('!auto', 'storage.modifier.provider.corbo');
+    has('new', 'entity.name.function.constructor.corbo');
+    scan('alias new =\n    !auto\n    new;')('!auto', 'storage.modifier.provider.corbo');
+    const { tokens } = grammar.tokenizeLine2(source);
+    const start = source.indexOf('!auto');
+    const i = tokens.findIndex((offset, index) => index % 2 === 0 && offset === start);
+    assert.ok(i >= 0);
+    assert.equal(colors[(tokens[i + 1] >>> 15) & 511], '#80D7C6');
+
+    const normal = scan('let manual = !auto; let s = "!auto"; // !auto');
+    normal('!', 'keyword.operator.corbo');
+    normal('auto', 'variable.other.readwrite.corbo');
+    normal('!auto', 'string.quoted.double.corbo');
+    normal('// !auto', 'comment.line.double-slash.corbo');
+});
+
 test('contracts, feature signatures and contextual names', () => {
     const has = scan(`#(type:K is i8 | i16 | isize with {
             fn eq(self: read, other: read Self) bool;

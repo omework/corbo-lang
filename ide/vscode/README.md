@@ -38,6 +38,7 @@ Corbo Night uses a charcoal editor with mint keywords, italic coral contracts, p
 types, gold functions, lilac fields and constants, pink strings and green
 annotations. Struct declarations and uses keep the same pale blue in
 Corbo Night whether the server is running or the grammar is working alone.
+In `alias new = !auto new;`, the whole `!auto` marker uses the storage modifier color (mint in Corbo Night).
 The extension colors `is` and `is not` gold (`#F5CE78` in dark themes and
 `#895C00` in light themes). Only the word `guarantee` gets mint text
 (`#80D7C6`) on a dark green background (`#20473E`) with a 4 px radius and

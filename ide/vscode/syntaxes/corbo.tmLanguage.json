@@ -210,6 +210,21 @@
           ]
         },
         {
+          "begin": "\\b(alias)\\s+(new)\\b",
+          "beginCaptures": {
+            "1": { "name": "storage.type.function.corbo" },
+            "2": { "name": "entity.name.function.constructor.corbo" }
+          },
+          "end": "(?=[{};])",
+          "patterns": [
+            {
+              "name": "storage.modifier.provider.corbo",
+              "match": "!auto\\b"
+            },
+            { "include": "#code" }
+          ]
+        },
+        {
           "match": "\\b(fn|alias)\\s+([a-z][a-zA-Z0-9_]*)\\b",
           "captures": {
             "1": { "name": "storage.type.function.corbo" },

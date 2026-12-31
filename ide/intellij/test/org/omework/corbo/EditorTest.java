@@ -31,6 +31,7 @@ public final class EditorTest implements ApplicationStarter {
         try {
             var sample = """
                 struct Item { x: i64; }
+                alias new = !auto new;
                 enum Mode { Ready }
                 if m is Mode::Ready { guarantee(true); }
                 return if m is not Mode::Ready;
@@ -57,6 +58,8 @@ public final class EditorTest implements ApplicationStarter {
                 dark.put(word, 0xF5CE78);
                 light.put(word, 0x895C00);
             }
+            dark.put("!auto", 0xCF8E6D);
+            light.put("!auto", 0x95451D);
             dark.put("guarantee", 0x80D7C6);
             light.put("guarantee", 0x80D7C6);
             for (var keyword : CONTRACTS) {

@@ -26,6 +26,7 @@ syntax match corboAnnotation /#\s*(\s*\%(if\|endif\|branch\|datastack\|directive
 syntax match corboUnchecked /@unchecked\>/
 
 syntax match corboOperator /::\|->\|=>\|\.\.\|[+*\/%&|^!~?=<>-]/
+syntax match corboModifier /\%(\<alias\_s\+new\_s*=\_s*\)\@<=!auto\>/
 syntax match corboNumber /\<0[xX][0-9A-Fa-f]\+\>/
 syntax match corboNumber /\<[0-9]\+\%([KMG]\)\?\>/
 syntax match corboFloat /\<[0-9]\+\.\%(\.\)\@![0-9]*/
